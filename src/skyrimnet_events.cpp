@@ -175,6 +175,13 @@ std::vector<Candidate> CandidatesFromEngagement(const std::string& engagementJso
     return out;
 }
 
+const char* FollowerKind(std::uint32_t busyBits)
+{
+    if (busyBits & 1024u) return "companion";
+    if (busyBits & 1u) return "following";
+    return nullptr;
+}
+
 Message FollowersMessage(const std::vector<Candidate>& followers, std::uint64_t (*uuidOf)(std::uint32_t), const char* source)
 {
     std::string body = "{\"actors\":[";
@@ -185,7 +192,9 @@ Message FollowersMessage(const std::vector<Candidate>& followers, std::uint64_t 
             if (id != 0) uuid = std::to_string(id);
         }
         if (i) body += ',';
-        body += "{\"name\":\"" + mp::JsonEscape(followers[i].name) + "\",\"uuid\":\"" + mp::JsonEscape(uuid) + "\"}";
+        body += "{\"name\":\"" + mp::JsonEscape(followers[i].name) + "\",\"uuid\":\"" + mp::JsonEscape(uuid) + "\"";
+        if (followers[i].kind) body += ",\"kind\":\"" + mp::JsonEscape(followers[i].kind) + "\"";
+        body += '}';
     }
     body += "],\"source\":\"" + mp::JsonEscape(source ? source : "") + "\"}";
     return {"/local/skyrim/followers", std::move(body)};

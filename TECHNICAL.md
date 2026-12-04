@@ -146,11 +146,22 @@ playthrough is loaded and who the player spends time with from SkyrimNet's publi
 - **Real followers (SeverActions, optional)**: the engagement list is not a follower list (a courier
   and a guard showed up as companions). When `SeverActionsNative.dll` is loaded (API v1+), the same
   2-minute round asks `PublicGetActorEngagement(50, ...)` and, for each named non-player actor, its
-  `SAAPI_GetBusyReasons(formId)`; bit `1024` = on SeverActions' roster. That call is game-thread only,
-  so the worker queues one task through SKSE's task interface (`kInterface_Task`, `TaskDelegate`
+  `SAAPI_GetBusyReasons(formId)`: bit `1024` = on SeverActions' roster (`"kind":"companion"`); else
+  bit `1` = SeverActions leads them with its follow package, i.e. a casual follower someone made tag
+  along (`"kind":"following"`); both = companion, once (`sn::FollowerKind`). That call is game-thread
+  only, so the worker queues one task through SKSE's task interface (`kInterface_Task`, `TaskDelegate`
   Run/Dispose, `skse_plugin_api.h`) and waits up to 5 s; no answer (a menu, a load) = nothing sent
-  this round. It posts `followers` `{"actors":[{name, uuid}], "source":"severactions"}`, the whole
-  list each time. Declarations are our own from SeverActions' public API docs (`NATIVE_API.md`); it
+  this round. It posts `followers` `{"actors":[{name, uuid, kind}], "source":"severactions"}`, the
+  whole list each time (an older MultiProxy ignores `kind` and calls them all companions).
+  **Why polling, not SeverActions' teammate ModEvents** (`SeverActions_NewTeammateDetected` /
+  `_TeammateRemoved` / `_TeammateResumed`): a C++ plugin hears ModEvents by adding a sink to SKSE's
+  ModCallbackEvent dispatcher (`GetEventDispatcher`), and adding a sink is the game's own
+  `BSTEventSource` code (game addresses, CommonLib or Address Library), which this mod avoids. The
+  DLL has no "list who follows the player" export (checked against its export table, v4). Its watcher
+  onboards a new external teammate onto the roster anyway, so bit `1024` picks those up, and bit `1`
+  covers the casual tag-alongs it leads. Not caught: someone another mod (IntelEngine, say) makes
+  follow with that mod's own package, which SeverActions neither leads nor onboards; and anyone
+  outside SkyrimNet's engaged list (the last hour of events with the player). Declarations are our own from SeverActions' public API docs (`NATIVE_API.md`); it
   has no licence, so nothing is copied. **Not done: the plain-game check** (CurrentFollowerFaction
   rank >= 0, Serana's faction): it needs form lookups and faction ranks, i.e. game addresses, which
   this mod deliberately doesn't use (no Address Library, no CommonLib). Without SeverActions nothing

@@ -301,7 +301,9 @@ static void TestFullQueueInLink()
 
 // ---- real followers (stand-in SeverActions roster and game thread) --------------------------------
 
-static std::uint32_t FakeBusy(std::uint32_t formId) { return formId == 1234 ? (1024u | 1u) : 0u; }
+// Gisli: a companion SeverActions also leads (both bits: once, as a companion); Lydia: led as a casual
+// follower only (following you); anyone else: nothing.
+static std::uint32_t FakeBusy(std::uint32_t formId) { return formId == 1234 ? (1024u | 1u) : formId == 655544 ? 1u : 0u; }
 static bool RunOnOtherThread(std::function<void()> fn)
 {
     std::thread(std::move(fn)).detach();  // the "game thread" answers a moment later
@@ -321,6 +323,18 @@ static void TestFollowerTranslation()
     auto m = sn::FollowersMessage({c[1]}, FakeUuid, "severactions");
     CHECK(std::string(m.path) == "/local/skyrim/followers");
     CHECK(m.body == R"({"actors":[{"name":"Gisli","uuid":"1000000001234"}],"source":"severactions"})");
+
+    // SeverActions' busy bits: roster (1024) = companion, led by its follow package (1) = following,
+    // both = companion, told to wait (2) or anything else alone = neither.
+    CHECK(std::string(sn::FollowerKind(1024)) == "companion");
+    CHECK(std::string(sn::FollowerKind(1024 | 1)) == "companion");
+    CHECK(std::string(sn::FollowerKind(1)) == "following");
+    CHECK(std::string(sn::FollowerKind(1 | 4)) == "following");
+    CHECK(sn::FollowerKind(0) == nullptr && sn::FollowerKind(2) == nullptr && sn::FollowerKind(4 | 256) == nullptr);
+    c[0].kind = "following";
+    c[1].kind = "companion";
+    CHECK(sn::FollowersMessage(c, FakeUuid, "severactions").body ==
+          R"({"actors":[{"name":"Lydia","uuid":"1000000655544","kind":"following"},{"name":"Gisli","uuid":"1000000001234","kind":"companion"}],"source":"severactions"})");
     CHECK(sn::FollowersMessage({}, FakeUuid, "severactions").body == R"({"actors":[],"source":"severactions"})");
 }
 
@@ -332,7 +346,7 @@ static void TestFollowersInLink()
     roster.busyReasons = FakeBusy;
     roster.onGameThread = RunOnOtherThread;
     CHECK(sn::Start(FakeApi(14), mp::InstallInfo{}, false, FakeLog, FakePost, {}, roster));
-    CHECK(!g_logLines.empty() && g_logLines[0].find("your companions (from SeverActions)") != std::string::npos);
+    CHECK(!g_logLines.empty() && g_logLines[0].find("your companions and who is following you (from SeverActions)") != std::string::npos);
     sn::ChannelReady();
     sn::GameLoaded();
     auto hasFollowers = [] {
@@ -342,8 +356,10 @@ static void TestFollowersInLink()
     CHECK(WaitFor(hasFollowers));
     for (auto& p : Posted()) {
         if (p.first == "/local/skyrim/followers") {
-            // Only Gisli carries the roster bit; Lydia is engaged but not a companion; the player never counts.
-            CHECK(p.second == R"({"actors":[{"name":"Gisli","uuid":"1000000001234"}],"source":"severactions"})");
+            // Gisli is on the roster (a companion, once, though SeverActions also leads him); Lydia is led as a
+            // casual follower (following you); the player never counts.
+            CHECK(p.second ==
+                  R"({"actors":[{"name":"Lydia","uuid":"1000000655544","kind":"following"},{"name":"Gisli","uuid":"1000000001234","kind":"companion"}],"source":"severactions"})");
         }
     }
     sn::Shutdown();

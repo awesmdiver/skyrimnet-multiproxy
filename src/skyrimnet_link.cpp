@@ -79,8 +79,9 @@ private:
     std::optional<Clock::time_point> last_;
 };
 
-// Asks SeverActions, on the game thread, which candidates are on its roster. False when the game
-// thread didn't answer in time (a menu or a load can hold it): then nothing is sent this round.
+// Asks SeverActions, on the game thread, which candidates are its companions and which it has
+// following the player (FollowerKind). False when the game thread didn't answer in time (a menu or a
+// load can hold it): then nothing is sent this round.
 bool AskRoster(Link& link, const std::vector<Candidate>& candidates, std::vector<Candidate>& onRoster)
 {
     struct Answer {
@@ -112,7 +113,10 @@ bool AskRoster(Link& link, const std::vector<Candidate>& candidates, std::vector
     }
     onRoster.clear();
     for (std::size_t i = 0; i < candidates.size() && i < answer->bits.size(); ++i) {
-        if (answer->bits[i] & kRosterCompanionBit) onRoster.push_back(candidates[i]);
+        if (const char* kind = FollowerKind(answer->bits[i])) {
+            onRoster.push_back(candidates[i]);
+            onRoster.back().kind = kind;
+        }
     }
     return true;
 }
@@ -196,7 +200,7 @@ void WorkerLoop(Link& link)
                             send(FollowersMessage(onRoster, link.api.formIdToUuid, "severactions"));
                         } else if (alive()) {
                             rosterLate.Maybe(link.opt.failureLogEveryMs, 0,
-                                             "The game was busy; your companions from SeverActions will be sent next time");
+                                             "The game was busy; your companions and who is following you (from SeverActions) will be sent next time");
                         }
                     }
                 }
@@ -331,7 +335,7 @@ bool Start(const Api& api, const mp::InstallInfo& info, bool vr, mp::LogFn log, 
     std::string what = "who is talking, where you are";
     if (api.getSaveUniqueId) what += ", which playthrough";
     if (api.getActorEngagement) what += ", who you spend time with";
-    if (api.getActorEngagement && roster.Usable()) what += ", your companions (from SeverActions)";
+    if (api.getActorEngagement && roster.Usable()) what += ", your companions and who is following you (from SeverActions)";
     say(0, "Listening to SkyrimNet (API v" + std::to_string(api.version) + ", " + std::to_string(registered) + " of " +
                std::to_string(types.size()) + " events) and passing on " + what);
     return true;
