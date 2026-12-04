@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.24)
 # ========================================
 project(
     SkyrimNetMultiProxy
-    VERSION 4.3.0
+    VERSION 5.0.0
     LANGUAGES CXX
 )
 
