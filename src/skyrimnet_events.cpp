@@ -155,6 +155,42 @@ bool CompanionsFromEngagement(const std::string& engagementJson, std::uint64_t (
     return true;
 }
 
+std::vector<Candidate> CandidatesFromEngagement(const std::string& engagementJson, std::size_t maxCount)
+{
+    std::vector<Candidate> out;
+    mp::Json root;
+    if (!mp::ParseJson(engagementJson, root) || root.type != mp::Json::Type::Array) return out;
+    for (const mp::Json& item : root.items) {
+        if (out.size() >= maxCount) break;
+        if (item.type != mp::Json::Type::Object) continue;
+        Candidate c;
+        c.name = TextOf(item, "name");
+        if (!HasText(c.name)) continue;
+        const mp::Json* f = item.Find("formId");
+        if (!f || f->type != mp::Json::Type::Number || f->number <= 0) continue;
+        c.formId = static_cast<std::uint32_t>(f->number);
+        if (c.formId == kPlayerFormId) continue;
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+Message FollowersMessage(const std::vector<Candidate>& followers, std::uint64_t (*uuidOf)(std::uint32_t), const char* source)
+{
+    std::string body = "{\"actors\":[";
+    for (std::size_t i = 0; i < followers.size(); ++i) {
+        std::string uuid;
+        if (uuidOf) {
+            const std::uint64_t id = uuidOf(followers[i].formId);
+            if (id != 0) uuid = std::to_string(id);
+        }
+        if (i) body += ',';
+        body += "{\"name\":\"" + mp::JsonEscape(followers[i].name) + "\",\"uuid\":\"" + mp::JsonEscape(uuid) + "\"}";
+    }
+    body += "],\"source\":\"" + mp::JsonEscape(source ? source : "") + "\"}";
+    return {"/local/skyrim/followers", std::move(body)};
+}
+
 // ---- Inbox ------------------------------------------------------------------------------------
 
 void Inbox::Push(RawEvent e)

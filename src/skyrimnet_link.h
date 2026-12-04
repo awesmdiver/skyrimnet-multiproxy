@@ -33,6 +33,24 @@ struct Api {
 // Event callbacks arrived in SkyrimNet's API v5.
 inline constexpr int kMinimumApiVersion = 5;
 
+// SeverActions' companion roster (optional; nothing happens without it). Found by name in
+// SeverActionsNative.dll from the C exports its public API docs list (SKSE/Plugins/SeverActions/API/
+// NATIVE_API.md, read 2026-12-04). SeverActions has no licence, so these declarations are our own,
+// written from those docs; nothing is copied from its headers or code.
+struct Roster {
+    // SAAPI_GetBusyReasons(formId): bits of what holds the actor; kRosterCompanionBit = on its
+    // roster. Game thread only, so it is always called through onGameThread.
+    std::uint32_t (*busyReasons)(std::uint32_t formId) = nullptr;
+    // Runs a function once on the game's main thread (SKSE's task interface). False when it can't.
+    bool (*onGameThread)(std::function<void()> fn) = nullptr;
+
+    bool Usable() const { return busyReasons && onGameThread; }
+};
+inline constexpr std::uint32_t kRosterCompanionBit = 1024;
+
+// Fills in busyReasons when SeverActionsNative.dll is loaded with API version 1 or newer.
+bool FindSeverActions(Roster& roster);
+
 // Finds SkyrimNet.dll among the loaded modules (SKSE has loaded every plugin by kDataLoaded) and
 // fills in what its API version has. False when it is not loaded or has no PublicGetVersion.
 bool FindSkyrimNet(Api& api);
@@ -47,12 +65,16 @@ struct LinkOptions {
     int sessionGiveUpMs = 5 * 60 * 1000;
     int failureLogEveryMs = 60 * 1000;
     std::size_t queueCapacity = 50;
+    // Real followers: how many of the engaged actors to ask about, and how long to wait for the game thread.
+    int followerCandidates = 50;
+    int rosterWaitMs = 5000;
 };
 
 // Starts listening (registers the callbacks and starts the worker). Call once, at kDataLoaded.
 // Writes one log line either way. False when SkyrimNet is missing or too old: nothing else happens.
+// With a usable roster, the real followers are sent too ("followers"), on the companions timer.
 bool Start(const Api& api, const mp::InstallInfo& info, bool vr, mp::LogFn log, PostFn post = PostOverChannel,
-           const LinkOptions& options = {});
+           const LinkOptions& options = {}, const Roster& roster = {});
 
 // MultiProxy took "started": the worker may send from now on (until then events wait in the capped queue).
 void ChannelReady();

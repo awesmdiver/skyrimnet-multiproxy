@@ -1,6 +1,6 @@
 #pragma once
 // Turns SkyrimNet's public events into the messages MultiProxy takes on the local channel
-// (POST /local/skyrim/spoke, /place, /session, /companions; contract: the dev repo's
+// (POST /local/skyrim/spoke, /place, /session, /companions, /followers; contract: the dev repo's
 // local_channel.py). Plain C++ with no SkyrimNet or game types, so tools/skyrimnet-link-test can
 // test it on its own.
 //
@@ -13,6 +13,7 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace sn {
 
@@ -57,6 +58,19 @@ Message SessionMessage(const std::string& saveId, bool vr);
 // "companions" from PublicGetActorEngagement's JSON array. uuidOf may be null (then uuid is "").
 // At most 10 actors, highest score first. False when the text is not an array.
 bool CompanionsFromEngagement(const std::string& engagementJson, std::uint64_t (*uuidOf)(std::uint32_t), Message& out);
+
+// An actor from PublicGetActorEngagement's array: the ones worth asking "is this a real follower?".
+struct Candidate {
+    std::uint32_t formId = 0;
+    std::string name;
+};
+
+// Every named, non-player actor with a form id, in SkyrimNet's order, at most maxCount.
+std::vector<Candidate> CandidatesFromEngagement(const std::string& engagementJson, std::size_t maxCount);
+
+// "followers": the player's real followers right now (the whole list each time; empty = none), and
+// where that came from ("severactions"). uuidOf may be null (then uuid is "").
+Message FollowersMessage(const std::vector<Candidate>& followers, std::uint64_t (*uuidOf)(std::uint32_t), const char* source);
 
 // A capped queue between SkyrimNet's threads and the mod's worker: Push never waits for anything
 // but a short lock; when full, the oldest entry goes.

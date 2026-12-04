@@ -70,6 +70,24 @@ struct SKSEMessagingInterface {
     void* (*GetEventDispatcher)(std::uint32_t dispatcherId);
 };
 
+// The task interface: how a plugin runs something on the game's main thread (the next frame).
+// Same id and layout in SKSE64 and SKSEVR; the delegate is SKSE's two-function TaskDelegate
+// (Run, then Dispose, which frees it). Layout as documented in PluginAPI.h's SKSETaskInterface and
+// as CommonLibSSE (MIT) declares it for every edition.
+enum : std::uint32_t { kInterface_Task = 4 };
+
+class TaskDelegate {
+public:
+    virtual void Run() = 0;
+    virtual void Dispose() = 0;
+};
+
+struct SKSETaskInterface {
+    std::uint32_t interfaceVersion;
+    void (*AddTask)(TaskDelegate* task);
+    void (*AddUITask)(void* task);  // not used
+};
+
 // SKSEPluginVersionData, the export SKSE64 1.6+ reads instead of running SKSEPlugin_Query.
 // Field order and sizes are the documented ones (sizeof == 0x350).
 struct SKSEPluginVersionData {
