@@ -57,7 +57,7 @@ static std::string Narrow(const std::wstring& w)
     return out;
 }
 
-static std::string JsonEscape(const std::string& s)
+std::string JsonEscape(const std::string& s)
 {
     std::string out;
     out.reserve(s.size() + 8);
@@ -86,27 +86,9 @@ static void Say(LogFn log, int level, const std::string& text)
     if (log) log(level, text.c_str());
 }
 
-// ---- a very small JSON reader (the pointer file is the only thing it ever reads) ----------------
+// ---- a very small JSON reader (the pointer file, and SkyrimNet's event text) ---------------------
 
 namespace {
-
-struct Json {
-    enum class Type { Null, Bool, Number, String, Array, Object } type = Type::Null;
-    double number = 0;
-    bool boolean = false;
-    std::string text;
-    std::vector<Json> items;
-    std::vector<std::pair<std::string, Json>> members;
-
-    const Json* Find(const char* key) const
-    {
-        if (type != Type::Object) return nullptr;
-        for (const auto& m : members) {
-            if (m.first == key) return &m.second;
-        }
-        return nullptr;
-    }
-};
 
 class JsonReader {
 public:
@@ -271,6 +253,13 @@ private:
 };
 
 }  // namespace
+
+bool ParseJson(const std::string& text, Json& out)
+{
+    std::string err;
+    out = Json{};
+    return JsonReader(text).Parse(out, err);
+}
 
 // ---- the pointer file -------------------------------------------------------------------------
 
@@ -696,8 +685,13 @@ static void WriteExitLogLine(bool told)
     WriteFile(h, line, static_cast<DWORD>(p - line), &written, nullptr);
 }
 
+static std::atomic<void (*)()> g_beforeClosed{nullptr};
+
+void SetBeforeClosedHook(void (*fn)()) { g_beforeClosed.store(fn); }
+
 static void SendClosedAtProcessExit()
 {
+    if (auto hook = g_beforeClosed.load()) hook();
     // No locks here (loader lock held, other threads gone): read the pointer, nothing else.
     InstallInfo* armed = g_armed;
     if (!armed) return;
@@ -707,7 +701,7 @@ static void SendClosedAtProcessExit()
 
 // ---- the whole start-up sequence ---------------------------------------------------------------------
 
-void RunStartup(const InstallInfo& info, const std::wstring& gameFolder, const char* modVersion, LogFn log)
+bool RunStartup(const InstallInfo& info, const std::wstring& gameFolder, const char* modVersion, LogFn log)
 {
     const char* version = modVersion ? modVersion : "";
 
@@ -720,12 +714,12 @@ void RunStartup(const InstallInfo& info, const std::wstring& gameFolder, const c
             case TrayStart::BrokeAway: Say(log, 0, "Tray app started outside the job"); break;
             case TrayStart::ViaShell: Say(log, 0, "Tray app started through Explorer"); break;
             case TrayStart::InsideJob: break;  // already said so
-            case TrayStart::Failed: return;
+            case TrayStart::Failed: return false;
         }
         // The server loads its models and checks its AIs before it answers.
         if (!WaitForPing(info, 60 * 1000)) {
             Say(log, 2, "MultiProxy did not answer within 60 seconds of starting the tray app. Look at multiproxy-tray.log in the MultiProxy settings folder.");
-            return;
+            return false;
         }
         Say(log, 0, "MultiProxy answered");
     }
@@ -734,11 +728,12 @@ void RunStartup(const InstallInfo& info, const std::wstring& gameFolder, const c
         if (PostStarted(info, gameFolder, version, GetCurrentProcessId())) {
             ArmExitNotice(info);
             Say(log, 0, "Told MultiProxy that Skyrim started");
-            return;
+            return true;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     }
     Say(log, 2, "MultiProxy answered a ping but would not take 'Skyrim started' (a changed token? run the MultiProxy installer again)");
+    return false;
 }
 
 }  // namespace mp

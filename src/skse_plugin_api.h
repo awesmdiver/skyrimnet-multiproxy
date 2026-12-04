@@ -26,8 +26,8 @@ struct PluginInfo {
     std::uint32_t version;
 };
 
-// SKSEInterface: only the first four fields are ever read, and this mod reads none of them. The
-// rest are declared so the layout matches what SKSE passes in.
+// SKSEInterface: the mod uses queryInterface (for messaging) and getPluginHandle. The rest are
+// declared so the layout matches what SKSE passes in.
 struct SKSEInterface {
     std::uint32_t skseVersion;
     std::uint32_t runtimeVersion;
@@ -37,6 +37,37 @@ struct SKSEInterface {
     std::uint32_t (*getPluginHandle)();
     std::uint32_t (*getReleaseIndex)();
     const PluginInfo* (*getPluginInfo)(const char* name);
+};
+
+// The messaging interface: how a plugin hears "data loaded", "a save loaded", "new game".
+// Same layout and message numbers in SKSE64 and SKSEVR (PluginAPI.h, SKSEMessagingInterface).
+enum : std::uint32_t { kInterface_Messaging = 5 };
+
+struct SKSEMessage {
+    const char*   sender;
+    std::uint32_t type;
+    std::uint32_t dataLen;
+    void*         data;
+};
+
+struct SKSEMessagingInterface {
+    enum : std::uint32_t {
+        kMessage_PostLoad     = 0,
+        kMessage_PostPostLoad = 1,
+        kMessage_PreLoadGame  = 2,
+        kMessage_PostLoadGame = 3,  // data: a bool cast to a pointer, true when the load worked
+        kMessage_SaveGame     = 4,
+        kMessage_DeleteGame   = 5,
+        kMessage_InputLoaded  = 6,
+        kMessage_NewGame      = 7,
+        kMessage_DataLoaded   = 8,
+    };
+    using EventCallback = void (*)(SKSEMessage* msg);
+
+    std::uint32_t interfaceVersion;
+    bool  (*RegisterListener)(std::uint32_t listener, const char* sender, EventCallback handler);
+    bool  (*Dispatch)(std::uint32_t sender, std::uint32_t messageType, void* data, std::uint32_t dataLen, const char* receiver);
+    void* (*GetEventDispatcher)(std::uint32_t dispatcherId);
 };
 
 // SKSEPluginVersionData, the export SKSE64 1.6+ reads instead of running SKSEPlugin_Query.

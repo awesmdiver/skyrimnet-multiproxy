@@ -21,6 +21,7 @@
 #include "plugin_support.h"
 #include "proxy_launcher.h"
 #include "multiproxy_channel.h"
+#include "skyrimnet_link.h"
 #include "skse_plugin_api.h"
 
 // ========================================
@@ -127,10 +128,52 @@ void LogProxyStartupTimeout(int port, int waitedSeconds)
 }
 
 // Log lines from the channel code (multiproxy_channel.cpp), which has no logger of its own.
-// Called from the start-up thread.
+// Called from the start-up thread and the SkyrimNet link's worker (the logger locks per line).
 void ChannelLog(int level, const char* text)
 {
     Log(level == 0 ? "info" : level == 1 ? "warn" : "error", text);
+}
+
+// ========================================
+// SkyrimNet link (who is talking, where you are, which playthrough, companions)
+// ========================================
+
+mp::InstallInfo g_channelInfo;  // set in SKSEPlugin_Load before the listener is registered
+bool g_isVr = false;
+
+// SKSE's messages, on the game's main thread. Each step here only flips a flag or starts a thread.
+void OnSkseMessage(skse_api::SKSEMessage* msg)
+{
+    using M = skse_api::SKSEMessagingInterface;
+    if (!msg) return;
+    switch (msg->type) {
+        case M::kMessage_DataLoaded: {
+            // Every SKSE plugin, SkyrimNet included, is loaded by now.
+            sn::Api api;
+            sn::FindSkyrimNet(api);
+            sn::Start(api, g_channelInfo, g_isVr, ChannelLog);
+            break;
+        }
+        case M::kMessage_PostLoadGame:
+            if (msg->data) sn::GameLoaded();  // data is "the load worked", as a pointer-sized bool
+            break;
+        case M::kMessage_NewGame:
+            sn::GameLoaded();
+            break;
+        default:
+            break;
+    }
+}
+
+void ListenToSkse(const skse_api::SKSEInterface* skse)
+{
+    auto* messaging = skse && skse->queryInterface
+                          ? static_cast<skse_api::SKSEMessagingInterface*>(skse->queryInterface(skse_api::kInterface_Messaging))
+                          : nullptr;
+    if (!messaging || !messaging->RegisterListener || !skse->getPluginHandle ||
+        !messaging->RegisterListener(skse->getPluginHandle(), "SKSE", OnSkseMessage)) {
+        Log("warn", "Could not listen to SKSE's load messages; who is talking will not be passed to MultiProxy");
+    }
 }
 
 }  // namespace
@@ -151,7 +194,7 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Query(const skse_api::SKSEInter
     return true;
 }
 
-extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const skse_api::SKSEInterface*)
+extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const skse_api::SKSEInterface* skse)
 {
     const std::wstring exePath = plug::ModulePathOf(nullptr);
     const plug::Edition edition = plug::EditionFromExePath(exePath);
@@ -177,9 +220,17 @@ extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const skse_api::SKSEInterf
         Log("info", std::format("MultiProxy is installed (port {}); starting it outside the game if needed", info.port));
         const std::wstring gameFolder = GetGameFolder();
         mp::SetExitLogHandle(g_log.NativeHandle());  // so the exit notice can leave one line in this log
+        // The SkyrimNet link starts at kDataLoaded, and sends only once "started" was taken; at
+        // exit it stops (flags only) just before "closed" goes out.
+        g_channelInfo = info;
+        g_isVr = edition == plug::Edition::VR;
+        mp::SetBeforeClosedHook(sn::StopAtExit);
+        ListenToSkse(skse);
         // On a thread of its own: starting MultiProxy can take up to a minute and must never hold up Skyrim's loading.
         std::thread([info, gameFolder] {
-            mp::RunStartup(info, gameFolder, SKYRIMNET_MULTIPROXY_VERSION_STRING, ChannelLog);
+            if (mp::RunStartup(info, gameFolder, SKYRIMNET_MULTIPROXY_VERSION_STRING, ChannelLog)) {
+                sn::ChannelReady();
+            }
         }).detach();
     } else {
         if (found == mp::ReadResult::Unreadable) {
