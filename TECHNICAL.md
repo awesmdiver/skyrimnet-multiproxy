@@ -54,8 +54,22 @@ The mod's version always equals the MultiProxy app's version (ModPacer compares 
 `endpoint.json` agrees) and fails when it differs from the CMake version; `build-mod-package.ps1` and
 `build-release.ps1` run it first. `build-mod-package.ps1 -OutDir <dir>` builds the DLL, checks the SKSE export
 (`tools/plugin-test`, given the version) and the startup log string, and writes `SkyrimNetMultiProxy-Mod-X.Y.Z.zip`.
-`-AppVersion X.Y.Z` stands in for the dev project's version only between starting a release and bumping the app.
-The DLL has no Windows version resource; the SKSE export and the log line are where the version shows.
+`-AppVersion` is MultiProxy's **full** version: `5.0.0` for a release, `5.0.0-test38` for a quick test build.
+Only its X.Y.Z must equal the CMake version; the whole string is built in as `SKYRIMNET_MULTIPROXY_FULL_VERSION`.
+
+Where the version is carried (2026-12-04). The full version exists so MultiProxy can tell one test build's mod from the
+next: every test build's mod used to report plain `5.0.0`, so MultiProxy's out-of-date check saw a match.
+
+| Place | Carries | Read by |
+| :-- | :-- | :-- |
+| `SKSEPlugin_Version` / `SKSEPlugin_Query` plugin version | X.Y.Z only, packed (SKSE needs numbers) | SKSE; MultiProxy's disk read for a DLL built before this |
+| `SkyrimNetMultiProxy_FullVersion` export (a C string) | full version | MultiProxy's disk read (`skyrim_mod_disk.py`), before the game starts |
+| `modVersion` in the "started" message | full version | MultiProxy's out-of-date check while the game runs |
+| `--plugin-version=` when the mod launches MultiProxy | full version | MultiProxy's version line |
+| Log's first line, `SkyrimNetMultiProxy v5.0.0-test38 by awesmdiver` | full version | people |
+
+The DLL has no Windows version resource. `build-release.ps1` refuses a DLL whose log line isn't the plain release
+version, so a test build's DLL can't ship in a release.
 
 ## Architecture
 

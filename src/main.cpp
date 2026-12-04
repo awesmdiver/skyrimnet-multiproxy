@@ -214,6 +214,11 @@ void ListenToSkse(const skse_api::SKSEInterface* skse)
 // SKSE64 for Skyrim AE 1.6+ (and 1.7) reads this instead of calling SKSEPlugin_Query.
 extern "C" __declspec(dllexport) constexpr skse_api::SKSEPluginVersionData SKSEPlugin_Version = MakeVersionData();
 
+// MultiProxy's full version, test suffix included ("5.0.0-test38"), for MultiProxy to read from the
+// file on disk (skyrim_mod_disk.py) before the game starts: the packed number above holds only
+// major.minor.patch, so a test build's mod would otherwise look current under the next test build.
+extern "C" __declspec(dllexport) constinit const char SkyrimNetMultiProxy_FullVersion[] = SKYRIMNET_MULTIPROXY_VERSION_STRING;
+
 // SKSEVR and the old SKSE64 for Skyrim SE 1.5.97 call this first.
 extern "C" __declspec(dllexport) bool SKSEPlugin_Query(const skse_api::SKSEInterface*, skse_api::PluginInfo* info)
 {
