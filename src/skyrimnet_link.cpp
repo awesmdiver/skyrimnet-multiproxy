@@ -9,6 +9,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +30,7 @@ using Clock = std::chrono::steady_clock;
 struct Link {
     Api api;
     mp::InstallInfo info;
+    Roster roster;
     bool vr = false;
     mp::LogFn log = nullptr;
     PostFn post = nullptr;
@@ -75,9 +79,47 @@ private:
     std::optional<Clock::time_point> last_;
 };
 
+// Asks SeverActions, on the game thread, which candidates are on its roster. False when the game
+// thread didn't answer in time (a menu or a load can hold it): then nothing is sent this round.
+bool AskRoster(Link& link, const std::vector<Candidate>& candidates, std::vector<Candidate>& onRoster)
+{
+    struct Answer {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        std::vector<std::uint32_t> bits;
+    };
+    auto answer = std::make_shared<Answer>();
+    std::vector<std::uint32_t> ids;
+    for (const Candidate& c : candidates) ids.push_back(c.formId);
+    auto busy = link.roster.busyReasons;
+    const bool queued = link.roster.onGameThread([answer, ids, busy] {
+        std::vector<std::uint32_t> bits;
+        bits.reserve(ids.size());
+        for (const std::uint32_t id : ids) bits.push_back(busy(id));
+        std::lock_guard<std::mutex> lock(answer->mutex);
+        answer->bits = std::move(bits);
+        answer->done = true;
+        answer->cv.notify_all();
+    });
+    if (!queued) return false;
+
+    std::unique_lock<std::mutex> lock(answer->mutex);
+    const auto end = Clock::now() + std::chrono::milliseconds(link.opt.rosterWaitMs);
+    while (!answer->done) {
+        if (link.stopping.load() || g_exiting.load() || Clock::now() >= end) return false;
+        answer->cv.wait_for(lock, std::chrono::milliseconds(200));
+    }
+    onRoster.clear();
+    for (std::size_t i = 0; i < candidates.size() && i < answer->bits.size(); ++i) {
+        if (answer->bits[i] & kRosterCompanionBit) onRoster.push_back(candidates[i]);
+    }
+    return true;
+}
+
 void WorkerLoop(Link& link)
 {
-    RateLimitedLog sendFailed, queueFull;
+    RateLimitedLog sendFailed, queueFull, rosterLate;
     std::optional<Clock::time_point> nextCompanions;
     bool sessionPending = false;
     Clock::time_point sessionStarted{}, nextSessionTry{};
@@ -137,6 +179,27 @@ void WorkerLoop(Link& link)
                 try { engagement = link.api.getActorEngagement(10, true, true, 300.0, 3600.0); } catch (...) { engagement.clear(); }
                 Message m;
                 if (CompanionsFromEngagement(engagement, link.api.formIdToUuid, m)) send(m);
+
+                // Real followers, from SeverActions' roster: asked about a wider slice of the same list.
+                if (link.roster.Usable()) {
+                    std::string wide;
+                    try {
+                        wide = link.api.getActorEngagement(link.opt.followerCandidates, true, true, 300.0, 3600.0);
+                    } catch (...) {
+                        wide.clear();
+                    }
+                    mp::Json probe;
+                    if (mp::ParseJson(wide, probe) && probe.type == mp::Json::Type::Array) {
+                        const auto candidates = CandidatesFromEngagement(wide, static_cast<std::size_t>(link.opt.followerCandidates));
+                        std::vector<Candidate> onRoster;
+                        if (AskRoster(link, candidates, onRoster)) {
+                            send(FollowersMessage(onRoster, link.api.formIdToUuid, "severactions"));
+                        } else if (alive()) {
+                            rosterLate.Maybe(link.opt.failureLogEveryMs, 0,
+                                             "The game was busy; your companions from SeverActions will be sent next time");
+                        }
+                    }
+                }
             }
         }
 
@@ -173,6 +236,17 @@ void WorkerLoop(Link& link)
 
 }  // namespace
 
+bool FindSeverActions(Roster& roster)
+{
+    roster.busyReasons = nullptr;
+    HMODULE dll = GetModuleHandleW(L"SeverActionsNative.dll");
+    if (!dll) return false;
+    auto getVersion = reinterpret_cast<int (*)()>(GetProcAddress(dll, "SAAPI_GetVersion"));
+    if (!getVersion || getVersion() < 1) return false;
+    roster.busyReasons = reinterpret_cast<decltype(roster.busyReasons)>(GetProcAddress(dll, "SAAPI_GetBusyReasons"));
+    return roster.busyReasons != nullptr;
+}
+
 bool FindSkyrimNet(Api& api)
 {
     api = Api{};
@@ -205,7 +279,8 @@ bool PostOverChannel(const mp::InstallInfo& info, const Message& m)
     return mp::HttpCall(info, "POST", m.path, m.body, 2000, &status) && status == 200;
 }
 
-bool Start(const Api& api, const mp::InstallInfo& info, bool vr, mp::LogFn log, PostFn post, const LinkOptions& options)
+bool Start(const Api& api, const mp::InstallInfo& info, bool vr, mp::LogFn log, PostFn post, const LinkOptions& options,
+           const Roster& roster)
 {
     if (g_link) return false;  // once per game
     auto say = [log](int level, const std::string& text) { if (log) log(level, text.c_str()); };
@@ -223,6 +298,7 @@ bool Start(const Api& api, const mp::InstallInfo& info, bool vr, mp::LogFn log, 
     auto* link = new Link(options.queueCapacity);
     link->api = api;
     link->info = info;
+    link->roster = roster;
     link->vr = vr;
     link->log = log;
     link->post = post ? post : PostOverChannel;
@@ -255,6 +331,7 @@ bool Start(const Api& api, const mp::InstallInfo& info, bool vr, mp::LogFn log, 
     std::string what = "who is talking, where you are";
     if (api.getSaveUniqueId) what += ", which playthrough";
     if (api.getActorEngagement) what += ", who you spend time with";
+    if (api.getActorEngagement && roster.Usable()) what += ", your companions (from SeverActions)";
     say(0, "Listening to SkyrimNet (API v" + std::to_string(api.version) + ", " + std::to_string(registered) + " of " +
                std::to_string(types.size()) + " events) and passing on " + what);
     return true;

@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <format>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -140,6 +141,28 @@ void ChannelLog(int level, const char* text)
 
 mp::InstallInfo g_channelInfo;  // set in SKSEPlugin_Load before the listener is registered
 bool g_isVr = false;
+const skse_api::SKSETaskInterface* g_tasks = nullptr;  // SKSE's task interface, for the game thread
+
+// One function for the game thread; SKSE runs it, then disposes of it.
+class GameThreadTask final : public skse_api::TaskDelegate {
+public:
+    explicit GameThreadTask(std::function<void()> fn) : fn_(std::move(fn)) {}
+    void Run() override
+    {
+        if (fn_) fn_();
+    }
+    void Dispose() override { delete this; }
+
+private:
+    std::function<void()> fn_;
+};
+
+bool RunOnGameThread(std::function<void()> fn)
+{
+    if (!g_tasks || !g_tasks->AddTask) return false;
+    g_tasks->AddTask(new GameThreadTask(std::move(fn)));
+    return true;
+}
 
 // SKSE's messages, on the game's main thread. Each step here only flips a flag or starts a thread.
 void OnSkseMessage(skse_api::SKSEMessage* msg)
@@ -151,7 +174,10 @@ void OnSkseMessage(skse_api::SKSEMessage* msg)
             // Every SKSE plugin, SkyrimNet included, is loaded by now.
             sn::Api api;
             sn::FindSkyrimNet(api);
-            sn::Start(api, g_channelInfo, g_isVr, ChannelLog);
+            // SeverActions (optional): its roster says who the player's real companions are.
+            sn::Roster roster;
+            if (sn::FindSeverActions(roster) && g_tasks) roster.onGameThread = RunOnGameThread;
+            sn::Start(api, g_channelInfo, g_isVr, ChannelLog, sn::PostOverChannel, {}, roster);
             break;
         }
         case M::kMessage_PostLoadGame:
@@ -173,6 +199,9 @@ void ListenToSkse(const skse_api::SKSEInterface* skse)
     if (!messaging || !messaging->RegisterListener || !skse->getPluginHandle ||
         !messaging->RegisterListener(skse->getPluginHandle(), "SKSE", OnSkseMessage)) {
         Log("warn", "Could not listen to SKSE's load messages; who is talking will not be passed to MultiProxy");
+    }
+    if (skse && skse->queryInterface) {
+        g_tasks = static_cast<const skse_api::SKSETaskInterface*>(skse->queryInterface(skse_api::kInterface_Task));
     }
 }
 

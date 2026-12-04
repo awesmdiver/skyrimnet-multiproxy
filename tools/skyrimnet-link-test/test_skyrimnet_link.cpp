@@ -299,6 +299,88 @@ static void TestFullQueueInLink()
     sn::Shutdown();
 }
 
+// ---- real followers (stand-in SeverActions roster and game thread) --------------------------------
+
+static std::uint32_t FakeBusy(std::uint32_t formId) { return formId == 1234 ? (1024u | 1u) : 0u; }
+static bool RunOnOtherThread(std::function<void()> fn)
+{
+    std::thread(std::move(fn)).detach();  // the "game thread" answers a moment later
+    return true;
+}
+static bool NeverRuns(std::function<void()>) { return true; }  // queued, but the game never gets to it
+
+static void TestFollowerTranslation()
+{
+    const std::string json = R"([{"formId":655544,"name":"Lydia"},{"formId":20,"name":"Player"},{"name":"NoId"},
+                                 {"formId":1234,"name":"Gisli"},{"formId":77,"name":""}])";
+    auto c = sn::CandidatesFromEngagement(json, 50);
+    CHECK(c.size() == 2 && c[0].name == "Lydia" && c[0].formId == 655544 && c[1].name == "Gisli");
+    CHECK(sn::CandidatesFromEngagement(json, 1).size() == 1);
+    CHECK(sn::CandidatesFromEngagement("not json", 50).empty());
+
+    auto m = sn::FollowersMessage({c[1]}, FakeUuid, "severactions");
+    CHECK(std::string(m.path) == "/local/skyrim/followers");
+    CHECK(m.body == R"({"actors":[{"name":"Gisli","uuid":"1000000001234"}],"source":"severactions"})");
+    CHECK(sn::FollowersMessage({}, FakeUuid, "severactions").body == R"({"actors":[],"source":"severactions"})");
+}
+
+static void TestFollowersInLink()
+{
+    ClearAll();
+    g_callbacks.clear();
+    sn::Roster roster;
+    roster.busyReasons = FakeBusy;
+    roster.onGameThread = RunOnOtherThread;
+    CHECK(sn::Start(FakeApi(14), mp::InstallInfo{}, false, FakeLog, FakePost, {}, roster));
+    CHECK(!g_logLines.empty() && g_logLines[0].find("your companions (from SeverActions)") != std::string::npos);
+    sn::ChannelReady();
+    sn::GameLoaded();
+    auto hasFollowers = [] {
+        for (auto& p : Posted()) if (p.first == "/local/skyrim/followers") return true;
+        return false;
+    };
+    CHECK(WaitFor(hasFollowers));
+    for (auto& p : Posted()) {
+        if (p.first == "/local/skyrim/followers") {
+            // Only Gisli carries the roster bit; Lydia is engaged but not a companion; the player never counts.
+            CHECK(p.second == R"({"actors":[{"name":"Gisli","uuid":"1000000001234"}],"source":"severactions"})");
+        }
+    }
+    sn::Shutdown();
+
+    // The game thread never answers: no followers message (nothing to drop anyone on), one quiet log line.
+    ClearAll();
+    g_callbacks.clear();
+    roster.onGameThread = NeverRuns;
+    sn::LinkOptions opt;
+    opt.rosterWaitMs = 300;
+    CHECK(sn::Start(FakeApi(14), mp::InstallInfo{}, false, FakeLog, FakePost, opt, roster));
+    sn::ChannelReady();
+    sn::GameLoaded();
+    CHECK(WaitFor([] {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (auto& l : g_logLines) if (l.find("The game was busy") != std::string::npos) return true;
+        return false;
+    }));
+    CHECK(!hasFollowers());
+    sn::Shutdown();
+
+    // No SeverActions: nothing about followers at all.
+    ClearAll();
+    g_callbacks.clear();
+    CHECK(sn::Start(FakeApi(14), mp::InstallInfo{}, false, FakeLog, FakePost));
+    CHECK(!g_logLines.empty() && g_logLines[0].find("SeverActions") == std::string::npos);
+    sn::ChannelReady();
+    sn::GameLoaded();
+    CHECK(WaitFor([] {
+        for (auto& p : Posted()) if (p.first == "/local/skyrim/companions") return true;
+        return false;
+    }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(!hasFollowers());
+    sn::Shutdown();
+}
+
 int main()
 {
     TestTranslation();
@@ -306,6 +388,8 @@ int main()
     TestMissingSkyrimNet();
     TestLink();
     TestFullQueueInLink();
+    TestFollowerTranslation();
+    TestFollowersInLink();
     if (failures) {
         std::printf("%d check(s) failed\n", failures);
         return 1;

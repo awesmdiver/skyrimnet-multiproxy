@@ -143,6 +143,18 @@ playthrough is loaded and who the player spends time with from SkyrimNet's publi
   (`PublicGetActorEngagement(10, true, true, 300, 3600)`, uuid via `PublicFormIDToUUID`, score =
   `recentEventCountMedium + recentMemoryImportanceMedium`, top 10) and again every 2 minutes. All
   SkyrimNet queries run on the worker, never in a SkyrimNet callback.
+- **Real followers (SeverActions, optional)**: the engagement list is not a follower list (a courier
+  and a guard showed up as companions). When `SeverActionsNative.dll` is loaded (API v1+), the same
+  2-minute round asks `PublicGetActorEngagement(50, ...)` and, for each named non-player actor, its
+  `SAAPI_GetBusyReasons(formId)`; bit `1024` = on SeverActions' roster. That call is game-thread only,
+  so the worker queues one task through SKSE's task interface (`kInterface_Task`, `TaskDelegate`
+  Run/Dispose, `skse_plugin_api.h`) and waits up to 5 s; no answer (a menu, a load) = nothing sent
+  this round. It posts `followers` `{"actors":[{name, uuid}], "source":"severactions"}`, the whole
+  list each time. Declarations are our own from SeverActions' public API docs (`NATIVE_API.md`); it
+  has no licence, so nothing is copied. **Not done: the plain-game check** (CurrentFollowerFaction
+  rank >= 0, Serana's faction): it needs form lookups and faction ranks, i.e. game addresses, which
+  this mod deliberately doesn't use (no Address Library, no CommonLib). Without SeverActions nothing
+  is sent and MultiProxy keeps its "Often with you" list.
 - **Exit**: `StopAtExit` runs inside the exit notice, before `closed`, and only sets flags. The callbacks
   are not unregistered there: other threads are already gone, and a lock one of SkyrimNet's pool threads
   held could never be released, so calling into SkyrimNet could hang the exit. `Shutdown()` (unregister
