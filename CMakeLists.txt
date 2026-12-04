@@ -53,6 +53,10 @@ set(SOURCES
     src/proxy_launcher.h
     src/multiproxy_channel.cpp
     src/multiproxy_channel.h
+    src/skyrimnet_events.cpp
+    src/skyrimnet_events.h
+    src/skyrimnet_link.cpp
+    src/skyrimnet_link.h
     src/plugin_support.h
     src/skse_plugin_api.h
 )

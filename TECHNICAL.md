@@ -115,6 +115,39 @@ all measured (`tools/launch-outside-job-test`, `exit_probe`):
   the host's own `exit()` can close the CRT stream before the DLL detaches. No such line in the log
   after a close means `DllMain` never ran, i.e. the game ended by `TerminateProcess`.
 
+### Passing on SkyrimNet's events (`src/skyrimnet_link.cpp`, `src/skyrimnet_events.cpp`)
+
+Only with the pointer file. MultiProxy learns who spoke each voice line, where the player is, which
+playthrough is loaded and who the player spends time with from SkyrimNet's public C++ API, not its log
+(which names speakers only at Log Level `debug`). Routes: dev repo `local_channel.py`.
+
+- **Finding SkyrimNet**: at SKSE `kDataLoaded`, `GetModuleHandle("SkyrimNet.dll")` + `GetProcAddress`,
+  pointers chosen by `PublicGetVersion()` as SkyrimNet's MIT example plugin does (ported, credited in
+  `THIRD-PARTY-NOTICES.md`). Needs API v5 (event callbacks); v7 adds the save id, v3 the engagement
+  query. Missing or older: one log line, nothing else. `GetModuleHandle`, not `LoadLibrary`: never load
+  a SkyrimNet that SKSE did not.
+- **ABI**: `std::string` and `std::function` cross the DLL boundary (SkyrimNet's SDK design). Same MSVC
+  toolset family; SkyrimNet is `/MT`, we are `/MD`; both UCRTs allocate on the process heap, so a
+  returned string can be freed here. Our callback lambda holds one pointer (fits `std::function`'s
+  small buffer, no allocation crosses).
+- **Events**: `dialogue`, `player_thoughts`, `direct_narration`, `dialogue_player`, `_text`, `_stt`,
+  `_monologue`, `_telepathy` -> `spoke`; `location_change` with `originatingActorFormId == 0x14` ->
+  `place` (sent on change only). Never `*`. Words come from `data.dialogue`, `text`, `narration` or
+  `line` (`data` is JSON inside a string); a narration with no speaker is sent as `Narrator`.
+- **Threads**: SkyrimNet's callback copies the raw event into a 50-entry queue (oldest dropped) and
+  returns. The mod's worker parses and posts one at a time, 2 s timeout, no retries; failures and drops
+  log one line a minute at most. Nothing is sent until MultiProxy took `started`. The log never holds
+  words or names.
+- **Session / companions**: SKSE `kPostLoadGame` (success only) and `kNewGame` -> the worker asks
+  `PublicGetSaveUniqueID` every 3 s until it has one (5 min cap), sends `session`, then `companions`
+  (`PublicGetActorEngagement(10, true, true, 300, 3600)`, uuid via `PublicFormIDToUUID`, score =
+  `recentEventCountMedium + recentMemoryImportanceMedium`, top 10) and again every 2 minutes. All
+  SkyrimNet queries run on the worker, never in a SkyrimNet callback.
+- **Exit**: `StopAtExit` runs inside the exit notice, before `closed`, and only sets flags. The callbacks
+  are not unregistered there: other threads are already gone, and a lock one of SkyrimNet's pool threads
+  held could never be released, so calling into SkyrimNet could hang the exit. `Shutdown()` (unregister
+  + join) exists for the tests.
+
 The proxy warms up in the background while the game loads; the first NPC conversation waits up to
 60s for auth to be ready (handled inside the proxy itself, not this plugin).
 
@@ -123,7 +156,9 @@ The proxy warms up in the background while the game loads; the first NPC convers
 `tools/launch-outside-job-test/` (`build.ps1`, then see its README) links the real
 `multiproxy_channel.cpp`: `job_box.exe` runs a probe inside a job object like a mod manager (four job
 modes plus a negative control that must report "STAYS LOCKED"), `exit_probe.exe` checks the exit
-notice. `tools/launch-proxy-test/` still covers the old launcher.
+notice. `tools/launch-proxy-test/` still covers the old launcher. `tools/skyrimnet-link-test/`
+(`build.ps1`) runs the SkyrimNet link against a stand-in SkyrimNet and MultiProxy: the JSON of each
+message, the capped queue, nothing sent before `started`, a missing or old SkyrimNet skipped.
 
 ## Release packaging
 
@@ -288,6 +323,8 @@ skyrimnet-multiproxy/
     ├── skse_plugin_api.h   — the few SKSE structs we need, written from SKSE's documented layout
     ├── plugin_support.h    — edition detection, log folder choice, game version, log writer
     ├── multiproxy_channel.h/.cpp — the local channel to MultiProxy (pointer file, ping, start outside the job, started/closed)
+    ├── skyrimnet_link.h/.cpp — finds SkyrimNet's API, listens to its events, the worker that posts them
+    ├── skyrimnet_events.h/.cpp — SkyrimNet event -> spoke/place/session/companions JSON, the capped queue
     ├── proxy_launcher.h    — launch result enum
     └── proxy_launcher.cpp  — pure Win32 process launcher
 ```
@@ -302,7 +339,7 @@ Address Library. It exports what each SKSE looks for (layout from the comments i
 | :--- | :--- | :--- |
 | `SKSEPlugin_Version` (data) | SKSE64 on Skyrim AE 1.6.x and 1.7.x | `versionIndependenceEx = kVersionIndependentEx_NoStructUse`, `versionIndependence = kVersionIndependent_Signatures`; the Address Library and StructsPost629 flags are NOT set; `compatibleVersions` empty |
 | `SKSEPlugin_Query` | SKSEVR (Skyrim VR 1.4.15) and SKSE64 on SE 1.5.97 | fills `PluginInfo` and returns true |
-| `SKSEPlugin_Load` | all of them | the startup sequence; the `SKSEInterface` argument is not used |
+| `SKSEPlugin_Load` | all of them | the startup sequence; uses `SKSEInterface` only for the messaging interface (`kDataLoaded`, `kPostLoadGame`, `kNewGame`), same layout and numbers in SKSE64 and SKSEVR |
 
 The log is `SkyrimNetMultiProxy.log` in `DocumentsMy Games<edition>SKSE` (`Skyrim VR` for
 `SkyrimVR.exe`; for SE the Steam, GOG or EPIC folder, whichever already exists). If that folder cannot
