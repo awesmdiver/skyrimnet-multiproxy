@@ -91,6 +91,10 @@ or a wildcard. `build-release.ps1` refuses to build if a forbidden file is sitti
      against a stale cache won't pick it up). Confirm the rebuilt `.dll` actually reports the new
      version (via `SkyrimNetMultiProxy.log` or the `tools/launch-proxy-test` harness) before moving
      on — don't trust the version number in a file alone.
+   - **Build the DLL with `.\build-mod-package.ps1 -OutDir <scratch> -AppVersion X.Y.Z`**, the plain
+     release version. A quick test build passes MultiProxy's full test version instead
+     (`-AppVersion 5.0.0-test38`): the mod then reports `5.0.0-test38`, so MultiProxy warns when a
+     test build's mod is older than its own. `build-release.ps1` refuses a DLL built with a test suffix.
 3. **Stage the six files** — `sync-release-staging.ps1`, which copies exactly the manifest above and
    refuses anything else.
 4. **Build the zip** — `.\build-release.ps1`. It reads the version from `skse-project.json` and writes

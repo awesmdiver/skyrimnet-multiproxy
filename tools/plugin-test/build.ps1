@@ -5,7 +5,7 @@
 .DESCRIPTION
     Compiles the REAL ../../src/plugin_support.h and skse_plugin_api.h, so it tests the source the
     mod ships. If the Release DLL is built (build\Release\SkyrimNetMultiProxy.dll), the test also
-    loads it and checks the SKSE entry points and flags, and dumpbin must list the three exports.
+    loads it and checks the SKSE entry points and flags, and dumpbin must list the four exports.
     Edit $vcvars if your Visual Studio lives somewhere else.
 #>
 
@@ -29,10 +29,10 @@ if (Test-Path $dll) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $exports = cmd /c "`"$vcvars`" >nul && dumpbin /exports `"$dll`""
-    foreach ($name in "SKSEPlugin_Version", "SKSEPlugin_Query", "SKSEPlugin_Load") {
+    foreach ($name in "SKSEPlugin_Version", "SKSEPlugin_Query", "SKSEPlugin_Load", "SkyrimNetMultiProxy_FullVersion") {
         if (-not ($exports -match "\b$name\b")) { Write-Host "FAIL: export $name missing" -ForegroundColor Red; exit 1 }
     }
-    Write-Host "exports: SKSEPlugin_Version, SKSEPlugin_Query, SKSEPlugin_Load present"
+    Write-Host "exports: SKSEPlugin_Version, SKSEPlugin_Query, SKSEPlugin_Load, SkyrimNetMultiProxy_FullVersion present"
 
     $bytes = [IO.File]::ReadAllBytes($dll)
     $text = [Text.Encoding]::ASCII.GetString($bytes) + [Text.Encoding]::Unicode.GetString($bytes)

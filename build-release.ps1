@@ -31,7 +31,7 @@
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 # First step: the mod and the MultiProxy app must carry the same version (see scripts\check-version-matches-app.ps1).
-& (Join-Path $root "scripts\check-version-matches-app.ps1")
+$null = & (Join-Path $root "scripts\check-version-matches-app.ps1")
 if ($LASTEXITCODE -ne 0) { throw "The mod version does not match the app version -- see above." }
 $version = (Get-Content (Join-Path $root "skse-project.json") -Raw | ConvertFrom-Json).Version
 $releaseName = "SkyrimNetMultiProxy-v$version"
@@ -64,6 +64,10 @@ $dllBytes = [IO.File]::ReadAllBytes($dllPath)
 $dllText = [Text.Encoding]::ASCII.GetString($dllBytes) + [Text.Encoding]::Unicode.GetString($dllBytes)
 foreach ($bad in @("beta", "CommonLibSSE", "versionlib-")) {
     if ($dllText -match "(?i)$bad") { throw "The DLL contains '$bad' -- not a clean release build." }
+}
+# A release carries the plain version: a quick test build's DLL (v5.0.0-test38) is refused.
+if ($dllText -notmatch [regex]::Escape("SkyrimNetMultiProxy v$version by awesmdiver")) {
+    throw "The DLL doesn't say v$version (a test build's DLL?) -- rebuild it with build-mod-package.ps1 -AppVersion $version."
 }
 Copy-Item $dllPath (Join-Path $modDest "SkyrimNetMultiProxy.dll") -Force
 if (Test-Path $modZip) { Remove-Item $modZip -Force }

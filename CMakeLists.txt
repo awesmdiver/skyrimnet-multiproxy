@@ -66,11 +66,23 @@ set(SOURCES
 # ========================================
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
 
-# The CMake project version is the one source of truth for the version: it feeds the startup log
-# line and the packed version number in the SKSEPlugin_Version export (see main.cpp).
+# The CMake project version is the one source of truth for the version number: it feeds the packed
+# version in the SKSEPlugin_Version export (numbers only, see main.cpp).
+# SKYRIMNET_MULTIPROXY_FULL_VERSION is MultiProxy's full version, a test build's suffix included
+# ("5.0.0-test38"; a release is plain "5.0.0"). It is the startup log line, the version the mod
+# reports to MultiProxy (the "started" message and --plugin-version) and the
+# SkyrimNetMultiProxy_FullVersion export MultiProxy reads from the file on disk, so a test build's mod
+# can be told apart from the next test build's. It must be PROJECT_VERSION plus an optional "-suffix";
+# build-mod-package.ps1 -AppVersion always passes it.
+set(SKYRIMNET_MULTIPROXY_FULL_VERSION "${PROJECT_VERSION}" CACHE STRING
+    "MultiProxy's full version, e.g. 5.0.0-test38 (a release: the project version)")
+string(REPLACE "." "\\." _snmp_version_re "${PROJECT_VERSION}")
+if(NOT SKYRIMNET_MULTIPROXY_FULL_VERSION MATCHES "^${_snmp_version_re}(-[0-9A-Za-z.]+)?$")
+    message(FATAL_ERROR "SKYRIMNET_MULTIPROXY_FULL_VERSION '${SKYRIMNET_MULTIPROXY_FULL_VERSION}' must be ${PROJECT_VERSION} or ${PROJECT_VERSION}-<suffix>")
+endif()
 target_compile_definitions(${PROJECT_NAME}
     PRIVATE
-        SKYRIMNET_MULTIPROXY_VERSION_STRING="${PROJECT_VERSION}"
+        SKYRIMNET_MULTIPROXY_VERSION_STRING="${SKYRIMNET_MULTIPROXY_FULL_VERSION}"
         SKYRIMNET_MULTIPROXY_VERSION_LABEL=""
         SKYRIMNET_MULTIPROXY_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
         SKYRIMNET_MULTIPROXY_VERSION_MINOR=${PROJECT_VERSION_MINOR}

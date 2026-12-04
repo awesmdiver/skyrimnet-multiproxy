@@ -98,6 +98,15 @@ int wmain(int argc, wchar_t** argv)
             const auto* ver = reinterpret_cast<const skse_api::SKSEPluginVersionData*>(::GetProcAddress(h, "SKSEPlugin_Version"));
             CHECK(ver != nullptr);
             CHECK(::GetProcAddress(h, "SKSEPlugin_Load") != nullptr);
+            // MultiProxy's full version, test suffix included, read from the file by MultiProxy (skyrim_mod_disk.py).
+            const auto* full = reinterpret_cast<const char*>(::GetProcAddress(h, "SkyrimNetMultiProxy_FullVersion"));
+            CHECK(full != nullptr);
+            // Optional third argument: the full version it must carry, e.g. 5.0.0-test38.
+            if (full && argc > 3) {
+                std::string want;
+                for (const wchar_t* p = argv[3]; *p; ++p) want += static_cast<char>(*p);   // ASCII only
+                CHECK(std::string(full) == want);
+            }
             auto query = reinterpret_cast<bool (*)(const skse_api::SKSEInterface*, skse_api::PluginInfo*)>(::GetProcAddress(h, "SKSEPlugin_Query"));
             CHECK(query != nullptr);
             if (ver) {
