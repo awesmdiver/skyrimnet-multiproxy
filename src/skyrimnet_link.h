@@ -38,15 +38,16 @@ inline constexpr int kMinimumApiVersion = 5;
 // NATIVE_API.md, read 2026-12-04). SeverActions has no licence, so these declarations are our own,
 // written from those docs; nothing is copied from its headers or code.
 struct Roster {
-    // SAAPI_GetBusyReasons(formId): bits of what holds the actor; kRosterCompanionBit = on its
-    // roster. Game thread only, so it is always called through onGameThread.
+    // SAAPI_GetBusyReasons(formId): bits of what holds the actor; 1024 = on its roster (a
+    // companion), 1 = it leads them with its follow package (companion or casual follower).
+    // sn::FollowerKind turns them into "companion" / "following". Game thread only, so it is always
+    // called through onGameThread.
     std::uint32_t (*busyReasons)(std::uint32_t formId) = nullptr;
     // Runs a function once on the game's main thread (SKSE's task interface). False when it can't.
     bool (*onGameThread)(std::function<void()> fn) = nullptr;
 
     bool Usable() const { return busyReasons && onGameThread; }
 };
-inline constexpr std::uint32_t kRosterCompanionBit = 1024;
 
 // Fills in busyReasons when SeverActionsNative.dll is loaded with API version 1 or newer.
 bool FindSeverActions(Roster& roster);

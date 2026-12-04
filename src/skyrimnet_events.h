@@ -63,13 +63,20 @@ bool CompanionsFromEngagement(const std::string& engagementJson, std::uint64_t (
 struct Candidate {
     std::uint32_t formId = 0;
     std::string name;
+    const char* kind = nullptr;  // once asked: "companion" or "following" (see FollowerKind)
 };
+
+// What SeverActions' busy bits (SAAPI_GetBusyReasons) say about the actor: "companion" when it is on
+// SeverActions' roster (1024); else "following" when SeverActions leads them with its follow package
+// (1: a casual follower, someone a mod or SkyrimNet made tag along); else nullptr. Both = "companion".
+const char* FollowerKind(std::uint32_t busyBits);
 
 // Every named, non-player actor with a form id, in SkyrimNet's order, at most maxCount.
 std::vector<Candidate> CandidatesFromEngagement(const std::string& engagementJson, std::size_t maxCount);
 
 // "followers": the player's real followers right now (the whole list each time; empty = none), and
-// where that came from ("severactions"). uuidOf may be null (then uuid is "").
+// where that came from ("severactions"). Each actor carries its "kind" when it has one (an older
+// MultiProxy ignores it). uuidOf may be null (then uuid is "").
 Message FollowersMessage(const std::vector<Candidate>& followers, std::uint64_t (*uuidOf)(std::uint32_t), const char* source);
 
 // A capped queue between SkyrimNet's threads and the mod's worker: Push never waits for anything
