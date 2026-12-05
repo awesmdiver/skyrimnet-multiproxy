@@ -32,7 +32,7 @@ from voice_downloads import DownloadStore, FileSpec, link_or_copy
 
 STABLE_STATES = ("ready", "stopped", "not_installed", "died", "error")
 STATUS_CACHE_SECONDS = 3.0           # the engine's status asks the graphics card for its memory use: not on every report
-NOT_COPIED = "{name} hasn't been copied to this device yet. Start the install from your main device."
+NOT_COPIED = "Model not copied yet · `{name}` isn't on this device yet. Start the install from your main device."
 
 
 def _error_body(kind: str, message: str, **extra) -> dict:
@@ -108,19 +108,19 @@ class CourierDecisions:
         cur = self.choices()
         if model is not None:
             if model not in self._models:
-                raise de.DecisionError(400, "This device doesn't recognize that decision model.")
+                raise de.DecisionError(400, "Unknown decision model · This device doesn't recognize that decision model.")
             cur["model"] = model
         if run_on is not None:
             if run_on not in de.RUN_ON_CHOICES:
-                raise de.DecisionError(400, "That isn't a valid choice for where it runs.")
+                raise de.DecisionError(400, "Invalid device choice · That isn't a valid choice for where it runs.")
             cur["run_on"] = run_on
         if limit_seconds is not None:
             try:
                 v = float(limit_seconds or 0)
             except (TypeError, ValueError):
-                raise de.DecisionError(400, "Enter a number of seconds.")
+                raise de.DecisionError(400, "Number needed · Enter a number of seconds.")
             if v < 0 or (0 < v < de.ASSUMED_LIMIT_FLOOR):
-                raise de.DecisionError(400, f"Enter {de.ASSUMED_LIMIT_FLOOR:g} seconds or more, or 0 for the default.")
+                raise de.DecisionError(400, f"Number too small · Enter {de.ASSUMED_LIMIT_FLOOR:g} seconds or more, or 0 for the default.")
             cur["limit_seconds"] = v
         self.settings.data["decisions"] = cur
         self.settings.save()
@@ -183,7 +183,7 @@ class CourierDecisions:
             await asyncio.sleep(0.5)
         exe = local.engine_exe_current()
         if job.state != "done" or not exe:
-            raise de.DecisionError(502, job.error or "The engine software didn't download.")
+            raise de.DecisionError(502, job.error or "Download failed · The engine software didn't download.")
         return exe
 
     # ---- which files, and where they go --------------------------------------------------------------------------------------------
@@ -201,17 +201,17 @@ class CourierDecisions:
             except (TypeError, ValueError):
                 size = -1
             if spec.get("role") != ENGINE_COPY_ROLE or parse_engine_copy(name) is None or not 0 < size <= ENGINE_COPY_MAX_BYTES:
-                raise file_transfer.TransferError(400, "This device can't take that copy of the engine software.")
+                raise file_transfer.TransferError(400, "Engine copy not supported · This device can't take that copy of the engine software.")
             return self.store.path_of(name)
         known = self._specs().get(name)
         if not known:
-            raise file_transfer.TransferError(400, "MultiProxy doesn't send files with that name.")
+            raise file_transfer.TransferError(400, "File name not allowed · MultiProxy doesn't send files with that name.")
         try:
             size = int(spec.get("size"))
         except (TypeError, ValueError):
             size = -1
         if size != known.size or str(spec.get("sha256", "")).lower() != known.sha256:
-            raise file_transfer.TransferError(400, "This version of the decision model expects a different file.")
+            raise file_transfer.TransferError(400, "Wrong model file · This version of the decision model expects a different file.")
         return self.store.path_of(known.name)
 
     def on_decision_file_done(self, inc) -> None:
@@ -246,7 +246,7 @@ class CourierDecisions:
     # ---- install and run (the engine manager's own actions) -----------------------------------------------------------------------
     def start_install(self, source: str = "kept", runner_only: bool = False) -> dict:
         if source not in ("kept", "internet"):
-            raise de.DecisionError(400, "Unknown way to get the files.")
+            raise de.DecisionError(400, "Unknown download option · MultiProxy didn't recognize that way to get the files.")
         self.mode = source
         self.engine.start_runner_install() if runner_only else self.engine.start_install()
         self.invalidate()
@@ -275,10 +275,10 @@ class CourierDecisions:
         try:
             body = await request.json()
         except ValueError:
-            return web.json_response(_error_body("error", "That wasn't a decision request."), status=400)
+            return web.json_response(_error_body("error", "Not a decision request · That wasn't a valid decision request."), status=400)
         questions = (body or {}).get("questions")
         if not isinstance(questions, dict) or not questions:
-            return web.json_response(_error_body("error", "There were no questions."), status=400)
+            return web.json_response(_error_body("error", "No questions included · The decision request had no questions."), status=400)
         try:
             limit = float(body["limit"]) if body.get("limit") is not None else None
         except (TypeError, ValueError):

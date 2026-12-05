@@ -145,7 +145,7 @@ class TestTheQuestionOnTheServer:
         proxy_module._skyrimnet_dir_cache["root"] = None
         assert proxy_module._resolve_skyrimnet_dir_cached(str(game)) is None
         bad = test_client.post("/config/skyrimnet-folder", json={"path": str(tmp_path / "Modlists")})
-        assert bad.json() == {"ok": False, "line": "That folder does not hold SkyrimNet. Pick another.", "folder": None}
+        assert bad.json() == {"ok": False, "line": "Not a SkyrimNet folder · That folder doesn't hold SkyrimNet. Pick another.", "folder": None}
         assert proxy_module.skyrimnet_pick == ""
         ok = test_client.post("/config/skyrimnet-folder", json={"path": str(tmp_path / "Modlists" / "K")})
         assert ok.json() == {"ok": True, "line": f"Found SkyrimNet in {real}", "folder": str(real)}
@@ -195,11 +195,11 @@ class TestThePortLine:
         try:
             monkeypatch.setattr(proxy_module, "_fix_it_listener_pids", lambda p: [4242])
             monkeypatch.setattr(proxy_module.fix_it, "process_name_of", lambda pid: "nginx.exe")
-            assert proxy_module._port_problem(port) == f"Port {port} is in use by nginx.exe. MultiProxy needs its own port. The default is 8000."
+            assert proxy_module._port_problem(port) == f"Port in use · Port `{port}` is in use by nginx.exe. MultiProxy needs its own port (default `8000`)."
             monkeypatch.setattr(proxy_module.fix_it, "process_name_of", lambda pid: None)
-            assert proxy_module._port_problem(port) == f"Port {port} is used by another program. Pick a different one."
+            assert proxy_module._port_problem(port) == f"Port in use · Port `{port}` is used by another program. Pick a different one."
             monkeypatch.setattr(proxy_module, "_fix_it_listener_pids", lambda p: [])
-            assert proxy_module._port_problem(port) == f"Port {port} is used by another program. Pick a different one."
+            assert proxy_module._port_problem(port) == f"Port in use · Port `{port}` is used by another program. Pick a different one."
         finally:
             s.close()
 

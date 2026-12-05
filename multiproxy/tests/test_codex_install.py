@@ -105,7 +105,7 @@ class TestCard:
         inst = ci.CodexInstaller(tmp_path, logging.getLogger("t"), key=KEY)
         assert inst.card(False, True) == {"show": True, "job": None, "line": ci.LINE_SIGNED_IN_NO_PROGRAM, "canInstall": True}
         assert inst.card(False, False)["line"] == ci.LINE_NOT_INSTALLED
-        assert ci.LINE_SIGNED_IN_NO_PROGRAM == "You are signed in to Codex, but the program isn't installed on this PC. Press Install."
+        assert ci.LINE_SIGNED_IN_NO_PROGRAM == "Codex not installed · You're signed in, but Codex isn't installed on this PC. Press Install."
 
     def test_an_installed_codex_shows_the_normal_card(self, tmp_path):
         inst = ci.CodexInstaller(tmp_path, logging.getLogger("t"), key=KEY)
@@ -272,7 +272,7 @@ def test_the_install_button_sits_in_step_1_of_start_here_not_on_the_header(proxy
         "hidden = true; out.hid = [codexInstallHtml(card(null)), codexInstallStep(card(null))];\n"
         "console.log(JSON.stringify(out)); process.exit(0);\n", encoding="utf-8")
     import json
-    out = json.loads(subprocess.run([node, str(js)], capture_output=True, text=True, check=True).stdout)
+    out = json.loads(subprocess.run([node, str(js)], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     head, step = out["idle"]
     assert "Install" not in head.replace("Not installed", "") and "<button" not in head and "<button" in step["btn"] and "Install" in step["btn"]
     head, step = out["run"]

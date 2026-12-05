@@ -12,6 +12,18 @@ The mod never kills processes and never starts a server itself. It reads a small
   POST /local/skyrim/started        {"folder": "<Skyrim's folder>", "modVersion": "<the mod's version>", "pid": <Skyrim's process number>}    -> 200 {"ok": true}
                                     (`pid`, also accepted as `processId`, is what the tray app watches so it notices Skyrim ending hard, without the mod's "closed"; optional)
   POST /local/skyrim/closed         {}                                                                      -> 200 {"ok": true}
+  POST /local/skyrim/spoke          {"speaker": "Gisli", "words": "<the line as SkyrimNet announced it>", "kind": "<SkyrimNet's event type>", "narration": false}
+                                    -> 200 {"ok": true}   (who is talking, from SkyrimNet's public dialogue events; 400 when speaker or words is missing or empty;
+                                    more than SPOKE_PER_SECOND a second: the rest are dropped quietly, one log line a minute at most; see skyrimnet_speakers.heard)
+  POST /local/skyrim/session        {"saveId": "<SkyrimNet's save unique id>", "vr": false}   -> 200 {"ok": true}   (after a save loads or a new game starts; 400 without a saveId)
+  POST /local/skyrim/place          {"location": "Whiterun, The Bannered Mare"}               -> 200 {"ok": true}   (the player's place changed; "" = no named place; 400 when not text)
+  POST /local/skyrim/companions     {"actors": [{"name": "Lydia", "uuid": "...", "score": 12.5}]} -> 200 {"ok": true}   (the player's most engaged actors, at most 10 kept;
+                                    400 when actors is not a list)
+  POST /local/skyrim/followers      {"actors": [{"name": "Lydia", "uuid": "...", "kind": "companion"}], "source": "severactions"} -> 200 {"ok": true}   (the player's
+                                    REAL followers now, the whole list, empty = none; today from SeverActions; "kind": "companion" (its roster) or "following"
+                                    (following you without being a companion), missing = "companion" (an older mod); 400 when actors is not a list)
+                                    These go to playthroughs.Playthroughs; one log line the first time each kind arrives after a
+                                    start, one when the playthrough changes; never a name or a place in the log.
   (the tray app also uses  GET /local/tray-status  -> what the dot, the menu and the quit-with-Skyrim rule need, and
    POST /local/shutdown  -> a clean stop: the server stops its local AI engines, then exits)
 
@@ -30,6 +42,7 @@ import json
 import os
 import secrets
 import time
+from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -38,6 +51,14 @@ from fastapi.responses import JSONResponse
 
 POINTER_VERSION = 1
 FROM_SKYRIM_ARG = "--from-skyrim"
+SPOKE_PER_SECOND = 20                 # more "spoke" messages than this in one second: the rest are dropped
+SPOKE_DROP_LOG_SECONDS = 60.0         # ... with one log line this often at most
+SPOKE_FIRST_LINE = "The Skyrim mod is telling MultiProxy who is talking"
+SESSION_FIRST_LINE = "The Skyrim mod is telling MultiProxy which playthrough is loaded"
+PLACE_FIRST_LINE = "The Skyrim mod is telling MultiProxy where you are"
+COMPANIONS_FIRST_LINE = "The Skyrim mod is telling MultiProxy who you spend time with"
+FOLLOWERS_FIRST_LINE = "The Skyrim mod is telling MultiProxy who your companions are"
+PLAYTHROUGH_CHANGED_LINE = "A different playthrough is loaded"
 
 
 def info_path() -> Path:
@@ -101,8 +122,16 @@ class SkyrimState:
 
 def build_router(state: SkyrimState, version_fn: Callable[[], str], port_fn: Callable[[], int], on_started: Callable[[str, str], None],
                  status_fn: Callable[[], dict], on_shutdown: Callable[[], None] = lambda: None,
-                 log: Callable[[str], None] = lambda m: None) -> APIRouter:
+                 log: Callable[[str], None] = lambda m: None,
+                 on_spoke: Callable[[str, str, bool], None] = lambda speaker, words, narration: None,
+                 clock: Callable[[], float] = time.monotonic, playthroughs=None,
+                 on_spoke_kind: Optional[Callable[[str, str, bool, str], None]] = None,
+                 on_session: Optional[Callable[[], None]] = None) -> APIRouter:
+    """`playthroughs`: a playthroughs.Playthroughs for /session, /place and /companions (None: those three answer {"ok": true} and keep nothing).
+    `on_spoke_kind`: also told of each accepted "spoke", with SkyrimNet's event type (the Characters page: characters.CharacterCounts.spoke)."""
     r = APIRouter()
+    spoke = {"first": True, "window": deque(), "dropped_log": None}
+    first_seen: set = set()                 # which of session / place / companions have arrived since this start (one log line each)
 
     def refuse(request: Request) -> Optional[JSONResponse]:
         host = request.client.host if request.client else ""
@@ -148,6 +177,133 @@ def build_router(state: SkyrimState, version_fn: Callable[[], str], port_fn: Cal
         state.running = False
         state.closed_seq += 1
         log("Skyrim closed")
+        return {"ok": True}
+
+    @r.post("/local/skyrim/spoke")
+    async def spoke_line(request: Request):
+        """Who just spoke, from SkyrimNet's own dialogue events (the Skyrim mod passes them on). Only the name is kept with the voice line; the words are matched in memory
+        and never saved or logged."""
+        bad = refuse(request)
+        if bad:
+            return bad
+        try:
+            body = await request.json()
+        except Exception:
+            body = None
+        body = body if isinstance(body, dict) else {}
+        speaker, words = body.get("speaker"), body.get("words")
+        if not isinstance(speaker, str) or not speaker.strip() or not isinstance(words, str) or not words.strip():
+            return JSONResponse({"detail": "speaker and words are needed."}, status_code=400)
+        now = clock()
+        window = spoke["window"]
+        while window and window[0] <= now - 1.0:
+            window.popleft()
+        if len(window) >= SPOKE_PER_SECOND:
+            if spoke["dropped_log"] is None or now - spoke["dropped_log"] >= SPOKE_DROP_LOG_SECONDS:
+                spoke["dropped_log"] = now
+                log(f"The Skyrim mod sent more than {SPOKE_PER_SECOND} 'who is talking' messages in a second; the extra ones were dropped")
+            return {"ok": True}
+        window.append(now)
+        if spoke["first"]:
+            spoke["first"] = False
+            log(SPOKE_FIRST_LINE)
+        narration = body.get("narration") is True or body.get("kind") == "direct_narration"
+        kind = str(body.get("kind") or "")[:60]
+        for fn, args in ((on_spoke, (speaker.strip()[:200], words[:4000], narration)), (on_spoke_kind, (speaker.strip()[:200], words[:4000], narration, kind))):
+            if fn is None:
+                continue
+            try:
+                fn(*args)
+            except Exception:
+                pass
+        return {"ok": True}
+
+    async def body_of(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except Exception:
+            body = None
+        return body if isinstance(body, dict) else {}
+
+    def first(kind: str, line: str) -> None:
+        if kind not in first_seen:
+            first_seen.add(kind)
+            log(line)
+
+    @r.post("/local/skyrim/session")
+    async def session(request: Request):
+        """Which playthrough is loaded (SkyrimNet's save unique id), after a load or a new game."""
+        bad = refuse(request)
+        if bad:
+            return bad
+        body = await body_of(request)
+        save_id, vr = body.get("saveId"), body.get("vr", False)
+        if not isinstance(save_id, str) or not save_id.strip() or not isinstance(vr, bool):
+            return JSONResponse({"detail": "saveId is needed (and vr, when sent, is true or false)."}, status_code=400)
+        first("session", SESSION_FIRST_LINE)
+        if on_session is not None:
+            try:
+                on_session()          # (a game was loaded: e.g. read SkyrimNet's character models again)
+            except Exception:
+                pass
+        if playthroughs is not None:
+            try:
+                if playthroughs.set_session(save_id.strip(), vr):
+                    log(PLAYTHROUGH_CHANGED_LINE)
+            except Exception:
+                pass
+        return {"ok": True}
+
+    @r.post("/local/skyrim/place")
+    async def place(request: Request):
+        """Where the player is now (sent when it changes). Kept in memory only and stamped on each voice line."""
+        bad = refuse(request)
+        if bad:
+            return bad
+        location = (await body_of(request)).get("location")
+        if not isinstance(location, str):
+            return JSONResponse({"detail": "location is needed."}, status_code=400)
+        first("place", PLACE_FIRST_LINE)
+        if playthroughs is not None:
+            try:
+                playthroughs.set_place(location)
+            except Exception:
+                pass
+        return {"ok": True}
+
+    @r.post("/local/skyrim/companions")
+    async def companions(request: Request):
+        """The player's most engaged actors (every 2 minutes and after a load). The latest list is kept per playthrough."""
+        bad = refuse(request)
+        if bad:
+            return bad
+        actors = (await body_of(request)).get("actors")
+        if not isinstance(actors, list) or any(not isinstance(a, dict) for a in actors):
+            return JSONResponse({"detail": "actors is needed: a list of {name, uuid, score}."}, status_code=400)
+        first("companions", COMPANIONS_FIRST_LINE)
+        if playthroughs is not None:
+            try:
+                playthroughs.set_companions(actors)
+            except Exception:
+                pass
+        return {"ok": True}
+
+    @r.post("/local/skyrim/followers")
+    async def followers(request: Request):
+        """The player's real followers right now (the whole list; empty = none), on the same 2-minute timer. Today only when SeverActions is installed."""
+        bad = refuse(request)
+        if bad:
+            return bad
+        body = await body_of(request)
+        actors = body.get("actors")
+        if not isinstance(actors, list) or any(not isinstance(a, dict) for a in actors):
+            return JSONResponse({"detail": "actors is needed: a list of {name, uuid}."}, status_code=400)
+        first("followers", FOLLOWERS_FIRST_LINE)
+        if playthroughs is not None:
+            try:
+                playthroughs.set_followers(actors, body.get("source") if isinstance(body.get("source"), str) else "")
+            except Exception:
+                pass
         return {"ok": True}
 
     @r.post("/local/shutdown")

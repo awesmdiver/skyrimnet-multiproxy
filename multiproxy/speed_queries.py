@@ -17,6 +17,7 @@ Nothing from MultiProxy is imported here: the little bits of wording and thresho
 """
 import json
 import sqlite3
+import statistics
 from array import array
 from collections import deque
 from contextlib import closing
@@ -38,7 +39,8 @@ DAY = 86400.0
 _REASON_PHRASES = {
     "busy": lambda n: f'{n} "too busy"',
     "timeout": lambda n: f"{n} took too long",
-    "gave up": lambda n: f"{n} gave up waiting",
+    "gave up": lambda n: f"SkyrimNet stopped waiting for {n}",
+    "test left": lambda n: f"Quick Test stopped waiting for {n}",
     "empty": lambda n: f"{n} answered with nothing",
     "server": lambda n: f"{n} server error{'s' if n != 1 else ''}",
     "auth": lambda n: f"{n} login problem{'s' if n != 1 else ''}",
@@ -108,12 +110,20 @@ def _failure_line_from_strip(strip_rows: list) -> Optional[str]:
             reasons[r[2]] = reasons.get(r[2], 0) + 1
     if not failed or not reasons:
         return None
-    order = ("busy", "timeout", "gave up", "empty", "server", "auth", "broken reply", "other")
+    order = ("busy", "timeout", "gave up", "test left", "empty", "server", "auth", "broken reply", "other")
     parts = [_REASON_PHRASES.get(k, _REASON_PHRASES["other"])(reasons[k]) for k in order if k in reasons]
     unrecorded = len(failed) - sum(reasons.values())
     if unrecorded:
         parts.append(f"{unrecorded} with no reason saved")
-    return f"{len(failed)} failed: " + ", ".join(parts)
+    return failure_line_head(len(failed), reasons) + ", ".join(parts)
+
+
+def failure_line_head(n: int, reasons: dict) -> str:
+    """"3 failed: ", unless callers that stopped waiting are among them: their own words are enough on their own, and mixed they are "N with no reply"."""
+    left = sum(reasons.get(k, 0) for k in ("gave up", "test left"))
+    if not left:
+        return f"{n} failed: "
+    return "" if left == n else f"{n} with no reply: "
 
 
 class _ModelAcc:
@@ -377,6 +387,20 @@ def distinct_roles(db: str, roles_of: Callable[[str], list]) -> list:
     return sorted(role_set)
 
 
+def role_counts(db: str, since_ts: Optional[float], roles_of: Callable[[str], list]) -> dict:
+    """{role label: requests that carried it} in the window (a request with several labels counts once for each). One grouped read, so the cost follows the number of distinct label sets."""
+    where_sql, params = _where(since_ts, "roles_json IS NOT NULL")
+    counts: dict = {}
+    with closing(speed_store.reader(db)) as conn:
+        for roles_json, n in conn.execute(f"SELECT roles_json, COUNT(*) FROM speed_history{where_sql} GROUP BY roles_json", params):
+            try:
+                for role in set(roles_of(roles_json)):
+                    counts[role] = counts.get(role, 0) + n
+            except (TypeError, ValueError):
+                continue
+    return counts
+
+
 def routing_history(db: str, now: float) -> tuple:
     """(per provider and model, last 24 hours, keyed by card_key (rows saved without a provider are left out): {calls, ok, first_word}; {job key: how it was last known}). Both reads walk an index (ts, and the partial job index) so the
     cost follows the day's rows, not the file's. Raises on a read error (the caller decides what to show)."""
@@ -587,6 +611,45 @@ def voice_speaking_rate(db: str, now: float, window_s: float = 3600.0) -> dict:
     return {"rtf": sum(r[0] for r in rows) / sum(r[1] for r in rows), "lines": len(rows)}
 
 
+VOICE_MODE_MIN_LINES = 10          # each delivery mode needs at least this many lines before "streaming starts sooner" can be yes
+VOICE_MODE_DAYS = 7
+
+
+def voice_start_by_mode(db: str, now: float, window_s: float = VOICE_MODE_DAYS * 86400.0) -> dict:
+    """How soon a spoken line starts to be heard, per delivery mode, over the player's own recent worked lines (2026-11-24; read only, shown nowhere yet).
+
+    -> {"standard": {"lines", "start" (median seconds from asking until the sound could start), "wait" (median seconds in the voice queue, None when not saved)},
+        "stream": {...same...}, "streamSooner": True | False | None}
+    A standard line's sound starts when its clip is finished (`seconds`); a streamed line's when its first chunk is ready (`first_chunk`). A row with no `mode` is standard (an older
+    file: streamed lines were never saved before the column existed). `streamSooner` is None until both modes have VOICE_MODE_MIN_LINES lines, then True only when streaming's median is
+    lower (equal or higher is False). A file or table that cannot be read gives empty modes and None: nothing is estimated."""
+    out = {"standard": {"lines": 0, "start": None, "wait": None}, "stream": {"lines": 0, "start": None, "wait": None}, "streamSooner": None}
+    try:
+        with closing(speed_store.reader(db)) as conn:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(voice_log)")}
+            mode = "mode" if "mode" in cols else "NULL"
+            first = "first_chunk" if "first_chunk" in cols else "NULL"
+            waited = "waited" if "waited" in cols else "NULL"
+            rows = conn.execute(f"SELECT {mode}, seconds, {first}, {waited} FROM voice_log WHERE ts >= ? AND ok = 1", (now - window_s,)).fetchall()
+    except sqlite3.Error:
+        return out
+    starts = {"standard": [], "stream": []}
+    waits = {"standard": [], "stream": []}
+    for m, seconds, fc, w in rows:
+        k = "stream" if m == "stream" else "standard"
+        start = fc if k == "stream" else seconds
+        if start is None:
+            continue
+        starts[k].append(start)
+        if w is not None:
+            waits[k].append(w)
+    for k in starts:
+        out[k] = {"lines": len(starts[k]), "start": statistics.median(starts[k]) if starts[k] else None, "wait": statistics.median(waits[k]) if waits[k] else None}
+    if out["standard"]["lines"] >= VOICE_MODE_MIN_LINES and out["stream"]["lines"] >= VOICE_MODE_MIN_LINES:
+        out["streamSooner"] = out["stream"]["start"] < out["standard"]["start"]
+    return out
+
+
 VOICE_TYPICAL_MIN_LINES = 5      # fewer spoken lines than this in the hour: no "typical" time (the Overview's other rows use the same bar)
 
 
@@ -674,7 +737,8 @@ def overview_figures(db: str, now: float, day_start: float, window_s: float = 36
             spoke_all, wait_sum, spoke_sum, split_n = array("d"), 0.0, 0.0, 0
             cols = {r[1] for r in conn.execute("PRAGMA table_info(voice_log)")}
             extra = ", ".join(c if c in cols else "NULL" for c in ("waited", "spoke"))             # a file from before the split gives None, never a made-up value
-            for seconds, ok, waited, spoke in conn.execute("SELECT seconds, ok, " + extra + " FROM voice_log WHERE ts >= ?", (since,)):
+            skip = " AND (result IS NULL OR result != 'skipped')" if "result" in cols else ""          # a line SkyrimNet hung up on is neither a success nor a failure (2026-12-03)
+            for seconds, ok, waited, spoke in conn.execute("SELECT seconds, ok, " + extra + " FROM voice_log WHERE ts >= ?" + skip, (since,)):
                 n_v += 1
                 if ok:
                     ok_v += 1

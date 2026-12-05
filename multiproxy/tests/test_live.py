@@ -42,11 +42,11 @@ def test_a_line_has_job_ai_where_times_tokens_and_cost():
 def test_a_guessed_job_reads_looks_like_and_a_handover_names_who_stepped_aside():
     ev = live_feed.request_event(rec(job="Memory", job_key="memory", job_how="recognised", job_certain=False, model="claude-sonnet-5-5", provider="Claude", total_s=1.3,
                                      skipped=[("gemma-4-12b", "too slow")]))
-    assert ev["job"] == "Looks like Memory" and ev["handover"] == "gemma-4-12b was too slow → " and ev["answered"] is True
+    assert ev["job"] == "Looks like Memory" and ev["handover"] == "gemma-4-12b timed out → " and ev["answered"] is True
     assert live_feed.request_event(rec(job="Memory", job_key="memory", job_how="recognised", job_certain=True, model="m"))["job"] == "Memory"
     assert live_feed.request_event(rec(job="Memory", job_how="hint", job_certain=False, job_key="memory", model="m"))["job"] == "Memory", "only our own guess is a guess"
     failed = live_feed.request_event(rec(job="Memory", model="m", outcome="timeout", skipped=[("a", "busy"), ("b", "failed (500)")]))
-    assert failed["failed"] is True and "a was busy, b failed (500) → " in failed["handover"] and "failed (timeout)" in failed["detail"] and failed["answered"] is False
+    assert failed["failed"] is True and "a was busy, b failed (500) → " in failed["handover"] and "Failed (timeout)" in failed["detail"] and failed["answered"] is False
 
 
 def test_keys_and_addresses_never_appear():

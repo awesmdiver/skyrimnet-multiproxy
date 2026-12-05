@@ -1,0 +1,13 @@
+{
+ "about": "The two made-up voices the Hear emotions pop-up speaks with (one man, one woman): WAV copies (24 kHz, mono, 16-bit) of the clips in samples.json, made with Breeze from a written description. Nobody real. `words` is what each clip says.",
+ "voices": {
+  "man": {
+   "file": "reference__man.wav",
+   "words": "The river runs slowly through the valley this time of year. I have fished here since I was a boy, and I still find it the calmest place I know, even on a cold gray morning like this one."
+  },
+  "woman": {
+   "file": "reference__woman.wav",
+   "words": "The market opens at dawn, and by noon the whole street is full of voices. I like to walk here early, while the air is still cool and quiet, and watch the stalls come to life one by one."
+  }
+ }
+}

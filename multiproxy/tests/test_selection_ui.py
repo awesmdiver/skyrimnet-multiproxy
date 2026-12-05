@@ -168,9 +168,10 @@ class TestTheHelpers:
 
 class TestTheStyles:
     PAGE_CSS_FILES = ("multiproxy.py", "local_models_ui.py", "model_groups_ui.py", "routing_ui.py", "quicktest_ui.py", "decision_ui.py", "voice_ui.py", "other_pcs_ui.py", "local_settings_ui.py",
-                      "speeds_local_ui.py", "get_started_ui.py", "settings_ui.py", "help_ui.py")
+                      "get_started_ui.py", "settings_ui.py", "help_ui.py")
     # controls, not text: tabs, chips, view and range toggles, a disclosure arrow, drag handles
-    CONTROLS = (".chip", ".tab", ".range-opt", ".thresh-toggle", ".view-opt", ".rtab", ".qt-meta summary", ".rt-job", ".rt-chip", ".rt-prio-chip", ".dc-grip")
+    CONTROLS = (".chip", ".tab", ".range-opt", ".thresh-toggle", ".view-opt", ".rtab", ".qt-meta summary", ".rt-job", ".rt-chip", ".rt-prio-chip", ".dc-grip",
+                ".hp-page code.hp-chip")  # Help: a value chip that copies on click (carries data-copy), so a click must not select it
 
     def rules(self):
         from pathlib import Path

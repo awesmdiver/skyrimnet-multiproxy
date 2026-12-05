@@ -39,7 +39,7 @@ async def test_a_model_that_is_there_without_its_runner_says_so_and_start_says_t
     assert s["installed"] is True and s["runnerMissing"] is True and s["state"] == "stopped" and s["label"] == "Needs the engine"
     with pytest.raises(de.DecisionError) as e:
         await engine.start()
-    assert e.value.status == 409 and e.value.message == "The engine software is missing. Press Get the engine."
+    assert e.value.status == 409 and e.value.message == "Engine not installed · The engine software is missing. Press Get the engine."
     assert "Install the decision model again" not in e.value.message
 
 
@@ -80,7 +80,7 @@ async def test_asking_for_the_runner_makes_no_sense_without_the_model_or_when_it
     engine2, _s2, _src2 = await installed_engine(tmp_path / "again")
     with pytest.raises(de.DecisionError) as e2:
         engine2.start_runner_install()
-    assert "already here" in e2.value.message
+    assert "already on this device" in e2.value.message
     await engine2.close()
 
 
@@ -101,8 +101,8 @@ async def test_the_screen_has_the_words_the_button_and_the_other_devices_line():
     for s in ("The engine software is missing.", "Needs the engine.", "Get the engine</button>", "needs the engine", "runnerOnly: true", "dcGetRunner"):
         assert s in src, s
     assert "Install the decision model again" not in src
-    run = src.split("function dcRowBits(dev) {", 1)[1].split("function dcRow(dev)", 1)[0]
-    assert run.index("dcGetRunner") < run.index("start\\'"), "Get the engine takes Start's place"      # (the Shut down and Restart buttons come earlier in the row, so look for the Start button itself)
+    run = src.split("function dcRowBits(dev) {", 1)[1].split("function dcRow(dev, use)", 1)[0]
+    assert run.index("dcGetRunner") < run.index("dcPower(k, i, q, canStart)"), "Get the engine takes Start's place"      # (the Start, Shut down and Restart buttons are drawn by dcPower)
     assert "Uninstall" in src.split("function dcMenuHtml", 1)[1].split("}", 1)[0] or "dcAskUninstall" in src, "the menu keeps Uninstall; it is just not the way out"
 
 

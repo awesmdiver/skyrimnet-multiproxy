@@ -220,8 +220,8 @@ def test_the_live_header_order_and_its_two_short_columns(tmp_path):
     assert order == sorted(order)                                                              # model + Stop, then step + timers, the bar right under them, the two columns, then the tiles
     t = text_of(h)
     assert "Architecture: gemma4 · 4.6B · Q4_K_M" in t and "Size: 35 layers · up to 128k context" in t and "Cache Est: 18k = 120 MB | 32k = 204 MB" in t
-    assert "Engine: llama.cpp b11946 (CUDA)" in t and "Queue: 4 of 4 requests busy now" in t and "⚠️ VRAM spill: 130 MB" in t
-    assert 'class="lm-warn bm-small"' in h and "VRAM spill: 130 MB" in h.split("lm-warn")[1]       # the page's warning style (amber text, no box)
+    assert "Engine: llama.cpp b11946 (CUDA)" in t and "Queue: 4 of 4 requests busy now" in t and "⚠️ VRAM spill detected · Spilled 130 MB into system memory." in t
+    assert 'class="mp-wl lm-warn bm-small"' in h and "Spilled 130 MB into system memory." in h.split("lm-warn")[1]       # the page's warning style (amber text, no box)
 
 
 def test_each_missing_fact_leaves_out_only_its_own_part(tmp_path):

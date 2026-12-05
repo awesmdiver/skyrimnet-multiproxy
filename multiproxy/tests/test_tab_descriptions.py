@@ -83,7 +83,7 @@ def test_routings_own_redraw_no_longer_owns_any_description_and_the_card_it_draw
     """Routing's body is rebuilt by rtRender every couple of seconds (and shows 'Looking at your models...' until it loads), so the description is outside it."""
     import routing_ui
     pane = routing_ui.ROUTING_PANE_HTML
-    assert pane.index("tab-desc") < pane.index('id="rtBody"')
+    assert pane.index("tab-desc") < pane.index('id="fmAdvanced"')
     assert "tab-desc" not in routing_ui.ROUTING_JS
 
 

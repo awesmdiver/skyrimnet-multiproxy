@@ -163,7 +163,7 @@ class TestWhatTheCourierAccepts:
         c._engine_kind = lambda: KIND
         with pytest.raises(de.DecisionError) as e:                    # nothing else was sent either, so the usual way says so
             await c._ensure_engine(lambda d, t: None)
-        assert "hasn't been copied" in e.value.message and not z.exists()
+        assert "isn't on this device yet" in e.value.message and not z.exists()
 
 
 class FakeClient:

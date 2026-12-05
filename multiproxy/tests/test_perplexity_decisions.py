@@ -178,13 +178,13 @@ class TestWhatItCannotTakeIsPassedOnNotGuessed:
         assert status == proxy_module.PERPLEXITY_NOT_MAPPED and pplx.calls == []
 
     def test_the_card_says_it_in_plain_words(self, proxy_module):
-        assert proxy_module.perplexity_decision_line(proxy_module.PERPLEXITY_NOT_MAPPED) == "Perplexity can't take this decision."
+        assert proxy_module.perplexity_decision_line(proxy_module.PERPLEXITY_NOT_MAPPED) == "Perplexity can't answer · Perplexity can't take this decision."
 
 
 class TestAnErrorPassesTheDecisionOn:
     @pytest.mark.parametrize("status,line", [
-        (401, "Perplexity didn't accept the key."), (403, "Perplexity didn't accept the key."), (400, "Perplexity didn't answer."), (429, "Perplexity is too busy right now."),
-        (500, "Perplexity didn't answer."), (503, "Perplexity didn't answer."), (504, "Perplexity didn't answer.")])
+        (401, "Key not accepted · Perplexity didn't accept the key."), (403, "Key not accepted · Perplexity didn't accept the key."), (400, "Can't reach Perplexity · Perplexity didn't answer."), (429, "Perplexity is busy · Perplexity is too busy right now."),
+        (500, "Can't reach Perplexity · Perplexity didn't answer."), (503, "Can't reach Perplexity · Perplexity didn't answer."), (504, "Can't reach Perplexity · Perplexity didn't answer.")])
     def test_another_ai_answers_and_the_line_says_so(self, proxy_module, test_client, pplx, monkeypatch, status, line):
         not_installed(proxy_module, monkeypatch)
         pplx.status = status
@@ -202,7 +202,7 @@ class TestAnErrorPassesTheDecisionOn:
             monkeypatch.setattr(proxy_module, f"{name}_api_key", None)
         r = ask(test_client)
         assert r.status_code >= 400
-        assert proxy_module.decision_handles.provider_lines["perplexity"] == "Perplexity didn't accept the key. No other AI was ready to answer."
+        assert proxy_module.decision_handles.provider_lines["perplexity"] == "Key not accepted · Perplexity didn't accept the key. No other AI was ready to answer."
 
     def test_a_200_that_leaves_a_question_unanswered_is_a_miss(self, proxy_module, test_client, pplx, monkeypatch):
         not_installed(proxy_module, monkeypatch)
@@ -211,7 +211,7 @@ class TestAnErrorPassesTheDecisionOn:
         pplx.body = {"model": "pplx-decider-latest", "answers": full, "usage": {"input_tokens": 5, "output_tokens": 0}}
         with with_stand_in(proxy_module):
             assert ask(test_client).status_code == 200
-        assert proxy_module.decision_handles.provider_lines["perplexity"].startswith("Perplexity didn't answer.")
+        assert proxy_module.decision_handles.provider_lines["perplexity"].startswith("Can't reach Perplexity · Perplexity didn't answer.")
 
     @pytest.mark.parametrize("answers", [
         {"angry": {"type": "choice", "choice": "x", "confidence": 1, "probabilities": {}}},          # the wrong kind
@@ -234,7 +234,7 @@ class TestAnErrorPassesTheDecisionOn:
         with patch.object(proxy_module, "deepseek_api_key", "k"), patch.object(proxy_module, "call_deepseek_direct", ds):
             r = ask(test_client)
         assert r.status_code == 200 and ds.await_count == 1
-        assert proxy_module.decision_handles.provider_lines["perplexity"] == "Perplexity was too slow. Another AI answered instead."
+        assert proxy_module.decision_handles.provider_lines["perplexity"] == "Backup stepped in · Perplexity didn't answer in time, so another AI answered instead."
 
     def test_no_connection_passes_on(self, proxy_module, test_client, pplx, monkeypatch):
         not_installed(proxy_module, monkeypatch)
@@ -283,7 +283,7 @@ class TestTheOrder:
 
     def test_the_named_order_is_one_documented_constant(self):
         import decision_wiring
-        assert decision_wiring.DECISION_ORDER == ("local", "typesafe", "perplexity", "google", "nano")
+        assert decision_wiring.DECISION_ORDER == ("local", "typesafe", "inworld", "perplexity", "google", "nano")
         assert "perplexity" in decision_wiring.answer_first_choices()
 
     def test_typesafe_fails_then_perplexity_answers_before_nano_gpt(self, proxy_module, test_client, pplx, local, monkeypatch):
@@ -306,7 +306,7 @@ class TestTheOrder:
         with patch.object(proxy_module, "call_nano_systemone", nano):
             r = ask(test_client)
         assert r.status_code == 200 and nano.await_count == 1 and len(pplx.calls) == 1
-        assert proxy_module.decision_handles.provider_lines["perplexity"] == "Perplexity is too busy right now. Another AI answered instead."
+        assert proxy_module.decision_handles.provider_lines["perplexity"] == "Perplexity is busy · Perplexity is too busy right now. Another AI answered instead."
 
     def test_a_typesafe_key_alone_changes_nothing(self, proxy_module, test_client, monkeypatch):
         not_installed(proxy_module, monkeypatch)
@@ -422,9 +422,9 @@ class TestWhereItShowsUp:
         import decision_test
         pplx.status = 401
         r = test_client.post("/quicktest/decision", json={"who": "perplexity", "scenario": decision_test.listing()[0]["id"]}).json()
-        assert r["ok"] is False and r["error"] == "Perplexity didn't accept the key."
+        assert r["ok"] is False and r["error"] == "Key not accepted · Perplexity didn't accept the key."
 
     def test_the_quick_test_is_off_without_a_key(self, proxy_module, test_client, monkeypatch):
         monkeypatch.setattr(proxy_module, "perplexity_api_key", None)
         choices = {c["id"]: c for c in test_client.get("/quicktest/decision/options").json()["choices"]}
-        assert choices["perplexity"]["reason"] == "You haven't added a Perplexity key, so this choice is turned off."
+        assert choices["perplexity"]["reason"] == "Perplexity key needed · No Perplexity key is added, so this choice is turned off."

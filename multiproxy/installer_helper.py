@@ -157,7 +157,7 @@ def known_folders(settings_dir: str, courier: bool = False) -> tuple:
 # What an uninstall may remove from a folder it was only TOLD about (security review S8). The settings folder, the voice folder and the kept-downloads folder can be anywhere
 # the player pointed them (even a folder that holds other things), so only entries with a name this program itself writes are ever offered: anything else in there stays.
 SETTINGS_KNOWN = {"config.json", "courier.json", "multiproxy.ini", "proxy.ini", "settings-location.txt", "install-info.json", "local_models_pids.json",
-                  "claude", "copilot", ".venv", "voice", "voice-downloads", "models", "engine"}
+                  "claude", "copilot", ".venv", "voice", "voice-downloads", "models", "engine", "logs", "version_seen"}
 SETTINGS_KNOWN_PATTERNS = ("*.log", "*.log.*", "speed_history.db*", "*.tmp", ".write-test*")
 VOICE_KNOWN = {"engine", "models", "voice-state.json", "voice-engine.log", "engine-trace.log", "engine-stdout.log", "server.json", "voice-license-this-pc.json", "voice-license.json", "work"}
 
@@ -165,6 +165,14 @@ VOICE_KNOWN = {"engine", "models", "voice-state.json", "voice-engine.log", "engi
 def _known_name(name: str, known: set, patterns: tuple = ()) -> bool:
     import fnmatch
     return name in known or any(fnmatch.fnmatch(name, p) for p in patterns)
+
+
+def _only_logs(folder: Path) -> bool:
+    """A `logs` folder is only offered for removal when everything in it is a log file the program wrote (a folder of that name someone else made stays)."""
+    try:
+        return all(_known_name(e.name, set(), ("*.log", "*.log.*")) for e in folder.iterdir())
+    except OSError:
+        return False
 
 
 def _kept_download_entries(folder: Path) -> list:
@@ -189,7 +197,7 @@ def leftover_paths(settings_dir: str, courier: bool = False) -> dict:
     if courier and downloads.is_dir():
         out["voice"] += _kept_download_entries(downloads)       # (a Courier's kept copies are part of its voice files)
     protected = [voice, downloads] + ([Path(models)] if models else [])
-    out["settings"] = [e for e in sorted(sett.iterdir()) if _known_name(e.name, SETTINGS_KNOWN, SETTINGS_KNOWN_PATTERNS)
+    out["settings"] = [e for e in sorted(sett.iterdir()) if _known_name(e.name, SETTINGS_KNOWN, SETTINGS_KNOWN_PATTERNS) and (e.name != "logs" or _only_logs(e))
                        and not any(e == q or _inside(q, e) or _inside(e, q) for q in protected)] if sett.is_dir() else []
     return out
 
@@ -334,6 +342,9 @@ def main(argv: Optional[list] = None) -> int:
     g.add_argument("--items", default="")
     fw = sub.add_parser("firewall-check")
     fw.add_argument("--name", required=True)
+    od = sub.add_parser("open-dashboard")
+    od.add_argument("--url", required=True)
+    od.add_argument("--wait", type=float, default=20.0)
     e = sub.add_parser("forget")
     e.add_argument("--program-dir", required=True)
     args = ap.parse_args(argv)
@@ -347,6 +358,9 @@ def main(argv: Optional[list] = None) -> int:
         out = leftovers(args.settings_dir, args.courier, args.sizes, args.program_dir or None)
     elif args.cmd == "remove":
         out = remove(args.settings_dir, [i for i in args.items.split(",") if i], args.courier)
+    elif args.cmd == "open-dashboard":            # the installer's last-page step: waits until the address answers, then opens it (never a blank tab)
+        import dashboard_open
+        out = {"opened": dashboard_open.open_when_ready(args.url, args.wait)}
     elif args.cmd == "firewall-check":
         out = firewall_rule_present(args.name)
     else:

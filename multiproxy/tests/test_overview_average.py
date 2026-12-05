@@ -51,18 +51,16 @@ def test_the_quick_decisions_line_shows_nine_of_ten_on_their_own_and_one_step_in
     assert figs["decisions"]["n"] == 10 and figs["decisions"]["own"] == 9 and figs["decisions"]["stepped"] == 1
     figs = {**figs, "decisionAnswers": {"Local decision model": {"n": 10, "sum": 4.0}, "TypeSafe": {"n": 1, "sum": 0.5}}}          # (the saved answers: ten of the local model's, one of them taken over by TypeSafe)
     row = rows(base(figures=figs, decisions={**DEC, "state": "ready", "label": "Running", "pc": ""}))["Quick decisions"]
-    assert row["line"] is None and row["details"] == [["Total decisions", "10"], ["Answered locally", "9 (90%)"], ["Passed to another AI", "1 (10%)"], ["Certainty", "90%"]]
+    assert row["line"] is None and row["details"] == [["Total decisions", "10"], ["Average certainty", "90%"]]
 
 
-def test_the_four_details_lines_for_25_calls_and_they_add_up():
+def test_the_two_details_lines_for_25_calls():
     cells = overview._decision_cells(_decision_figs(25, 10, {"TypeSafe": 10}, 0.55))
-    assert cells == [["Total decisions", "25"], ["Answered locally", "15 (60%)"], ["Passed to another AI", "10 (40%)"], ["Certainty", "55%"]]
-    # three that split unevenly: the shares still make 100
+    assert cells == [["Total decisions", "25"], ["Average certainty", "55%"]]
     c = overview._decision_cells(_decision_figs(3, 2, {"TypeSafe": 2}))
-    assert c[1][1] == "1 (33%)" and c[2][1] == "2 (67%)" and c[3] == ["Certainty", "-"]
-    # the stronger AI was asked but never answered: the local answer stood, so it is a local answer and is counted
+    assert c == [["Total decisions", "3"], ["Average certainty", "-"]]
     c = overview._decision_cells(_decision_figs(12, 4, {"TypeSafe": 4}, 0.8))
-    assert c[0] == ["Total decisions", "12"] and c[1][1] == "8 (67%)" and c[2][1] == "4 (33%)"
+    assert c[0] == ["Total decisions", "12"]
     assert overview._decision_cells(_decision_figs(0, 0)) is None, "nothing answered by anyone: dashes, nothing invented"
     assert overview._decision_cells(None) is None
 
@@ -77,7 +75,7 @@ def test_no_decisions_leaves_the_card_empty_and_a_confidence_is_the_average_of_t
     assert figs["decisions"]["avgConfidence"] == 0.8 and figs["decisions"]["direct"] == 1, "the local model's and Google Decisions' answers that report one, averaged; the one that reported none is left out"
     (tmp_path / "c").mkdir()
     assert speed_queries.overview_figures(_db(tmp_path / "c", [(990.0, None, 0, "local")]), 1000.0, 0.0)["decisions"]["avgConfidence"] is None
-    assert overview._decision_cells(_decision_figs(2, 0))[-1] == ["Certainty", "-"]
+    assert overview._decision_cells(_decision_figs(2, 0))[-1] == ["Average certainty", "-"]
 
 
 def test_an_old_history_file_without_the_decision_table_still_reads(tmp_path):
@@ -98,21 +96,3 @@ def test_a_decision_is_saved_with_its_confidence_whether_a_stronger_ai_was_asked
     assert got == [(0.62, 1, "TypeSafe"), (None, 0, "local")]
 
 
-@needs_node
-def test_the_requests_and_average_columns_are_centred_and_the_decision_line_is_drawn():
-    d = base()
-    r = d["groups"][0]["rows"][0]
-    r["avg"] = "1.9 s"
-    d["cols"]["details"] = True
-    r["details"] = [["Total decisions", "42"], ["Answered locally", "39 (93%)"], ["Passed to another AI", "3 (7%)"], ["Certainty", "48%"]]
-    h = draw(d)
-    assert '<th class="mid">Requests <br>(last hour)</th><th class="mid">Average time <br>(last hour)</th>' in h
-    assert '<td class="mid" title="1.9 s">1.9 s</td>' in h and '<td class="mid" title="212">212</td>' in h
-    assert '<th class="num">Speed</th>' in h, "the Speed column keeps its alignment"
-    assert "<th>Details <br>(last hour)</th>" in h and h.count("ov-dec") >= 3
-    for lab, num in (("Total decisions", "42"), ("Answered locally", "39 (93%)"), ("Passed to another AI", "3 (7%)"), ("Certainty", "48%")):
-        assert '<span>' + lab + '</span><span>' + num + '</span>' in h, lab
-    assert "On its own" not in h and "stronger AI stepped in" not in h and "Sure on average" not in h, "the old labels are gone"
-    assert "Answered on its own" not in h and "decisions ·" not in h, "no run-on sentence"
-    assert '<td><span class="soft">-</span></td>' in h, "other rows show a dash in the column"
-    assert "text-align:center" in overview_ui.CSS

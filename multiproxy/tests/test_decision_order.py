@@ -215,6 +215,38 @@ class TestPassingOn:
         assert r.status_code == 529 and r.json() == {"error": "overloaded"}
 
 
+class TestMultiproxyDecisionsName:
+    """`multiproxy/decisions` (2026-12-01): MultiProxy's own name for the Decisions job. It follows the order set on the Decisions tab, never "local only"."""
+
+    def test_it_is_the_order_not_local_only(self, proxy_module, local):
+        local()
+        h = proxy_module.decision_handles
+        assert h.order("multiproxy/decisions", True) == h.order("typesafe/jev-1.13", True) == ["local", "typesafe", "standin"]
+        assert h.order("Multiproxy/Decisions", False) == ["local", "standin"]
+        assert h.order("local/decisions", True) == ["local"], "and local/decisions still means the local model only"
+
+    def test_it_follows_the_players_order_and_the_first_one_ready_answers(self, proxy_module, test_client, local):
+        local(answer_first="typesafe")
+        session = ts_session()
+        r = post(proxy_module, test_client, key=True, session=session, body={**REAL_JEV_REQUEST, "model": "multiproxy/decisions"})
+        assert r.status_code == 200 and session.post.call_count == 1, "TypeSafe is first in the player's order, so it answers"
+        sent = session.post.call_args.kwargs["json"]
+        assert sent["model"] == "jev-latest", "MultiProxy's own name is never sent to TypeSafe as a model"
+
+    def test_the_local_model_answers_when_it_is_first_and_nothing_else_is_asked(self, proxy_module, test_client, local):
+        stub = local()
+        session = ts_session()
+        r = post(proxy_module, test_client, key=True, session=session, body={**REAL_JEV_REQUEST, "model": "multiproxy/decisions"})
+        assert r.status_code == 200 and stub.calls == 1 and r.json()["model"] == "multiproxy/decisions"
+        session.post.assert_not_called()
+
+    def test_when_the_local_model_cannot_answer_the_next_one_in_the_order_does(self, proxy_module, test_client, local):
+        local("too_slow")
+        session = ts_session()
+        r = post(proxy_module, test_client, key=True, session=session, body={**REAL_JEV_REQUEST, "model": "multiproxy/decisions"})
+        assert r.status_code == 200 and session.post.call_count == 1, "unlike local/decisions, which is a clean 503"
+
+
 class TestPinned:
     def test_the_local_name_asks_the_local_model_and_nothing_else(self, proxy_module, test_client, local):
         stub = local()
@@ -228,7 +260,7 @@ class TestPinned:
         session = ts_session()
         ds = deepseek()
         r = post(proxy_module, test_client, key=True, session=session, deepseek=ds, body={**REAL_JEV_REQUEST, "model": "local/decisions"})
-        assert r.status_code == 503 and "The local model couldn't answer" in r.json()["error"]["message"]
+        assert r.status_code == 503 and "Local model didn't answer" in r.json()["error"]["message"]
         session.post.assert_not_called()
         ds.assert_not_called()
 
@@ -250,12 +282,12 @@ class TestNothingChangesWithoutIt:
 class TestRoutes:
     def test_status_has_the_settings_with_their_defaults_and_the_local_name(self, test_client):
         d = test_client.get("/config/decisions/status").json()
-        assert d["settings"] == {"model": "kev-4b", "run_on": "automatic", "limit_seconds": 0, "paid_limit_seconds": 6.0, "ask_when_unsure": True, "sure_percent": 60, "answer_first": "local", "decision_order": ["local", "typesafe", "perplexity", "google", "nano", "ollama"], "autostart": True, "location": "this", "decision_models": {}, "cloud_only": False, "cloud_prev_answer": "", "cloud_switched_to": ""}
-        assert d["localName"] == "local/decisions" and d["state"] in ("not_installed", "stopped") and "runOn" in d and "limitHits" in d
+        assert d["settings"] == {"model": "kev-4b", "run_on": "automatic", "limit_seconds": 0, "paid_limit_seconds": 6.0, "ask_when_unsure": True, "sure_percent": 60, "answer_first": "local", "decision_order": ["local", "typesafe", "inworld", "perplexity", "google", "nano", "ollama"], "autostart": True, "location": "this", "decision_models": {}, "cloud_only": False, "cloud_prev_answer": "", "cloud_switched_to": ""}
+        assert d["localName"] == "multiproxy/decisions" and d["state"] in ("not_installed", "stopped") and "runOn" in d and "limitHits" in d
 
     def test_settings_are_saved_and_checked(self, proxy_module, test_client):
         r = test_client.post("/config/decisions/settings", json={"model": "laya", "runOn": "cpu", "limitSeconds": 2.5, "answerFirst": "typesafe", "autostart": True})
-        assert r.status_code == 200 and r.json()["settings"] == {"model": "laya", "run_on": "cpu", "limit_seconds": 2.5, "paid_limit_seconds": 6.0, "ask_when_unsure": True, "sure_percent": 60, "answer_first": "typesafe", "decision_order": ["typesafe", "local", "perplexity", "google", "nano", "ollama"], "autostart": True, "location": "this", "decision_models": {}, "cloud_only": False, "cloud_prev_answer": "", "cloud_switched_to": ""}
+        assert r.status_code == 200 and r.json()["settings"] == {"model": "laya", "run_on": "cpu", "limit_seconds": 2.5, "paid_limit_seconds": 6.0, "ask_when_unsure": True, "sure_percent": 60, "answer_first": "typesafe", "decision_order": ["typesafe", "local", "inworld", "perplexity", "google", "nano", "ollama"], "autostart": True, "location": "this", "decision_models": {}, "cloud_only": False, "cloud_prev_answer": "", "cloud_switched_to": ""}
         assert test_client.get("/config/decisions/status").json()["settings"]["answer_first"] == "typesafe"
         for bad in ({"model": "9b"}, {"runOn": "tpu"}, {"answerFirst": "never"}, {"limitSeconds": "soon"}, {"limitSeconds": -1}, {"limitSeconds": 0.05}):
             assert test_client.post("/config/decisions/settings", json=bad).status_code == 400, bad
@@ -288,7 +320,7 @@ class TestTheSavedOrder:
     def test_an_old_answer_first_pick_becomes_the_order_and_none_gives_the_default(self):
         import decision_wiring as dw
         default = dw.service_ids()
-        assert default[:5] == ["local", "typesafe", "perplexity", "google", "nano"]
+        assert default[:6] == ["local", "typesafe", "inworld", "perplexity", "google", "nano"]
         assert dw.clean_order(None, "local") == default
         assert dw.clean_order(None, "typesafe")[:2] == ["typesafe", "local"]
         assert dw.clean_order(None, "nanogpt")[:2] == ["nano", "local"]
@@ -296,10 +328,10 @@ class TestTheSavedOrder:
 
     def test_a_saved_order_is_used_as_it_is_with_new_services_at_the_end_and_junk_dropped(self):
         import decision_wiring as dw
-        assert dw.clean_order(["nano", "nope", "local", "nano"], "typesafe") == ["nano", "local", "typesafe", "perplexity", "google", "ollama"], "the old pick is not read once an order is saved"
+        assert dw.clean_order(["nano", "nope", "local", "nano"], "typesafe") == ["nano", "local", "typesafe", "inworld", "perplexity", "google", "ollama"], "the old pick is not read once an order is saved"
 
     def test_dragging_saves_the_order_and_it_decides_who_is_asked_first(self, proxy_module, test_client, monkeypatch):
-        r = test_client.post("/config/decisions/settings", json={"decisionOrder": ["nano", "typesafe", "local", "perplexity", "google", "ollama"]})
+        r = test_client.post("/config/decisions/settings", json={"decisionOrder": ["nano", "typesafe", "local", "inworld", "perplexity", "google", "ollama"]})
         assert r.status_code == 200 and r.json()["settings"]["decision_order"][:3] == ["nano", "typesafe", "local"]
         monkeypatch.setattr(proxy_module.decision_handles.engine, "installed", lambda key=None: True)
         assert proxy_module.decision_handles.order(None, True, True) == ["nano", "typesafe", "local", "standin"], "ready ones only, in the player's order, a stand-in last"

@@ -6,12 +6,12 @@ from the server goes through esc() (defined by the Local models card's script on
 
 LMSTUDIO_JS = r"""// ---------------- LM Studio panel extras ----------------
 // The LM Studio panel's own "Start here" list (suSteps() in the page hands LM Studio's to this).
-function lmsSteps() {
-  return shBox('setup-lmstudio', '<div class="su-box"><h4>Start here</h4><ol class="su-steps">' +
-    ['Open LM Studio and download a model.',
+function lmsSteps(withHelp) {
+  const p = byId('lmstudio');
+  return pgSetupCard(p, ['Open LM Studio and download a model.',
      'Back here, press Start LM Studio\'s server if you see the button.',
      'Leave the address alone unless LM Studio runs on another device.',
-     'Pick the model from the list below.'].map(t => '<li>' + t + '</li>').join('') + '</ol></div>');
+     'Pick the model from the list below.'], withHelp ? '<div class="help">' + moreHelp(p.help, p.id) + '</div>' : '');
 }
 function lmsPanelExtras(p) {
   if (p.id !== 'lmstudio') return '';
@@ -24,11 +24,11 @@ function lmsPanelExtras(p) {
 // An error where the action was: the page's warning line (dot plus text, no box), not the browser's alert box.
 function lmsShowError(msg) {
   const box = document.getElementById('lmsErr');
-  if (box) box.innerHTML = '<div class="vc-warn"><span class="op-dot warn"></span><span>' + esc(msg) + '</span></div>';
+  if (box) box.innerHTML = mpWarn(msg);
 }
 async function lmsApply(r) {
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || 'Couldn\'t connect to LM Studio. Make sure it is running.');
+  if (!r.ok) throw new Error(data.detail || 'Can\'t reach LM Studio · Make sure LM Studio is running.');
   const p = byId('lmstudio');
   Object.assign(p, data);
   updatePickerOption(p);

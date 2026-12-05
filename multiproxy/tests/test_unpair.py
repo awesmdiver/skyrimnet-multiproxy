@@ -82,8 +82,7 @@ class TestGamingPcSide:
         await env.courier.stop()                                                     # off / asleep
         res = await client.post("/config/other-pcs/servers/remove", json={"id": "s2"})
         assert res.json() == {"status": "removed", "note": op.REMOVED_NOT_REACHED} and proxy_module.remote_svc.all() == []
-        assert op.REMOVED_NOT_REACHED == ("Removed. That device wasn't reachable, so it still thinks it's paired. "
-                                          "Choose Unpair from its tray menu, or pair it again.")
+        assert op.REMOVED_NOT_REACHED == "Removed, still paired there · That device wasn't reachable. Choose **Unpair** from its tray menu, or pair it again."
         await proxy_module.remote_svc.stop_polling()
 
     async def test_removing_an_unknown_or_plain_pc_just_removes(self, client):  # noqa: F811

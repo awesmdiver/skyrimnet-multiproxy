@@ -30,7 +30,9 @@ SCRIPTS = ["lib.sh", "install.sh", "multiproxy", "courier-install.sh", "multipro
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     out = tmp_path_factory.mktemp("linux-pkg")
-    return {name: blp.build(name, out) for name in blp.PRODUCTS}
+    with pytest.MonkeyPatch.context() as m:          # whatever signed Courier update happens to sit in this folder's dist is not what these tests are about
+        m.setattr(blp._ib, "COURIER_UPDATE_SOURCE", out / "no-update.zip")
+        return {name: blp.build(name, out) for name in blp.PRODUCTS}
 
 
 def members(path: Path) -> dict:
@@ -406,7 +408,7 @@ def test_a_services_output_never_holds_the_pairing_code_but_a_terminal_does(tmp_
     log.info(code_line)
     out = capsys.readouterr().out
     assert "KX7-42M" not in out and "Ready for your main device" in out
-    assert "KX7-42M" not in (tmp_path / "courier.log").read_text(encoding="utf-8")
+    assert "KX7-42M" not in (tmp_path / "logs" / "courier.log").read_text(encoding="utf-8")
     monkeypatch.setattr(courier, "_stdout_is_a_terminal", lambda: True)
     log = courier.setup_logging(tmp_path, console=True)
     log.info(code_line)

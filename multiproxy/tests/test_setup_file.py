@@ -101,7 +101,7 @@ def test_save_then_load_round_trip_on_a_blank_pc():
 def test_a_newer_file_is_refused_with_one_plain_line():
     with pytest.raises(setup_file.SetupError) as e:
         setup_file.parse(json.dumps({"kind": "multiproxy-setup", "format": setup_file.FORMAT_VERSION + 1, "jobs": {}}))
-    assert str(e.value) == "This file is from a newer version of MultiProxy. Update MultiProxy to load it."
+    assert str(e.value) == "Newer MultiProxy required · This file is from a newer MultiProxy version. Update MultiProxy to load it."
 
 
 @pytest.mark.parametrize("text", ["", "not json", "[]", "{}", '{"kind": "other", "format": 1, "jobs": {}}', '{"kind": "multiproxy-setup", "jobs": {}}',
@@ -124,7 +124,7 @@ def test_a_model_not_installed_is_skipped_by_itself_and_nothing_is_downloaded():
     p = _plan(doc, have=have)
     by = {ln["text"]: ln for ln in p["lines"]}
     line = by["Dialogue will use deepseek-flash"]
-    assert not line["skip"] and "gemma-4-12b: You do not have this model." in line["warn"], "the other model still goes in, and the missing one is named"
+    assert not line["skip"] and "Some models unavailable · `gemma-4-12b`: You do not have this model." in line["warn"], "the other model still goes in, and the missing one is named"
     out = setup_file.apply(p, routing.clean_settings({}))
     assert out["routes"]["dialogue"]["ais"] == ["deepseek/deepseek-flash"]
 
@@ -221,8 +221,8 @@ async def test_load_shows_the_list_first_then_backs_up_applies_and_undo_restores
     r = (await client.post("/config/setup/open")).json()
     assert r["file"] == "theirs.mpsetup"
     skipped = {ln["text"]: ln["skip"] for ln in r["lines"] if ln["skip"]}
-    assert skipped and any("do not have" in why for why in skipped.values()), "a model not installed is skipped, and says so"
-    assert any("not signed in to Claude" in why for why in skipped.values())
+    assert skipped and any("don't have this model" in why for why in skipped.values()), "a model not installed is skipped, and says so"
+    assert any("aren't signed in to Claude" in why for why in skipped.values())
     assert r["count"] == 2 and pm._load_config()["routing"]["routes"]["dialogue"]["ais"] == ["deepseek/deepseek-flash"], "nothing changes until the button"
     assert not (await client.get("/config/setup")).json()["canUndo"]
 
@@ -241,8 +241,8 @@ async def test_load_shows_the_list_first_then_backs_up_applies_and_undo_restores
 @pytest.mark.asyncio
 async def test_load_refuses_newer_and_invalid_files_in_plain_words(client, tmp_path, monkeypatch):
     pm = client.pm
-    for body, words in ((json.dumps({"kind": "multiproxy-setup", "format": 99, "jobs": {}}), "This file is from a newer version of MultiProxy. Update MultiProxy to load it."),
-                        ("hello", "This is not a MultiProxy setup file.")):
+    for body, words in ((json.dumps({"kind": "multiproxy-setup", "format": 99, "jobs": {}}), "Newer MultiProxy required · This file is from a newer MultiProxy version. Update MultiProxy to load it."),
+                        ("hello", "Not a setup file · This isn't a MultiProxy setup file.")):
         f = tmp_path / "x.mpsetup"
         f.write_text(body, encoding="utf-8")
         monkeypatch.setattr(pm.local_models, "pick_file_dialog", lambda *a, p=str(f): p)

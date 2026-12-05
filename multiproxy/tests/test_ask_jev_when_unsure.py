@@ -88,7 +88,7 @@ def test_an_unsure_choice_asks_jev_and_its_answer_wins(setup, test_client):
     assert r.status_code == 200 and r.json()["answers"]["pick"]["choice"] == "b" and setup.server.calls == 1
     assert [p for p, _ in setup.spied] == ["Local decision model", "Nano-GPT"], "both calls recorded, each under its real provider"
     la = setup.pm.decision_handles.last_answer
-    assert la["by"] == "Nano-GPT" and la["line"] == "The local model wasn't sure, so Nano-GPT stepped in." and la["unsure"] == pytest.approx(0.39)
+    assert la["by"] == "Nano-GPT" and la["line"] == "Backup stepped in · The local model wasn't sure, so Nano-GPT stepped in." and la["unsure"] == pytest.approx(0.39)
 
 
 def test_an_unsure_yes_no_triggers_it_too_and_typesafe_is_used_when_it_is_first(setup, test_client):
@@ -96,7 +96,7 @@ def test_an_unsure_yes_no_triggers_it_too_and_typesafe_is_used_when_it_is_first(
     setup.stub.answer = AsyncMock(return_value=local_says(0.9, noul=0.55))
     r = ask(test_client)
     assert setup.server.calls == 1 and r.json()["answers"]["buy"]["noul"] == 0.1
-    assert setup.pm.decision_handles.last_answer["line"] == "The local model wasn't sure, so TypeSafe stepped in."
+    assert setup.pm.decision_handles.last_answer["line"] == "Backup stepped in · The local model wasn't sure, so TypeSafe stepped in."
 
 
 def test_an_unsure_score_alone_does_not_trigger_it(setup, test_client):
@@ -113,7 +113,7 @@ def test_a_refusal_or_a_slow_paid_answer_keeps_the_local_answer_with_the_line(se
     r = ask(test_client)
     assert r.status_code == 200 and r.json()["answers"]["pick"]["choice"] == "a" and setup.server.calls == 1
     la = setup.pm.decision_handles.last_answer
-    assert la["by"] == "local" and la["line"] == "The local model wasn't sure, but the next model took too long, so the local answer stands."
+    assert la["by"] == "local" and la["line"] == "Kept local answer · The local model wasn't sure, and the next model took too long, so the local answer stands."
     assert ("Nano-GPT", "timeout") in setup.spied and ("Local decision model", None) in setup.spied
 
 

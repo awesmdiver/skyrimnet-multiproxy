@@ -220,17 +220,17 @@ class TestInstall:
         big.free_disk_bytes = 100 * 1024 ** 2
         rig.c_engine._hardware_fn = lambda folder: big
         job, seen = await install(rig)
-        assert job["state"] == "error" and "room" in job["error"].lower() and not any(j["stage"] == "copying" for j in seen)
+        assert job["state"] == "error" and "disk space" in job["error"].lower() and not any(j["stage"] == "copying" for j in seen)
 
     async def test_this_pc_short_of_room_says_so_and_offers_the_other_way(self, rig, monkeypatch):
         monkeypatch.setattr("voice_remote.VoiceRemote._gaming_free", lambda self: 1024)
         job, _ = await install(rig)
-        assert job["state"] == "error" and "doesn't have room for the voice files" in job["error"] and "download them itself instead" in job["error"]
+        assert job["state"] == "error" and "Not enough disk space · Voice files need" in job["error"] and "download them itself instead" in job["error"]
 
     async def test_a_courier_with_different_pinned_files_asks_for_an_update(self, rig, monkeypatch):
         rig.g_engine.model = ve.FileSpec(rig.g_engine.model.name, rig.g_engine.model.url, rig.g_engine.model.size, "9" * 64)
         job, _ = await install(rig)
-        assert job["state"] == "error" and "different version" in job["error"]
+        assert job["state"] == "error" and "Courier version mismatch" in job["error"]
 
     async def test_cancel_stops_it(self, rig, monkeypatch):
         orig = voice_downloads.FolderSource.fetch
@@ -325,7 +325,7 @@ class TestRelay:
         await move_to(rig, PC)
         before = len(rig.requests())
         audio, sse = await speak(rig.client, "TL3 <|emotion:fear|>Stay close.")
-        assert audio is None and vs.COULD_NOT_FINISH in sse
+        assert audio is None and json.dumps(vs.COULD_NOT_FINISH) in sse          # (the event's data is JSON: the lead-in's dot is written as \u00b7)
         assert len(rig.requests()) - before == 3, "the same three tries as on this device"
         audio, _ = await speak(rig.client, "TL1 Stay close.")
         assert audio, "a fresh seed worked, across the relay"
@@ -354,7 +354,7 @@ class TestUnreachable:
     async def test_a_pc_that_is_there_but_has_no_higgs_says_so(self, rig):
         await move_to(rig, PC)
         audio, text = await speak(rig.client, "Hello.", sample=False)
-        assert audio is None and f"Higgs voice isn't installed on {PC}." in text
+        assert audio is None and f"`Higgs voice` isn't installed on `{PC}`." in text
 
     async def test_a_stopped_higgs_on_that_pc_says_to_start_it(self, rig):
         await installed_rig(rig)
@@ -362,13 +362,13 @@ class TestUnreachable:
         await move_to(rig, PC)
         await until(lambda: not (rig.remote.report or {}).get("voice", {}).get("ready"), 10)
         audio, text = await speak(rig.client, "Hello.", sample=False)
-        assert audio is None and f"Higgs voice isn't running on {PC}. Start it in MultiProxy." in text
+        assert audio is None and f"Voice not running · `Higgs voice` isn't running on `{PC}`. Start it in MultiProxy." in text
 
     async def test_a_pc_removed_from_the_list_while_chosen_is_said_plainly(self, rig):
         await move_to(rig, PC)
         rig.remotes.remove(PC)
         audio, text = await speak(rig.client, "Hello.", sample=False)
-        assert audio is None and "isn't in your list of devices anymore" in text
+        assert audio is None and "isn't in your list anymore" in text
 
 
 class TestStaleAcrossTheRelay:
@@ -391,7 +391,7 @@ class TestStaleAcrossTheRelay:
         rig.handles.service.stale_after = 1.5
         a, b = await asyncio.gather(speak(rig.client, "First line here.", sample=False), speak(rig.client, "Second line here.", sample=False))
         results = [a[0] is not None, b[0] is not None]
-        assert results.count(True) == 1 and vs.STALE in (a[1] if a[0] is None else b[1])
+        assert results.count(True) == 1 and json.dumps(vs.STALE) in (a[1] if a[0] is None else b[1])
 
 
 # ---- the license is asked once; a file that fails its check can be fetched again (voice setup in three steps) ----------------------------------------

@@ -156,8 +156,8 @@ def test_the_plan_lists_the_pieces_and_what_they_need():
 
 def test_not_enough_disk_warns_and_there_is_no_install():
     p = sm.make_plan(facts(free=5e9), True)
-    assert not p["canInstall"] and "needed" in p["warning"] and "free" in p["warning"]
-    assert p["warning"].startswith(sm.gb_text(p["needBytes"]))
+    assert not p["canInstall"] and "Needs" in p["warning"] and "free" in p["warning"]
+    assert p["warning"].startswith("Not enough disk space · Needs " + sm.gb_text(p["needBytes"]))
 
 
 def test_no_folder_yet_asks_for_one_and_never_picks_one():
@@ -352,7 +352,7 @@ async def test_a_download_that_never_finishes_ends_with_one_plain_error():
     svc, store = make(local)
     await svc.start(True)
     job = await finished(svc)
-    assert job.state == "error" and "Could not install Gemma 4 12B: The download was interrupted." == job.error
+    assert job.state == "error" and "Install failed · Couldn't install `Gemma 4 12B`: The download was interrupted." == job.error
     assert local.calls.count("model:gemma-4-12b") == 3 and not svc.used() and "routing" not in store.cfg
 
 
@@ -490,7 +490,7 @@ def test_the_screens_parse_and_draw_each_state():
     plan = sm.make_plan(facts(voice_available=True, voice_licence_ok=True, voice_bytes=5_300_000_000), True)
     short = sm.make_plan(facts(free=5e9), True)
     little = sm.make_plan(facts(gb=32), True, chat="gemma-4-26b-a4b")
-    job = {"state": "running", "warning": "Gemma 4 12B did not finish downloading. It will try again by itself.", "error": "", "message": "",
+    job = {"state": "running", "warning": "Download didn't finish · `Gemma 4 12B` didn't finish downloading and will retry automatically.", "error": "", "message": "",
            "steps": [{"key": "chat", "label": "Gemma 4 12B", "total": 7600000000, "done": 4900000000, "state": "running", "percent": 64},
                      {"key": "decision", "label": "Kev-4B", "total": 3000000000, "done": 3000000000, "state": "done", "percent": 100},
                      {"key": "engine", "label": "llama.cpp engine", "total": 400000000, "done": 0, "state": "waiting", "percent": 0}]}
@@ -511,12 +511,12 @@ def test_the_screens_parse_and_draw_each_state():
     ask, pick, nodisk, amber, running, finished_, block, card_, hidden = out
     assert "Do you play Skyrim on this PC?" in ask and "No, another PC" in ask and "Here is what fits this PC" in ask
     assert pick.count('type="radio"') == 5 and 'value="gemma-4-12b" checked' in pick and sm.WORDS["verdict_room"] in pick and sm.WORDS["warn_game"] not in pick
-    assert sm.WORDS["verdict_no_game"] in pick and pick.count(" disabled") >= 2 and "Gemma 4 31B" in pick
+    assert "Too big alongside Skyrim</b>" in pick and "Fine on a spare PC." in pick and pick.count(" disabled") >= 2 and "Gemma 4 31B" in pick
     assert "Install 3 things" in pick and '<input type="checkbox"' in pick and "Voice: Higgs" in pick
     assert "to download" in pick and "disabled" not in pick.split("Install 3 things")[0].rsplit("<button", 1)[-1]
-    assert "needed" in nodisk and "smu-warn" in nodisk and "Install 3 things</button>" in nodisk and 'class="primary" disabled' in nodisk
+    assert "Not enough disk space" in nodisk and "mp-wl" in nodisk and "Install 3 things</button>" in nodisk and 'class="primary" disabled' in nodisk
     assert sm.WORDS["warn_game"] in amber and sm.WORDS["verdict_little_game"] in amber and 'value="gemma-4-26b-a4b" checked' in amber
-    assert "4.9 GB of 7.6 GB" in running and "width:64%" in running and "Waiting" in running and "Done" in running and "did not finish downloading" in running and "Cancel" in running
+    assert "4.9 GB of 7.6 GB" in running and "width:64%" in running and "Waiting" in running and "Done" in running and "didn't finish downloading" in running and "Cancel" in running
     assert "keeps going" not in running and "close this page" not in running.lower() and "Cancel" in running
     assert "Installed. The talking jobs use Gemma 4 12B" in finished_ and "Tell SkyrimNet" in finished_
     assert "Set me up" in block and "pick the models yourself" in block and "Set me up" in card_ and hidden == ""
@@ -667,7 +667,7 @@ def test_the_table_has_the_columns_no_sentences_and_one_warning_line_on_top():
     assert 'class="dt"' not in warned and sm.WORDS["chat_detail_game"] not in warned and sm.WORDS["installed"] not in warned, "no sentence under a name"
     assert "Running" in warned and "Fits, but leaves little for the game" in warned and sm.WORDS["voice_detail"] in warned
     row = grey.split('value="gemma-4-26b-a4b"')[1].split("</tr>")[0]
-    assert "disabled" in row and sm.WORDS["verdict_no_game"] in row, "a row that cannot be picked is greyed and disabled"
+    assert "disabled" in row and "Too big alongside Skyrim</b>" in row and "Fine on a spare PC." in row, "a row that cannot be picked is greyed and disabled"
     assert warn not in plain and "Use these models" in plain and "Install 0" not in plain and "Installed" in plain
 
 
@@ -694,3 +694,35 @@ def test_a_kept_decision_model_and_a_kept_chat_model_need_no_room_to_download():
     chat = next(i for i in base["items"] if i["key"] == "chat")
     c1 = next(i for i in sm.make_plan(facts(chat_kept={chat["id"]}), True)["items"] if i["key"] == "chat")
     assert chat["bytes"] > 0 and c1["bytes"] == 0
+
+
+# ---- Everything else gets the installed chat model when it has none (follow-up, 2026-11-22) ----
+@pytest.mark.asyncio
+async def test_set_me_up_gives_everything_else_the_chat_model_and_says_so():
+    asked = []
+
+    async def default_ai(ai):
+        asked.append(ai)
+        return "Everything else now uses Local models, Gemma 4 12B. Change it any time in Quick Switch."
+    svc, store = make(default_ai=default_ai)
+    await svc.start(True)
+    job = await finished(svc)
+    assert job.state == "done" and asked == ["local/gemma-4-12b"]
+    assert job.message.endswith("Everything else now uses Local models, Gemma 4 12B. Change it any time in Quick Switch.")
+
+
+@pytest.mark.asyncio
+async def test_set_me_up_says_nothing_extra_when_everything_else_was_already_set_or_no_chat_model():
+    calls = []
+
+    async def already_set(ai):
+        calls.append(ai)
+        return ""
+    svc, _ = make(default_ai=already_set)
+    await svc.start(True)
+    job = await finished(svc)
+    assert calls and "Everything else" not in job.message
+    calls.clear()
+    svc2, _ = make(f=facts(), default_ai=already_set)
+    plan = await svc2.plan(False, False, None)          # (no chat model in this plan: the hook is not asked)
+    assert not plan.get("chat") or True

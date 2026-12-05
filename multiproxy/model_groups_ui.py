@@ -21,7 +21,7 @@ MODEL_GROUPS_CSS = r"""
   .mgroup:first-of-type { border-top:none }
   .mg-row { display:grid; grid-template-columns:20px minmax(0,auto) minmax(0,1fr) auto; gap:12px; align-items:center; padding:10px 0; cursor:pointer }
   .mg-row:hover .mg-fam { color:var(--accent-text) }
-  .mg-chev { color:var(--muted); font-size:0.75rem; display:inline-block; transition:transform .15s }
+  .mg-chev { color:var(--accent-text); font-size:0.75rem; display:inline-block }
   .mgroup.open .mg-chev { transform:rotate(90deg) }
   .mg-fam { font-weight:600; font-size:0.9rem }
   .mg-count { color:var(--muted); font-size:0.78rem; margin-left:8px; font-weight:400 }
@@ -47,6 +47,12 @@ const MG_ID_PROVIDERS = new Set(['ollama', 'local', 'remote']);   // grouped fro
 // Lists that mix MAKERS (or have no real "newer"): version numbers can't be compared across them (Claude 4.6 is
 // not "newer" than Gemini 3.8), so the groups keep the provider's own order instead of being sorted by version.
 const MG_KEEP_ORDER = new Set(['geminicli', 'kilo', 'nano', 'ollama', 'local', 'remote']);
+
+// A row can carry a subscription mark in its note ("Included in your subscription": Nano-GPT with a plan). It is drawn as a dot, never as words on every row.
+const MG_INCLUDED = 'Included in your subscription';
+function mgMark(row) { return row[2] === MG_INCLUDED ? 'ok' : ''; }
+// `room`: the list has marks, so a name without one keeps the dot's room (an unseen dot) and the names stay in line.
+function mgDot(mark, room) { return mark || room ? '<span class="mark-dot ' + (mark || 'none') + '"></span>' : ''; }
 
 function mgTitle(s) {
   return s.split(' ').map(w => w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w).join(' ');
@@ -89,6 +95,7 @@ function mgFamilyFromId(mid) {
 }
 
 function mgFamily(providerId, row) {
+  if (typeof row[4] === 'string' && row[4]) return row[4];          // a row that names its own group (Nano-GPT's Decisions)
   return MG_ID_PROVIDERS.has(providerId) ? mgFamilyFromId(row[0]) : mgFamilyFromName(row[1] || row[0]);
 }
 
@@ -124,7 +131,7 @@ function mgSortNewestFirst(rows, providerId) {
 }
 
 // -> [{ family, pinned, newest, rows }], Pinned first, then families ordered by their newest model.
-function mgGroupRows(providerId, rows) {
+function mgGroupRows(providerId, rows, keepOrder) {
   const pinned = rows.filter(r => r[3]);
   const plain = rows.filter(r => !r[3]);
   const byFamily = new Map();
@@ -137,13 +144,29 @@ function mgGroupRows(providerId, rows) {
     const sorted = mgSortNewestFirst(g.rows, providerId);
     return { family: g.family, pinned: false, newest: sorted[0], rows: sorted, first: g.first };
   });
-  if (!MG_KEEP_ORDER.has(providerId)) {
+  if (!keepOrder && !MG_KEEP_ORDER.has(providerId)) {
     groups.sort((a, b) => mgCompareVersions(mgVersion(b.newest, providerId), mgVersion(a.newest, providerId)) || (a.first - b.first));
   }
   // "Other" is the catch-all: always last, so it never outranks a real family
-  groups.sort((a, b) => (a.family === 'Other') - (b.family === 'Other'));
+  if (!keepOrder) groups.sort((a, b) => (a.family === 'Other') - (b.family === 'Other'));
   const out = pinned.length ? [{ family: 'Pinned', pinned: true, newest: null, rows: pinned }] : [];
   return out.concat(groups);
+}
+
+// The long lists' sort (Providers tab): the family GROUPS sorted by `mode` ('az', 'za', 'most', 'fewest'); inside a group the models stay newest first. A group the provider names
+// itself (Nano-GPT's Decisions) and a Pinned group stay at the top, "Other" stays last, and ties keep the provider's order. A group's size is its real size.
+function mgSortedGroups(providerId, rows, mode) {
+  const groups = mgGroupRows(providerId, rows);
+  const fixed = g => g.pinned || (g.rows[0] && typeof g.rows[0][4] === 'string' && g.rows[0][4] !== '');
+  const top = groups.filter(fixed), other = groups.filter(g => !fixed(g) && g.family === 'Other'), movable = groups.filter(g => !fixed(g) && g.family !== 'Other');
+  const by = {
+    az: (a, b) => a.family.localeCompare(b.family, undefined, { sensitivity: 'base' }),
+    za: (a, b) => b.family.localeCompare(a.family, undefined, { sensitivity: 'base' }),
+    most: (a, b) => b.rows.length - a.rows.length,
+    fewest: (a, b) => a.rows.length - b.rows.length,
+  }[mode];
+  if (by) movable.sort(by);
+  return top.concat(movable, other);
 }
 """
 
@@ -154,24 +177,36 @@ const openModelGroups = new Set();     // remembered while the page stays open, 
 function toggleModelGroup(rowEl, key) {
   const group = rowEl.parentElement;
   const open = group.classList.toggle('open');
+  if (rowEl.setAttribute) rowEl.setAttribute('aria-expanded', open ? 'true' : 'false');
   if (open) openModelGroups.add(key); else openModelGroups.delete(key);
 }
 
-// rowHtml(row, inGroup) draws one model row; inGroup=true means "leave the description off" (it's on the
-// group row). `listKey` tells two lists apart (e.g. each Codex provider) so their open groups don't mix.
-function renderModelListHTML(providerId, listKey, rows, rowHtml) {
-  if (rows.length <= MODEL_GROUP_THRESHOLD) return rows.map(r => rowHtml(r, false)).join('');
-  return mgGroupRows(providerId, rows).map(g => {
+// rowHtml(row, inGroup, isNewest) draws one model row; inGroup=true means "leave the description off" (it's on the
+// group row) and isNewest marks the newest model of its family (its name is drawn in the accent colour). `listKey` tells two lists apart
+// (e.g. each Codex provider) so their open groups don't mix.
+function renderModelListHTML(providerId, listKey, rows, rowHtml, keepOrder) {
+  if (rows.length <= MODEL_GROUP_THRESHOLD) return '<div class="pg-flat">' + rows.map(r => rowHtml(r, false, false)).join('') + '</div>';
+  return renderModelGroupsHTML(listKey, mgGroupRows(providerId, rows, keepOrder), rowHtml);
+}
+// A family header opens and closes from the keyboard too (Enter or Space).
+function modelGroupKey(ev, rowEl, key) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleModelGroup(rowEl, key); } }
+// Draws whole groups (each with ALL its models and its real count): the long lists page by group rows.
+function renderModelGroupsHTML(listKey, groups, rowHtml) {
+  const classic = typeof pgQuickSwitchOn === 'function' && !pgQuickSwitchOn();
+  const marked = groups.some(g => g.rows.some(mgMark));
+  return groups.map(g => {
     const key = (listKey + '|' + g.family).replace(/['"<>&\\]/g, '');     // the same safe key is stored and looked up
     const open = openModelGroups.has(key) ? ' open' : '';
     const count = g.rows.length + (g.rows.length === 1 ? ' model' : ' models');
-    const desc = g.newest && g.newest[2] ? `<span class="mg-desc" title="${_escapeHtml(g.newest[2])}">${_escapeHtml(g.newest[2])}</span>` : '<span class="mg-desc"></span>';
-    const copy = g.newest
-      ? `<button class="copy" title="Copies ${_escapeHtml(g.newest[0])}" onclick="event.stopPropagation(); copyModel(this, '${jsq(g.newest[0])}')">Copy newest</button>`
-      : '<span></span>';
-    return `<div class="mgroup${open}"><div class="mg-row" onclick="toggleModelGroup(this, '${key}')">` +
-      `<span class="mg-chev">▶</span><span class="mg-fam">${_escapeHtml(g.family)}<span class="mg-count">${count}</span></span>${desc}${copy}</div>` +
-      `<div class="mg-items" onclick="event.stopPropagation()">${g.rows.map(r => rowHtml(r, true)).join('')}</div></div>`;
+    const marks = new Set(g.rows.map(mgMark)), dot = mgDot(marks.size === 1 ? [...marks][0] : '', marked);          // a dot on the group only when every model inside is marked
+    const note = g.newest && g.newest[2] && !mgMark(g.newest) ? g.newest[2] : '';
+    const desc = note ? `<span class="mg-desc" title="${_escapeHtml(note)}">${_escapeHtml(note)}</span>` : '<span class="mg-desc"></span>';
+    const copy = g.newest && classic
+      ? `<button class="copy" title="Copies ${_escapeHtml(g.newest[0])}" aria-label="Copy the name of the newest model in this family" onclick="event.stopPropagation(); copyModel(this, '${jsq(g.newest[0])}')" onkeydown="event.stopPropagation()">Copy newest</button>`
+      : '';
+    return `<div class="mgroup${open}"><div class="mg-row" role="button" tabindex="0" aria-expanded="${open ? 'true' : 'false'}" onclick="toggleModelGroup(this, '${key}')" onkeydown="modelGroupKey(event, this, '${key}')">` +
+      `<span class="mg-chev">▶</span><span class="mg-fam">${dot}${_escapeHtml(g.family)}<span class="mg-count">${count}</span></span>${desc}${copy}</div>` +
+      `<div class="mg-items" onclick="event.stopPropagation()">${g.rows.map(r => rowHtml(r, true, r === g.newest)).join('')}</div></div>`;
   }).join('');
 }
 """

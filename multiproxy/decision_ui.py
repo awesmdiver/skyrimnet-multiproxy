@@ -7,9 +7,10 @@ the tab is open (plus `/config/decisions/fit` for each device that doesn't have 
 The sentences about where it runs, the problems and the labels come from the server and are shown as they are. Reuses the Voice tab's look (its dialog, menu and button
 classes: vc-*, op-modal, op-log) so the two tabs behave alike.
 
-The tab is a list of devices (this one and every paired one) in the Voice tab's row style, then the card of the device in use, then "Who answers decisions". "Set it up" on a
-row installs on that device at once with the recommended model that fits and stays on the tab; the server (decision_wiring.py) moves the decisions there only when the
-install has finished and the model is running. `dcGoRow(device)` is how every other page (Overview, Other devices, Help, Local models) lands on a device's row.
+The tab is "Where decisions run" (2026-12-03, design/mockup-decisions-where-they-run.html version 4): the "How to connect SkyrimNet" fold, then one bordered block per
+device (this one and every paired one), the device in use first with its Model list, Run on and menu; then "Who answers decisions". "Set it up" on a device not in use opens
+its model list (the recommended one that fits picked) with Install and Cancel; Install starts the install there and stays on the tab; the server (decision_wiring.py)
+moves the decisions there only when the install has finished and the model is running. `dcGoRow(device)` is how every other page (Overview, Other devices, Help, Local models) lands on a device's row.
 """
 
 import jump_ui
@@ -23,10 +24,6 @@ DECISION_CSS = r"""
   .dc-row { display:flex; gap:28px; flex-wrap:wrap; align-items:center; margin-top:12px; color:var(--muted); font-size:0.9rem }
   .dc-off { opacity:.55 }
   .dc-state.dc-r { text-align:right }          /* the update words sit right beside their button */
-  .dc-steps { margin:6px 0 0 22px; padding:0; list-style:none; display:flex; flex-direction:column; gap:10px; counter-reset:dc }
-  .dc-steps > li { font-size:0.85rem; line-height:1.5 }
-  .dc-steps > li::before { counter-increment:dc; content:counter(dc) ". "; font-weight:600 }
-  .dc-steps ul { margin:6px 0 0 18px; padding:0; list-style:none; display:flex; flex-direction:column; gap:7px }
   .dc-field { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
   .dc-field input { flex:1; min-width:180px; max-width:420px; font-family:ui-monospace,Consolas,monospace; font-size:0.82rem }
   .dc-field b { min-width:96px }
@@ -35,7 +32,11 @@ DECISION_CSS = r"""
   .dc-sentence .dc-num { width:56px !important }
   /* the numbered list of who answers: handle, number, name, model, status, link */
   .dc-ord { width:100%; border-collapse:collapse; table-layout:fixed }
-  .dc-ord col.c-h { width:2.8rem } .dc-ord col.c-n { width:2rem } .dc-ord col.c-as { width:30% } .dc-ord col.c-st { width:9rem } .dc-ord col.c-ln { width:7rem }
+  .dc-ord col.c-h { width:2.8rem } .dc-ord col.c-n { width:2rem } .dc-ord col.c-as { width:11rem } .dc-ord col.c-st { width:8rem } .dc-ord col.c-ln { width:6.5rem }
+  .dc-ord col.c-an { width:5.5rem } .dc-ord col.c-sh { width:4.5rem } .dc-ord col.c-ac { width:8.5rem } .dc-ord col.c-po { width:5.5rem }
+  .dc-ord th.dc-fig, .dc-ord td.dc-fig { text-align:right; font-variant-numeric:tabular-nums }
+  .dc-ord td.dc-fig.dc-soft { color:var(--muted) }
+  .dc-win { display:inline-flex; margin:0 }
   .dc-ord th { font-weight:500; color:var(--muted); font-size:0.78rem; text-align:left; padding:6px 8px; border-bottom:1px solid var(--line) }
   .dc-ord td { padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .dc-ord td.dc-ln { text-align:right }
@@ -45,8 +46,8 @@ DECISION_CSS = r"""
   .dc-n { color:var(--muted) } .dc-grip { cursor:grab; color:var(--muted); user-select:none; padding:2px 4px; border-radius:4px } .dc-grip:focus-visible { outline:2px solid var(--accent) }
   .dc-ord-row[draggable="true"]:active { opacity:.7 }
   /* one row per device, like the Voice tab's */
-  .dc-devs { border-top:1px solid var(--line); margin-top:8px; display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, 1.4fr) auto; column-gap:16px }
-  .dc-dev { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; gap:6px 16px; align-items:center; padding:12px 6px; border-bottom:1px solid var(--line) }
+  .dc-devs { padding:2px 0 4px }
+  .dc-dev { display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, 1.4fr) auto; gap:6px 16px; align-items:center; padding:10px 14px }
   .dc-dev > * { min-width:0; overflow-wrap:anywhere }
   .dc-nm { display:flex; align-items:center; gap:6px; min-width:0 }
   .dc-nm > .op-dot { flex:none }
@@ -60,9 +61,72 @@ DECISION_CSS = r"""
   .dc-extra .vc-warn { margin:0 }
   .dc-extra .op-dot { flex:none; margin-top:5px }
   .dc-state .vc-bar { margin:6px 0 4px 0 }
+  .dc-pickhead { color:var(--muted); font-size:0.85rem; margin:2px 0 4px }
+  .dc-opt { display:flex; gap:12px; align-items:flex-start; padding:8px 0; cursor:pointer }
+  .dc-opt:focus-visible { outline:2px solid var(--accent); border-radius:6px }
+  .dc-rad { flex:none; width:16px; height:16px; border-radius:50%; border:2px solid var(--muted); margin-top:3px }
+  .dc-rad.on { border-color:var(--accent); background:radial-gradient(var(--accent) 45%, transparent 50%) }
+  .dc-optn { font-weight:600 } .dc-rec { color:var(--accent); font-size:0.8rem; font-weight:400; margin-left:8px }
+  /* the restart status beside the Model list: fixed height, so it adds no line; it wraps under the list only on a narrow window */
+  .dc-mrow { min-height:34px }
+  .dc-mstat { display:flex; gap:8px; align-items:center; min-width:0; flex:1 1 220px; min-height:34px; color:var(--muted); font-size:0.82rem }
+  .dc-mstat .op-dot { flex:none }
+  .dc-mstat .dc-mtxt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+  .dc-mstat > .mp-wl { flex:0 1 auto; min-width:0 }
+  /* A plain status line (Gemini's "(status?)" words, 2026-12-04): its lead-in in bold, never amber; `values` as the same small chips as a warning line */
+  .dc-plain { color:var(--muted) }
+  .dc-plain b { color:var(--text); font-weight:600 }
+  .dc-plain code.mp-wl-v { font-family:Consolas, monospace; font-size:0.85em; padding:0 6px; border-radius:4px; background:var(--bg); border:1px solid var(--line); color:var(--text) }
+  .dc-mstat button { flex:none; margin-left:auto }
+  .dc-mrow select:disabled { opacity:.55; cursor:not-allowed }
   .dc-flash { outline:2px solid var(--accent); outline-offset:-2px; border-radius:8px }
   .dc-head { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:4px }
-  @media (max-width:900px) { .dc-devs { grid-template-columns:minmax(0, 1fr) } .dc-act { justify-content:flex-start } }
+  /* the page as cards (design/mockup-decisions-page.html, 2026-11-24): a header strip with the accent heading, then the body */
+  .card.dc-c { padding:0; overflow:hidden }
+  .dc-ch { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--line) }
+  .dc-ct { margin:0; color:var(--accent-text); font-size:0.74rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase }
+  .dc-cnt { display:inline-block; font-size:0.72rem; line-height:1.5; padding:0 8px; border-radius:99px; border:1px solid var(--line); color:var(--muted); margin-left:8px; font-variant-numeric:tabular-nums }
+  .dc-sub { color:var(--muted); font-size:0.82rem; margin-top:2px }
+  .dc-bd { padding:14px 16px }
+  .dc-bd p { margin:0 0 8px }
+  .dc-ext { display:inline-flex; align-items:center; gap:6px; font-size:0.85rem; padding:4px 12px; border-radius:7px; border:1px solid var(--line); color:var(--text); text-decoration:none; white-space:nowrap }
+  .dc-ext:hover { border-color:var(--accent); color:var(--accent-text) }
+  .dc-legend { display:inline-flex; gap:14px; align-items:center; flex-wrap:wrap; color:var(--muted); font-size:0.8rem }
+  .dc-legend > span { display:inline-flex; align-items:center; gap:6px }
+  .dc-fold > summary { cursor:pointer; color:var(--text); list-style:none; margin-top:4px }
+  .dc-fold > summary::-webkit-details-marker { display:none }
+  .dc-fold > summary::before { content:"\25B8"; color:var(--muted); margin-right:8px }
+  .dc-fold[open] > summary::before { content:"\25BE" }
+  .dc-fold > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px }
+  .dc-fold > .mp-card { margin-top:10px }
+  .dc-del { color:var(--muted) } .dc-del:hover, .dc-del:focus-visible { color:var(--err-text, var(--err)); border-color:var(--err-text, var(--err)) }
+  /* one bordered block per device (design/mockup-decisions-where-they-run.html, version 4): the device in use first, with the running card's 3px green bar */
+  .dc-blk { margin:12px 16px; border:1px solid var(--line); border-radius:9px; background:color-mix(in srgb, var(--text) 3%, var(--panel)) }
+  .dc-blk.dc-on { border-left:3px solid var(--ok) }
+  .dc-blkbd { padding:2px 14px 14px 38px }
+  .dc-lab { display:block; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:var(--muted); margin:6px 0 4px }
+  .dc-labrow { display:flex; align-items:center; gap:14px; min-height:34px }
+  .dc-labrow .dc-lab { margin:0 }
+  .dc-opt.dc-optoff { cursor:not-allowed; opacity:.55 }
+  .dc-runon { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; margin-top:10px }
+  .dc-runon .dc-lab { margin:0 }
+  .dc-connect { padding:12px 16px 0 }          /* the How to connect SkyrimNet fold lines up with the device blocks under it */
+  .dc-two { display:grid; grid-template-columns:1fr 1fr; gap:18px }
+  @media (max-width:800px) { .dc-two { grid-template-columns:1fr } }
+  .dc-ordwrap { overflow-x:auto }
+  .dc-ord.dc-flat { min-width:52rem }
+  .dc-ord.dc-flat th { background:color-mix(in srgb, var(--text) 4%, var(--panel)); text-transform:uppercase; letter-spacing:0.06em; font-size:0.71rem; font-weight:600; padding:8px 14px }
+  .dc-ord.dc-flat td { padding:10px 14px }
+  .dc-ord.dc-flat col.c-n { width:3.2rem } .dc-ord.dc-flat th:nth-child(2), .dc-ord.dc-flat td.dc-n { padding-left:6px; padding-right:6px; text-align:center }
+  .dc-ord.dc-flat th:nth-child(1), .dc-ord.dc-flat td.dc-h { padding-left:16px; padding-right:4px }
+  .dc-ord.dc-flat tr.dc-dim { opacity:.65 } .dc-ord.dc-flat tr.dc-dim:hover, .dc-ord.dc-flat tr.dc-dim:focus-within { opacity:1 }
+  .dc-ord.dc-flat tr.dc-ord-row:hover td { background:color-mix(in srgb, var(--text) 4%, transparent) }
+  .dc-ord.dc-flat td.dc-ln { padding-right:14px }
+  .dc-rules { background:color-mix(in srgb, var(--text) 4%, var(--panel)); border-top:1px solid var(--line); padding:12px 16px; display:flex; flex-direction:column; gap:8px; font-size:0.86rem }
+  .dc-rules .dc-check { margin-top:0; font-weight:400 }
+  .dc-rules .dc-sentence { font-weight:400 }
+  .dc-card-head-btn { display:inline-flex; align-items:center }
+  @media (max-width:900px) { .dc-dev { grid-template-columns:minmax(0, 1fr) } .dc-act { justify-content:flex-start } }
 """
 
 DECISION_PANE_HTML = """
@@ -79,10 +143,11 @@ LOCAL_MODELS_LINE_HTML = """
 """
 
 DECISION_JS = r"""// ---------------- Decisions tab (the local decision model, one row per device) ----------------
-if (typeof jumpRegister === 'function') jumpRegister('dcJump', 'paneDecisions', () => jumpIds(['dcQuick', 'dcDevices', 'dcCard', 'dcWho']), {});
+if (typeof jumpRegister === 'function') jumpRegister('dcJump', 'paneDecisions', () => jumpIds(['dcQuick', 'dcDevices', 'dcWho']), {});
 let dcSt = null, dcTimer = null, dcLoading = false;
 let dcFits = {};                  // per device: { fit, error, at, loading }
 let dcMenu = false, dcModal = null, dcNote = '', dcErr = '', dcRestart = false;
+let dcBusy = {};                 // device -> 'start' | 'stop' | 'restart' while that button's call is still running (the server's own state takes over after it)
 let dcSwitched = '';              // the one amber line after Cloud only moved the first choice to a key (until the next change)
 const DC_CLOUD = { box: 'Cloud only: never start a local decision model.' };
 let dcSamples = {};               // device -> [[seconds, bytes done]] for an honest "time left"
@@ -90,6 +155,11 @@ let dcSource = 'gaming-pc';       // where another device gets its files: 'gamin
 let dcFail = {};                  // device -> the message of a Set it up that was refused or failed, until the next try
 let dcCancelled = {};             // device -> true once its install was cancelled (until the next one starts)
 let dcPaused = {};                // another device -> true once its install was paused (this device's own pause is remembered by the server, so it survives a restart)
+let dcWin = (function () { try { const w = localStorage.getItem('dcStatsWindow'); return w === 'hour' || w === 'today' || w === 'all' ? w : 'today'; } catch (e) { return 'today'; } })();
+let dcStats = null, dcStatsAt = 0, dcStatsBusy = false;          // the per-model figures of the window shown (answered, share, certainty, passed on), read at most every 5 seconds
+const DC_WINDOWS = [['hour', 'Last hour'], ['today', 'Today'], ['all', 'All time']];
+const DC_FIG_HEADS = [['Answered', 'Decisions this model gave the final answer to.'], ['Share', 'Its part of all the answers.'], ['Average certainty', 'How sure it said it was, on average.'],
+  ['Passed on', 'Times it was asked and the next model took over because it was too slow or not sure enough.']];
 let dcWantRow = null, dcFlash = null, dcLast = '';   // a device row another page asked to be shown; the row being flashed; the markup last drawn
 
 function dcGb(bytes) { return (bytes / 1073741824).toFixed(1); }
@@ -104,10 +174,10 @@ function dcOpened() {
 try { document.addEventListener('visibilitychange', () => { if (!document.hidden && dcTimer) dcLoad(); }); } catch (e) {}
 function dcClosed() { if (dcTimer) { clearInterval(dcTimer); dcTimer = null; } }
 async function dcLoad() {
-  if (dcLoading || document.hidden) return;                  // (a hidden browser tab asks for nothing; it refreshes the moment it is shown again; a round never starts while one is running)
+  if (dcLoading || (document.hidden && dcSt)) return;        // (a hidden browser tab asks for nothing more; it refreshes the moment it is shown again; a round never starts while one is running. The FIRST load is never held back)
   dcLoading = true;
   try {
-    const r = await fetch('/config/decisions/status');
+    const r = await fetchWithin('/config/decisions/status');
     if (!r.ok) throw new Error('status ' + r.status);
     dcSt = await r.json();
     dcErr = dcErr === 'LOAD' ? '' : dcErr;
@@ -115,13 +185,35 @@ async function dcLoad() {
       const i = dcInfo(dev.k);
       if (dcCanSetUp(i) && !i.installed && !(i.install && i.install.state === 'running')) dcWantFit(dev.k);
     }
-  } catch (e) { if (!dcSt) dcErr = 'LOAD'; }
+  } catch (e) { if (!dcSt) { dcErr = 'LOAD'; (typeof reportDrawFailure === 'function' && reportDrawFailure('decisions', e, 'dcBody', "Can't reach decision status · Couldn't read the local decision model's state. Check that MultiProxy is still running.")); } }
   dcLoading = false;
-  dcRender();
+  await dcLoadStats(false);
+  try { dcRender(); } catch (e) { (typeof reportDrawFailure === 'function' && reportDrawFailure('decisions', e, 'dcBody', "Can't reach decision status · Couldn't read the local decision model's state. Check that MultiProxy is still running.")); }
+}
+async function dcLoadStats(force) {
+  if (dcStatsBusy || (!force && dcStats && dcStats.window === dcWin && Date.now() - dcStatsAt < 5000)) return;
+  dcStatsBusy = true;
+  const win = dcWin;
+  try { const r = await fetchWithin('/config/decisions/stats?window=' + encodeURIComponent(win)); if (r.ok) { const d = await r.json(); if (win === dcWin) { dcStats = d; dcStatsAt = Date.now(); } } } catch (e) {}
+  dcStatsBusy = false;
+}
+function dcPickWindow(w) {
+  if (w === dcWin) return;
+  dcWin = w; dcStats = null;
+  try { localStorage.setItem('dcStatsWindow', w); } catch (e) {}
+  dcLast = ''; dcRender();
+  dcLoadStats(true).then(() => { dcLast = ''; dcRender(); });
+}
+function dcFigCells(id) {
+  const f = dcStats && dcStats.window === dcWin ? (dcStats.rows || {})[id] : null;
+  const one = (v, t) => '<td class="dc-fig' + (v === null || v === undefined ? ' dc-soft">-' : '">' + t) + '</td>';
+  if (!f || f.answered === null || f.answered === undefined) return one(null) + one(null) + one(null) + one(null);
+  return one(f.answered, f.answered) + '<td class="dc-fig dc-soft">' + f.share + '%</td>' + one(f.certainty, f.certainty + '%') + one(f.passed, f.passed);
 }
 function dcCard(gpu) { return gpu && gpu.name ? opShortCard(gpu.name) + (gpu.memoryGb ? ', ' + Math.round(gpu.memoryGb) + ' GB' : '') : ''; }
 function dcShowPc(k) { const p = ((dcSt && dcSt.pcs) || []).find(x => x.id === k); return (p && p.name) || k; }          // a device's name as typed or found (MSI); its id (msi) is only the key
 function dcPcName(k) { return k === 'this' ? 'this device' : dcShowPc(k); }
+function dcWhere(k) { return k === 'this' ? (((dcSt && dcSt.thisPc) || {}).name || 'This PC') + ' (this PC)' : dcShowPc(k); }          // the device the local decision model runs on, by name (the same words as Quick Switch)
 function dcDevName(k) { return k === 'this' ? 'This device' : dcShowPc(k); }
 function dcCanSetUp(i) { return i.online !== false && i.hasSupport !== false; }
 function dcWantFit(k) {
@@ -130,7 +222,7 @@ function dcWantFit(k) {
   dcFits[k] = { ...(cur || {}), loading: true, at: cur ? cur.at : 0 };
   fetch('/config/decisions/fit' + (k === 'this' ? '' : '?pc=' + encodeURIComponent(k))).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || ''); return d; })
     .then(d => { dcFits[k] = { fit: d, at: Date.now() }; dcRender(); },
-      e => { dcFits[k] = { fit: null, error: (e && e.message) || (k === 'this' ? "Couldn't check this device." : "Couldn't check " + dcShowPc(k) + '.'), at: Date.now() }; dcRender(); });
+      e => { dcFits[k] = { fit: null, error: (e && e.message) || (k === 'this' ? "Couldn't check this device · MultiProxy couldn't check this device right now." : "Couldn't check " + dcShowPc(k) + ' · MultiProxy couldn\'t check `' + dcShowPc(k) + '` right now.'), at: Date.now() }; dcRender(); });
 }
 // this device first, then every paired device
 function dcDevices() {
@@ -158,13 +250,37 @@ function dcInfo(k) {
   return i;
 }
 
-// ---- the model "Set it up" installs: the recommended one that fits (the server picks the same way, decision_wiring.py) ----
-function dcPlannedModel(dev) {
-  const models = dcSt.models || [], saved = dcSt.settings.model;
+// ---- the model "Set it up" installs: the one picked in the list on the row; before any pick, the recommended one for that device's card ----
+let dcPick = {};                  // device -> the model picked in its list (until Install is pressed or the Model list is used)
+let dcOpen = {};                  // a device not in use whose "Set it up" was pressed: its list is open, with Install and Cancel
+function dcRecommendedKey(dev) {
   const mb = dev.gpu && dev.gpu.memoryGb ? dev.gpu.memoryGb * 1024 : 0;
-  let pick = mb && mb < 4 * 1024 ? 'laya' : 'kev-4b';
-  if (saved !== pick && (dcSt.installedModels || []).includes(saved)) pick = saved;          // a model the device in use already has working is kept
-  return models.find(m => m.key === pick) || models[0] || dcSelected();
+  return mb && mb < 4 * 1024 ? 'laya' : 'kev-4b';
+}
+function dcPickedKey(dev) {
+  const models = dcSt.models || [], has = key => models.some(m => m.key === key), saved = dcSt.settings.model;
+  if (dcPick[dev.k] && has(dcPick[dev.k])) return dcPick[dev.k];
+  if (has(saved) && (dcSt.modelChosen || (dcSt.installedModels || []).includes(saved))) return saved;          // a model the person chose, or one already working, is kept
+  const rec = dcRecommendedKey(dev);
+  return has(rec) ? rec : (models[0] ? models[0].key : 'kev-4b');
+}
+function dcChoosePick(k, key) { dcPick[k] = key; dcLast = ''; dcRender(); }
+// The radio list of models, the same on every device. On the device in use (`use`) a pick switches the model, as the Model drop-down did (not while it restarts);
+// elsewhere it is the model Install puts on that device. The filled radio alone marks the model in use: no green on the row (the device has its one green bar).
+function dcModelList(dev, use) {
+  const models = dcSt.models || [], rec = dcRecommendedKey(dev), q = jsq(dev.k), off = !!use && dcModelRestarting();
+  const sel = use ? dcSt.settings.model : dcPickedKey(dev);
+  const pick = key => use ? 'dcSetting({ model: \'' + jsq(key) + '\' })' : 'dcChoosePick(\'' + q + '\', \'' + jsq(key) + '\')';
+  return '<div class="dc-mlist" role="radiogroup" aria-label="' + (use ? 'Model' : 'Model to install') + '">' + models.map(m => {
+    const on = m.key === sel, act = on || off ? '' : pick(m.key);
+    return '<div class="dc-opt' + (off ? ' dc-optoff' : '') + '" role="radio" aria-checked="' + on + '" tabindex="0"' + (off ? ' aria-disabled="true"' : '') +
+      (act ? ' onclick="' + act + '" onkeydown="if (event.key === \' \' || event.key === \'Enter\') { event.preventDefault(); ' + act + '; }"' : '') + '>' +
+      '<span class="dc-rad' + (on ? ' on' : '') + '"></span><div><div class="dc-optn">' + esc(m.label) + (m.key === rec ? '<span class="dc-rec">Recommended</span>' : '') + '</div>' +
+      '<div class="dc-sm">' + esc(m.blurb) + ' ' + esc(dcSizes(m)) + '</div></div></div>';
+  }).join('') + '</div>';
+}
+function dcSizes(m) {
+  return (m.diskBytes > 0 ? 'Download about ' + dcGb(m.diskBytes) + ' GB; needs' : 'Already downloaded; needs') + ' about ' + dcGb(m.graphicsBytes) + ' GB of graphics memory.';
 }
 function dcNeeds(m) {
   return 'needs about ' + Math.max(1, Math.round(m.graphicsBytes / 1073741824)) + ' GB of graphics memory' + (m.diskBytes > 0 ? ' and ' + dcGb(m.diskBytes) + ' GB of disk space' : '');
@@ -176,16 +292,13 @@ function dcModelLabel(key) { const m = (dcSt.models || []).find(x => x.key === k
 function dcRunOnOptions(cur) {
   return [['automatic', 'Automatic'], ['gpu', 'Graphics card'], ['cpu', 'System memory']].map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('');
 }
-function dcModelOptions(cur) {
-  return (dcSt.models || []).map(m => '<option value="' + esc(m.key) + '"' + (cur === m.key ? ' selected' : '') + '>' + esc(m.label) + '</option>').join('');
-}
 
 // ---- the rows: "Where decisions run" ----
 function dcStatusText(s) {
   if (s.state === 'ready') {
     const busy = s.waiting ? esc(s.label) + '. ' : '';
     if (s.runOn === 'cpu') {
-      if (/graphics card is too full/.test(s.runOnReason || '')) return busy + 'Ready. Using system memory because your graphics card is full. Answers will be slightly slower.';
+      if (/graphics card is too full/.test(s.runOnReason || '')) return busy + 'Ready. Using system memory because your graphics card is full. Answers will be slower.';
       return busy + 'Ready. Using system memory.';
     }
     return busy + 'Ready.';
@@ -210,16 +323,31 @@ function dcInstallBits(k, j) {
 }
 function dcUsingLine(dev) {              // "Nothing was changed: ..." names the device the decisions are still going to (nothing, when no device has the model)
   const loc = dcSt.location || 'this';
-  return loc !== dev.k && dcInfo(loc).installed ? 'Nothing was changed: decisions still go to ' + esc(dcDevName(loc)) + '.' : 'Nothing was changed.';
+  return loc !== dev.k && dcInfo(loc).installed ? 'Nothing changed: decisions still go to `' + esc(dcDevName(loc)) + '`.' : 'Nothing was changed.';
 }
-function dcWarn(text, dot) { return '<div class="vc-warn">' + opDot(dot || 'warn') + '<span>' + text + '</span></div>'; }
+// The tab's warning line: the shared one (steps_ui.mpWarn, "Lead-in · details"). `text` is already made safe (it may hold a link or <b>); `values` in backticks become chips.
+// `dot` 'off' (red) makes it an error line.
+function dcChips(html) { return String(html).replace(/`([^`]*)`/g, '<code class="mp-wl-v">$1</code>'); }
+function dcWarn(text, dot) { return mpWarn(dcChips(text), { html: true, err: dot === 'off' || dot === 'bad', cls: 'vc-warn' }); }
+// The tab's own lead-in for a reason that has none yet (a reason from the server usually brings its own: "Not enough disk space · ...").
+function dcLead(lead, text) { return String(text).indexOf(' · ') > 0 ? text : lead + ' · ' + text; }
+// A plain status line (no amber): the lead-in in bold, then the details. `text` is already made safe.
+function dcPlain(text, cls) {
+  const s = String(text), at = s.indexOf(' · ');
+  return '<div class="lm-muted dc-plain' + (cls ? ' ' + cls : '') + '">' + (at > 0 ? '<b>' + s.slice(0, at) + '</b> · ' + dcChips(s.slice(at + 3)) : dcChips(s)) + '</div>';
+}
+// A row's own explanation under its status word (a stop or a problem): the lead-in in bold, then the details, in the row's small muted text.
+function dcSub(text) {
+  const s = esc(text || ''), at = s.indexOf(' · ');
+  return at > 0 ? '<b>' + s.slice(0, at) + '</b> · ' + dcChips(s.slice(at + 3)) : dcChips(s);
+}
 function dcRowBits(dev) {
   const k = dev.k, i = dcInfo(k), st = dcSt, here = k === (st.location || 'this'), q = jsq(k);
   const j = i.install && i.install.state === 'running' ? i.install : null;
   const r = { dot: 'off', word: '', sub: '', bar: '', acts: '', extra: '', grey: false };
   if (st.settings && st.settings.cloud_only) {            // Cloud only: no device runs one, so every row reads Not used (an installed copy can still be uninstalled)
     r.grey = true; r.dot = 'idle'; r.word = 'Not used';
-    if (i.installed && i.online !== false && i.hasSupport !== false) r.acts = '<button onclick="dcAskUninstall(\'' + q + '\')">Uninstall</button>';
+    if (i.installed && i.online !== false && i.hasSupport !== false) r.acts = '<button class="ghost dc-del" onclick="dcAskUninstall(\'' + q + '\')">Uninstall</button>';
     return r;
   }
   if (i.online === false) {
@@ -227,12 +355,12 @@ function dcRowBits(dev) {
     if (i.installed) {
       if (i.model) r.sub = esc(dcModelLabel(i.model));
       if (here) {
-        r.sub += '<span class="dc-sm">Waiting for ' + esc(dcShowPc(k)) + ' to come online</span>';
-        if (!((st.pcs || []).find(x => x.id === k) || {}).autostart) r.extra += dcWarn('This won\'t start by itself. <a onclick="dcAuto(true, \'' + q + '\')">Start when MultiProxy starts</a>');
+        r.sub += '<span class="dc-sm">Waiting for ' + esc(dcShowPc(k)) + ' to come online.</span>';
+        if (!((st.pcs || []).find(x => x.id === k) || {}).autostart) r.extra += dcPlain('Won\'t start on its own · Select <a onclick="dcAuto(true, \'' + q + '\')">Start when MultiProxy starts</a> to launch it automatically.');
       }
     }
   } else if (i.hasSupport === false) {
-    r.grey = true; r.word = 'Needs a newer MultiProxy Courier'; r.dot = 'warn';
+    r.grey = true; r.word = 'Courier needs update'; r.dot = 'warn';
     const uc = ucInline(k, dcDevName(k));          // the same Update Courier help as the Other devices tab
     r.sub = uc.text; r.acts = uc.btn; r.right = !!uc.btn;
   } else if (j) {
@@ -249,84 +377,115 @@ function dcRowBits(dev) {
     r.acts = '<button class="primary" onclick="dcResume(\'' + q + '\')">Resume</button><button class="ghost" onclick="dcStopPause(\'' + q + '\')">Cancel</button>';
   } else if (!i.installed && !['starting', 'getting_ready'].includes(i.state)) {
     r.word = 'Not installed'; r.dot = 'none';
-    const f = dcFits[k] || {}, fit = f.fit, planned = dcPlannedModel(dev);
-    r.sub = esc(dcNeeds(planned));
+    const f = dcFits[k] || {}, fit = f.fit;
     let ok = true;
     if (f.loading && !fit) { ok = false; r.sub += '<span class="dc-sm">Checking ' + esc(dcPcName(k)) + '…</span>'; }
-    else if (!fit) { ok = false; r.extra += dcWarn(esc(f.error || "Couldn't check " + dcPcName(k) + '.')); }
+    else if (!fit) { ok = false; r.extra += dcWarn(esc(f.error || (k === 'this' ? "Couldn't check this device · MultiProxy couldn't check this device right now." : "Couldn't check " + dcPcName(k) + ' · MultiProxy couldn\'t check `' + dcPcName(k) + '` right now.'))); }
     else if (fit.verdict === 'refuse') { ok = false; r.extra += (fit.reasons || []).map(x => dcWarn(esc(x))).join(''); }
     else r.extra += (fit.warnings || []).map(w => dcWarn(esc(w))).join('');
     const bad = dcFail[k] || i.jobError || (i.install && i.install.state === 'error' ? i.install.error : '');
-    if (bad) r.extra += dcWarn(esc(bad) + ' ' + dcUsingLine(dev));
-    else if (dcCancelled[k]) r.extra += dcWarn('Cancelled. What was downloaded is kept, so Set it up carries on from there. ' + dcUsingLine(dev));
-    r.acts = '<button class="primary"' + (ok ? '' : ' disabled') + ' onclick="dcSetUp(\'' + q + '\')">' + (bad ? 'Try again</button>' : 'Set it up</button>');
+    if (bad) r.extra += dcWarn(dcLead('Setup failed', esc(bad)) + ' ' + dcUsingLine(dev));
+    else if (dcCancelled[k]) r.extra += dcPlain('Setup cancelled · Downloaded files are kept, so <b>Set it up</b> continues from here. ' + dcUsingLine(dev).replace('Nothing changed: decisions still go to', 'Decisions still go to'));
+    if (bad) r.acts = '<button class="primary"' + (ok ? '' : ' disabled') + ' onclick="dcSetUp(\'' + q + '\')">Try again</button>';
+    else if (dcOpen[k]) {          // Set it up was pressed: the list, the recommended one picked, with Install and Cancel in its place
+      r.acts = '<button class="ghost" onclick="dcCloseList(\'' + q + '\')">Cancel</button><button class="primary"' + (ok ? '' : ' disabled') + ' onclick="dcSetUp(\'' + q + '\')">Install</button>';
+      r.list = '<div class="dc-blkbd"><span class="dc-lab">Model to install</span>' + dcModelList(dev) + '</div>';
+    } else r.acts = '<button class="primary"' + (ok ? '' : ' disabled') + ' onclick="dcOpenList(\'' + q + '\')">Set it up</button>';
   } else if (!here) {
     const still = ['ready', 'starting', 'getting_ready'].includes(i.state) || i.leftoverRunning;      // an engine left running that nothing uses (amber, with a way to shut it down)
-    r.dot = still ? 'warn' : 'idle'; r.word = still ? 'Still running, not in use' : 'Installed, not in use';        // nothing is wrong when it is only not the one in use (grey)
-    r.acts = (still ? '<button onclick="dcAct(\'' + q + '\', \'stop\')">Shut down</button>' : '') +
-      '<button onclick="dcUse(\'' + q + '\')">Use it</button><button onclick="dcAskUninstall(\'' + q + '\')">Uninstall</button>';
+    r.dot = 'idle'; r.word = still ? 'Running, not in use' : '';          // (Gemini, 2026-12-04: a plain status, so a grey dot; Shut down is still there)        // nothing is wrong when it is only not the one in use: a grey dot says it (the legend in the card header), no words in the row
+    r.acts = (still ? (dcBusy[k] === 'stop' ? '<button disabled>Shutting down...</button>' : '<button class="ghost dc-del" onclick="dcAct(\'' + q + '\', \'stop\')">Shut down</button>') : '') +
+      '<button class="primary" onclick="dcUse(\'' + q + '\')">Use it</button><button class="ghost dc-del" onclick="dcAskUninstall(\'' + q + '\')">Uninstall</button>';
     const bad = dcFail[k] || i.jobError;
     if (bad) r.extra += dcWarn(esc(bad));
   } else {
     const canStart = ['stopped', 'died', 'error'].includes(i.state);
     r.dot = i.state === 'ready' ? 'on' : (i.state === 'starting' || i.state === 'getting_ready') ? 'warn' : (i.state === 'stopped' ? (i.runnerMissing ? 'warn' : 'idle') : 'off');       // stopped is grey; a missing runner needs a fix (amber); died / problem stay red
     if (i.state === 'ready') {
-      r.word = 'Running';
-      r.sub = esc(dcModelLabel(i.model) + ' · decisions run here');
-      if (i.waiting) r.sub += '<span class="dc-sm">' + esc(i.label) + '</span>';
-      if (i.runOn === 'cpu') r.sub += '<span class="dc-sm">' + dcStatusText({ ...i, waiting: 0 }).replace(/^Ready\.\s*/, '') + '</span>';
+      r.word = ''; r.on = true;          // running: the green dot and the green bar say it; the model and where it runs are in the block, under the row
     } else if (i.state === 'stopped') {
       r.word = i.runnerMissing ? 'Needs the engine' : 'Stopped';
     } else if (i.state === 'starting' || i.state === 'getting_ready') {
       r.word = esc(i.label || 'Starting'); r.sub = esc(i.detail || '');
     } else if (i.state === 'died') {
-      r.word = 'Stopped unexpectedly'; r.sub = esc(i.detail || '');
+      r.word = 'Stopped unexpectedly'; r.sub = dcSub(i.detail);
     } else {
-      r.word = esc(i.label || 'Problem'); r.sub = esc(i.detail || '');
+      r.word = esc(i.label || 'Problem'); r.sub = dcSub(i.detail);
     }
-    if (i.state === 'unreachable') { r.word = 'Not ready'; r.sub = esc(i.detail || ''); }
+    if (i.state === 'unreachable') { r.word = 'Not ready'; r.sub = dcSub(i.detail); }
     const badRunner = i.runnerMissing && canStart ? (dcFail[k] || i.jobError || (i.install && i.install.state === 'error' ? i.install.error : '')) : '';
     if (canStart && i.runnerMissing) r.acts += '<button class="primary" onclick="dcGetRunner(\'' + q + '\')">' + (badRunner ? 'Try again</button>' : 'Get the engine</button>');
-    else if (canStart) r.acts += '<button class="primary" onclick="dcAct(\'' + q + '\', \'start\')">Start</button>';
-    else if (i.state === 'ready') r.acts += '<button onclick="dcAct(\'' + q + '\', \'stop\')">Shut down</button><button onclick="dcAct(\'' + q + '\', \'restart\')">Restart</button>';
-    if (i.state !== 'unreachable') r.acts += '<button onclick="dcOpenLog(\'' + q + '\')">Log</button>';
-    if (i.runnerMissing && canStart) r.extra += dcWarn(badRunner ? esc(badRunner) + ' ' + dcUsingLine(dev) : 'The engine software is missing.');
-    if (((dcSt.settings.decision_order || [])[0] || 'local') === 'local' && canStart && !i.runnerMissing && i.state !== 'unreachable') r.extra += dcWarn('The local decision model is off, so decisions are going to another AI. Press <b>Start</b>.');
+    else r.acts += dcPower(k, i, q, canStart);
+    if (i.state !== 'unreachable' && i.state !== 'ready' && !r.acts.includes('dcOpenLog(')) r.acts += dcLogBtn(q);          // (a restart or shut down under way already drew its Log: one is enough)
+    if (i.runnerMissing && canStart) r.extra += dcWarn(badRunner ? dcLead('Engine download failed', esc(badRunner)) + ' ' + dcUsingLine(dev) : 'Engine not installed · The engine software is missing.');
+    if (((dcSt.settings.decision_order || [])[0] || 'local') === 'local' && canStart && !i.runnerMissing && i.state !== 'unreachable') r.extra += dcWarn('Decision model off · Decisions are going to another AI for now. Press <b>Start</b>.');
     if (dcNote) r.sub += '<span class="dc-sm">' + esc(dcNote) + '</span>';
     const bad = dcFail[k] || (i.install && i.install.state === 'error' ? i.install.error : '');
     if (bad) r.extra += dcWarn(esc(bad));
     if (k !== 'this') {
-      if (((st.pcs || []).find(x => x.id === k) || {}).autostart) r.sub += '<span class="dc-sm">Starts by itself when MultiProxy starts and when this device comes online. Change it in the ⋯ menu.</span>';
-      else r.extra += dcWarn('This won\'t start by itself. <a onclick="dcAuto(true, \'' + q + '\')">Start when MultiProxy starts</a>');
+      if (!((st.pcs || []).find(x => x.id === k) || {}).autostart) r.extra += dcPlain('Won\'t start on its own · Select <a onclick="dcAuto(true, \'' + q + '\')">Start when MultiProxy starts</a> to launch it automatically.');
     }
   }
   return r;
 }
-function dcRow(dev) {
-  const r = dcRowBits(dev);
-  return '<div class="dc-dev' + (r.grey ? ' dc-grey' : '') + '" id="dcRow-' + dcSafe(dev.k) + '" data-k="' + esc(dev.k) + '"><div class="dc-nm" title="' + esc(dev.name + (dev.sub ? ' · ' + dev.sub : '')) + '">' + opDot(r.dot) + '<b>' + esc(dev.name) + '</b>' +
-    (dev.sub ? '<span class="dc-sm">· ' + esc(dev.sub) + '</span>' : '') + '</div><div class="dc-state' + (r.right ? ' dc-r' : '') + '">' + r.word + r.bar + (r.sub ? '<span class="dc-sm">' + r.sub + '</span>' : '') + '</div>' +
-    '<div class="dc-act">' + r.acts + '</div>' + (r.extra ? '<div class="dc-extra">' + r.extra + '</div>' : '') + '</div>';
+// Start / Shut down / Restart on a device row. While one runs, its button says what is happening and is off (and so is its partner), from the real state: the call
+// still running (dcBusy), the server's `restarting` mark, or the engine starting. A row redrawn or reloaded mid-restart reads the same.
+function dcLogBtn(q) { return '<button class="ghost" onclick="dcOpenLog(\'' + q + '\')">Log</button>'; }
+function dcPower(k, i, q, canStart) {
+  const starting = i.state === 'starting' || i.state === 'getting_ready';
+  const busy = dcBusy[k] || (i.restarting ? 'restart' : starting ? 'start' : '');
+  const act = (what, text, cls) => '<button' + (cls ? ' class="' + cls + '"' : '') + ' onclick="dcAct(\'' + q + '\', \'' + what + '\')">' + text + '</button>';
+  const off = text => '<button disabled>' + text + '</button>';
+  if (busy === 'start') return '<button class="primary" disabled>Starting...</button>';
+  if (busy === 'restart') return off('Restarting...') + dcLogBtn(q) + off('Shut down');
+  if (busy === 'stop') return off('Restart') + dcLogBtn(q) + off('Shutting down...');
+  if (canStart) return act('start', 'Start', 'primary') + (i.leftoverRunning ? act('stop', 'Shut down', 'ghost dc-del') : '');          // (a copy from before still runs: Shut down ends it)
+  return i.state === 'ready' ? act('restart', 'Restart', 'ghost') + dcLogBtn(q) + act('stop', 'Shut down', 'ghost dc-del') : '';
 }
+// One device: its own bordered block. The row (name, state, buttons), then for the device in use (`use`: its status) the Model list and Run on, and for a device whose
+// Set it up was pressed its list. The device in use also carries the menu (start with MultiProxy, waiting limit, uninstall) beside its buttons.
+function dcRow(dev, use) {
+  const r = dcRowBits(dev);
+  if (use) r.acts += '<span class="vc-menu-wrap"><button class="ghost" onclick="dcToggleMenu(event)" aria-label="More">\u22ef</button>' + (dcMenu ? dcMenuHtml(dev.k) : '') + '</span>';
+  return '<div class="dc-blk' + (r.on ? ' dc-on' : '') + '"><div class="dc-dev' + (r.grey ? ' dc-grey' : '') + (r.on ? ' dc-on' : '') + '" id="dcRow-' + dcSafe(dev.k) + '" data-k="' + esc(dev.k) + '"><div class="dc-nm" title="' + esc(dev.name + (dev.sub ? ' · ' + dev.sub : '')) + '">' + opDot(r.dot) + '<b>' + esc(dev.name) + '</b>' +
+    (dev.sub ? '<span class="dc-sm">· ' + esc(dev.sub) + '</span>' : '') + '</div><div class="dc-state' + (r.right ? ' dc-r' : '') + '">' + r.word + r.bar + (r.sub ? '<span class="dc-sm">' + r.sub + '</span>' : '') + '</div>' +
+    '<div class="dc-act">' + r.acts + '</div>' + (r.extra ? '<div class="dc-extra">' + r.extra + '</div>' : '') + '</div>' + (use ? dcUseBody(dev, use) : (r.list || '')) + '</div>';
+}
+// The model picked on the device in use is not on it yet: the same install Set it up's Install starts, with that model.
+function dcInstallChosen(k) { dcPick[k] = dcSt.settings.model; dcSetUp(k); }
+function dcOpenList(k) { dcOpen[k] = true; delete dcPick[k]; dcLast = ''; dcRender(); }
+function dcCloseList(k) { delete dcOpen[k]; delete dcPick[k]; dcLast = ''; dcRender(); }
 
 // "Add it here": the Providers tab with TypeSafe selected (the same jump the Help pages use), then its key box in view and ready to type in
 function dcGoKey(id) {
-  helpGoSetup(id || 'typesafe');
-  const box = document.getElementById('keyInput');
-  if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); }
+  goProviderKey(id || 'typesafe');
 }
 // ---- the card of the device in use ----
-function dcDeviceCard(k, s) {
-  const set = s.settings, q = jsq(k), name = k === 'this' ? 'this device' : esc(dcShowPc(k));
-  const model = '<div class="ls-f"><label for="dcSelModel">Model</label><div class="vc-pick"><select id="dcSelModel" onchange="dcSetting({ model: this.value })">' + dcModelOptions(set.model) + '</select></div>' +
-    '<div class="ls-why">' + esc(dcSelected().blurb) + ' ' + esc(dcAbout(dcSelected())) + '</div></div>';
-  const runOn = '<div class="ls-f"><label for="dcSelRun">Run on</label><div class="vc-pick"><select id="dcSelRun" onchange="dcSetting({ runOn: this.value })">' + dcRunOnOptions(set.run_on) + '</select>' +
-    (dcRestart ? '<span class="lm-muted">Restart it to use this.</span><button onclick="dcAct(\'' + q + '\', \'restart\')">Restart now</button>' : '') + '</div>' +
-    (dcRestart ? '' : '<div class="ls-why">Which graphics card. This takes effect next time it starts.</div>') + '</div>';
-  return '<div class="dc-head"><h3 style="margin:0;flex:1">Local decision model on ' + name + '</h3><span class="vc-menu-wrap"><button onclick="dcToggleMenu(event)" aria-label="More">⋯</button>' + (dcMenu ? dcMenuHtml(k) : '') + '</span></div>' +
-    (s.state === 'unreachable' ? '' : dcSkyrimNetSteps(s)) +
-    '<div class="ls-grid"><div class="ls-coltitle">Local model</div>' + model + runOn + '</div>' +
-    '<p class="lm-muted" style="margin:12px 0 0">The decision models have a few settings that must stay exactly as MultiProxy sets them (the small one crashes the engine if its batch size is smaller than the scene it reads). The settings on the Local device tab do not change them: no batch, memory-per-conversation or requests-at-the-same-time boxes. Only the speed and the device it runs on are here.</p>';
+// What is under the Model box: the model RUNNING on that device against the one chosen (the server works it out: `modelNote`); nothing when they agree.
+function dcModelNote(s, q) {
+  const n = dcSt && dcSt.modelNote;
+  if (!n || n.kind === 'restarting' || n.kind === 'failed') return '';          // those two sit beside the Model list (dcModelStatus), so no line is added or removed
+  const btn = '<button onclick="dcAct(\'' + q + '\', \'restart\')">Restart now</button>';
+  if (n.kind === 'stillRunning') return '<div class="ls-why">' + esc(n.words) + ' ' + btn + '</div>';
+  return dcPlain(esc(n.words), 'ls-why');          // (Gemini: "Model not installed · Until ... is installed, ... keeps answering with ...", a plain status)          // not installed yet (it keeps answering with the old one), offline, next start
+}
+// The restart status of the decision model, at the right of the Model list. Its place is always reserved (dc-mstat has a fixed height), so the card never moves.
+function dcModelRestarting() { const n = dcSt && dcSt.modelNote; return !!(n && n.kind === 'restarting'); }
+function dcModelStatus(q) {
+  const n = dcSt && dcSt.modelNote;
+  if (!n) return '<span class="dc-mstat"></span>';
+  if (n.kind === 'restarting') return '<span class="dc-mstat" role="status">' + opDot('idle') + '<span class="dc-mtxt dc-plain" title="' + esc(String(n.words).replace(/`/g, '')) + '">' + dcSub(n.words) + '</span></span>';          // (a plain status, Gemini)
+  if (n.kind === 'failed') return '<span class="dc-mstat dc-mfail" role="status">' + mpWarn(n.words, { tag: 'span', cls: 'dc-mtxt' }) + '<button onclick="dcAct(\'' + q + '\', \'restart\')">Restart now</button></span>';
+  return '<span class="dc-mstat"></span>';
+}
+// Under the row of the device in use: the Model list (its restart status beside the label, its note under the list) and Run on.
+function dcUseBody(dev, s) {
+  const set = s.settings, q = jsq(dev.k);
+  return '<div class="dc-blkbd"><div class="dc-labrow dc-mrow"><span class="dc-lab">Model</span>' + dcModelStatus(q) + '</div>' + dcModelList(dev, true) +
+    (s.online !== false && !(s.installedModels || []).includes(set.model) ? '<div class="dc-labrow">' + dcWarn('Model not installed · `' + esc(dcModelLabel(set.model)) + '` isn\'t installed yet. Press <b>Install</b> to download it.') +
+      '<button class="primary"' + (dcModelRestarting() ? ' disabled' : '') + ' onclick="dcInstallChosen(\'' + q + '\')">Install</button></div>' : '') + dcModelNote(s, q) +
+    '<div class="dc-runon"><label class="dc-lab" for="dcSelRun">Run on</label><select id="dcSelRun"' + (dcModelRestarting() ? ' disabled' : '') + ' onchange="dcSetting({ runOn: this.value })">' + dcRunOnOptions(set.run_on) + '</select>' +
+    (dcRestart && s.installed ? '<span class="lm-muted">Restart it to use this.</span><button onclick="dcAct(\'' + q + '\', \'restart\')">Restart now</button>' : '<span class="dc-sm">Takes effect next time it starts.</span>') + '</div></div>';
 }
 // "Who answers decisions": a numbered list, dragged into the player's own order. One row per service that can answer a decision (the saved order is `settings.decision_order`):
 // the first one that is ready answers, a row that is not ready (no key, not installed, stopped) is skipped, and the sentence under the list hands a question to the next
@@ -336,7 +495,7 @@ function dcSvc(id, s, li) {
   const loc = dcSt.location || 'this', set = s.settings;
   if (id === 'local') {
     const label = dcModelLabel(set.model);
-    const o = { id, name: 'Local model', sub: label + ', on ' + (loc === 'this' ? ((dcSt.thisPc || {}).name || 'this device') : dcShowPc(loc)), model: '<span class="lm-muted">' + esc(label) + '</span>', dot: 'idle', word: 'Not installed', link: '' };
+    const o = { id, name: 'Decision model', sub: '· ' + dcWhere(loc), model: '<span class="lm-muted">' + esc(label) + '</span>', dot: 'idle', word: 'Not installed', link: '' };
     if (li.online === false) { o.dot = 'idle'; o.word = 'Offline'; }          // (a device that is off, or has not answered yet, is not "not installed")
     else if (li.installed) {
       if (li.state === 'ready') { o.dot = 'on'; o.word = 'Ready'; }
@@ -347,7 +506,7 @@ function dcSvc(id, s, li) {
     return o;
   }
   if (id === 'typesafe') {
-    return { id, name: 'TypeSafe', sub: '', model: '<span class="lm-muted">-</span>', dot: s.typesafeKey ? 'on' : 'idle', word: s.typesafeKey ? 'Ready' : 'No key', link: s.typesafeKey ? '' : dcKeyLink('typesafe') };
+    return { id, name: 'TypeSafe', sub: '', model: '<span class="lm-muted">Chosen in SkyrimNet</span>', dot: s.typesafeKey ? 'on' : 'idle', word: s.typesafeKey ? 'Ready' : 'No key', link: s.typesafeKey ? '' : dcKeyLink('typesafe') };
   }
   const p = (s.providers || []).find(x => x.id === id) || { id, label: id, models: [] };
   const keyed = id === 'nano' ? !!s.nanoKey : p.keyOk !== false;
@@ -355,26 +514,51 @@ function dcSvc(id, s, li) {
   const name = id === 'nano' ? 'Nano-GPT' : String(p.label || id).replace(/^My /, '').replace(/ decision model$/, '').replace(/ key$/, '');
   const models = p.models || [];
   let model = '<span class="lm-muted">-</span>';
-  if (ready && models.length > 1) {
-    model = '<select id="dcSelModelOf' + esc(id) + '" onchange="dcSetting({ decisionModel: { provider: \'' + jsq(id) + '\', model: this.value } })">' +
-      models.map(m => '<option value="' + esc(m) + '"' + (m === p.model ? ' selected' : '') + '>' + esc((p.labels || {})[m] || m) + '</option>').join('') + '</select>';
+  const own = id === 'nano';          // Nano-GPT adds new decision models before any list shows them: its box ends with "Type your own"
+  if (ready && own && dcOwn[id]) {
+    model = '<input type="text" id="dcOwnBox" maxlength="100" placeholder="maker/model" autocomplete="off" onkeydown="if (event.key === \'Enter\') dcOwnSave(\'' + jsq(id) + '\')"> ' +
+      '<button class="primary" onclick="dcOwnSave(\'' + jsq(id) + '\')">Use</button> <button class="ghost" onclick="dcOwnCancel(\'' + jsq(id) + '\')">Cancel</button>' +
+      (dcOwnErr ? dcWarn(esc(dcOwnErr)) : '');
+  } else if (ready && (models.length > 1 || own)) {
+    const opt = m => '<option value="' + esc(m) + '"' + (m === p.model ? ' selected' : '') + '>' + esc((p.labels || {})[m] || m) + '</option>';
+    const marks = p.marks || {}, sectioned = Object.keys(marks).length > 0;
+    let list;
+    if (sectioned) {          // with a plan: the models it includes under their heading, then the others with no heading, then Type your own
+      const inc = models.filter(m => marks[m] === true), rest = models.filter(m => marks[m] === false).concat(models.filter(m => typeof marks[m] !== 'boolean'));          // (a typed id stays last)
+      list = (inc.length ? '<optgroup label="' + DC_INCLUDED + '">' + inc.map(opt).join('') + '</optgroup>' : '') + rest.map(opt).join('');
+    } else list = models.map(opt).join('');
+    model = '<select id="dcSelModelOf' + esc(id) + '" onchange="dcPickDecision(\'' + jsq(id) + '\', this.value)">' + list + (own ? '<option value="__own__">Type your own…</option>' : '') + '</select>';
   } else if (ready && models.length === 1) model = '<span class="lm-muted">' + esc((p.labels || {})[models[0]] || models[0]) + '</span>';
   return { id, name, sub: '', model, dot: ready ? 'on' : 'idle', word: ready ? 'Ready' : (keyed ? 'Stopped' : 'No key'), link: keyed ? '' : dcKeyLink(id) };
 }
-function dcKeyLink(id) { return '<a class="lm-link" onclick="dcGoKey(\'' + jsq(id) + '\')">Add a key</a>'; }
+const DC_INCLUDED = 'Included in your subscription';          // (the heading of the Nano-GPT box's included models)
+let dcOwn = {}, dcOwnErr = '';          // a Decisions row that is asking for a model id typed by hand
+const DC_OWN_ID = /^(?=.{1,100}$)[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)+$/;
+function dcPickDecision(id, value) {
+  if (value === '__own__') { dcOwn[id] = true; dcOwnErr = ''; dcLast = ''; dcRender(); return; }
+  dcSetting({ decisionModel: { provider: id, model: value } });
+}
+function dcOwnCancel(id) { delete dcOwn[id]; dcOwnErr = ''; dcLast = ''; dcRender(); }
+function dcOwnSave(id) {
+  const box = document.getElementById('dcOwnBox'), v = box ? String(box.value || '').trim() : '';
+  if (!DC_OWN_ID.test(v)) { dcOwnErr = 'Model format looks wrong · Type the model as `maker/model`, like `typesafe/jev-1.14`.'; dcLast = ''; dcRender(); return; }
+  delete dcOwn[id]; dcOwnErr = '';
+  dcSetting({ decisionModel: { provider: id, model: v } });
+}
+function dcKeyLink(id) { return keyIconButton(id, 'Add a key'); }          // the status beside it already says "No key": an icon, not the same words again
 function dcOrdTable(s, li) {
   const ids = s.settings.decision_order || [];
-  let h = '<table class="dc-ord"><colgroup><col class="c-h"><col class="c-n"><col class="c-as"><col class="c-md"><col class="c-st"><col class="c-ln"></colgroup>' +
-    '<tr><th></th><th></th><th>Order</th><th>Model</th><th>Status</th><th></th></tr>';
+  let h = '<div class="dc-ordwrap"><table class="dc-ord dc-flat"><colgroup><col class="c-h"><col class="c-n"><col class="c-as"><col class="c-md"><col class="c-st"><col class="c-an"><col class="c-sh"><col class="c-ac"><col class="c-po"><col class="c-ln"></colgroup>' +
+    '<tr><th></th><th></th><th>Order</th><th>Model</th><th>Status</th>' + DC_FIG_HEADS.map(x => '<th class="dc-fig" title="' + esc(x[1]) + '">' + esc(x[0]) + '</th>').join('') + '<th></th></tr>';
   ids.forEach((id, i) => {
     const v = dcSvc(id, s, li), line = (s.answerLines || {})[id];
-    h += '<tr class="dc-ord-row" draggable="true" data-i="' + i + '" ondragstart="dcOrdStart(event, ' + i + ')" ondragend="dcOrdEnd()" ondragover="dcOrdOver(event)" ondrop="dcOrdDrop(event, ' + i + ')">' +
+    h += '<tr class="dc-ord-row' + (v.dot === 'idle' ? ' dc-dim' : '') + '" draggable="true" data-i="' + i + '" ondragstart="dcOrdStart(event, ' + i + ')" ondragend="dcOrdEnd()" ondragover="dcOrdOver(event)" ondrop="dcOrdDrop(event, ' + i + ')">' +
       '<td class="dc-h"><span class="dc-grip" id="dcH-' + esc(id) + '" tabindex="0" role="button" aria-label="Move ' + esc(v.name) + ' (Up and Down arrow keys)" onkeydown="dcOrdKey(event, ' + i + ')">⋮⋮</span></td>' +
       '<td class="dc-n">' + (i + 1) + '</td><td><b>' + esc(v.name) + '</b>' + (v.sub ? ' <span class="lm-muted">' + esc(v.sub) + '</span>' : '') + '</td><td>' + v.model + '</td>' +
-      '<td class="dc-st">' + opDot(v.dot) + esc(v.word) + '</td><td class="dc-ln">' + v.link + '</td></tr>' +
-      (line ? '<tr class="dc-ord-note"><td></td><td></td><td colspan="4"><div class="vc-warn">' + opDot('warn') + '<span>' + esc(line) + '</span></div></td></tr>' : '');
+      '<td class="dc-st">' + opDot(v.dot) + esc(v.word) + '</td>' + dcFigCells(id) + '<td class="dc-ln">' + v.link + '</td></tr>' +
+      (line ? '<tr class="dc-ord-note"><td></td><td></td><td colspan="8">' + dcWarn(esc(line)) + '</td></tr>' : '');
   });
-  return h + '</table>';
+  return h + '</table></div>';
 }
 function dcOrdMove(from, to) {
   const l = (dcSt.settings.decision_order || []).slice();
@@ -406,16 +590,22 @@ function dcHandOver(set) {
     '<input type="text" class="dc-num" id="dcSurePct" inputmode="numeric" value="' + esc(String(set.sure_percent || 60)) + '"' + (on ? '' : ' disabled') + ' onchange="dcSetting({ surePercent: this.value })"> % sure.</label>';
 }
 // the numbered steps at the top of the card; the values SkyrimNet needs sit inside them, each with its Copy button
-function dcSkyrimNetSteps(s) {
-  const copy = (v) => '<button class="copy" onclick="copyModel(this, \'' + jsq(v) + '\')">Copy</button>';
-  const field = (label, v) => '<li class="dc-field"><b>' + label + '</b><input type="text" readonly value="' + esc(v) + '" onfocus="this.select()">' + copy(v) + '</li>';
-  const steps = ['Make sure the status says Ready. If it says <b>Stopped</b>, press <b>Start</b>.',
-    'In SkyrimNet, go to <b>AI &gt; Providers</b>, press <b>+ Add Custom Provider</b>, and fill in the <b>Name</b>, web address, <b>API Style</b> "System One", and <b>API Key</b>.<ul>' +
-      field('Name:', s.providerName) + field('API Endpoint:', s.address) + '<li><b>API Style:</b> System One</li>' + field('API Key:', s.apiKeyWord) + '</ul>',
-    'In SkyrimNet, go to <b>AI &gt; Models &gt; Decisions</b>, pick <b>MultiProxy Decisions</b>, and paste the model name.<ul>' + field('Model name:', s.localName) + '</ul>',
-    '(Optional) Open the <b>⋯</b> menu to uninstall it, or change when it starts.'];
-  return shBox('decisions-skyrimnet', '<div class="vc-sub"><h3>Start here</h3><ol class="dc-steps">' + steps.map(x => '<li>' + x + '</li>').join('') + '</ol>' +
-    '<p class="lm-muted" style="margin-top:10px">You can move the model to another device later without changing these SkyrimNet settings. <span class="hp-how"><a onclick="openHelp(\'decisions\')">See Help for more.</a></span></p></div>');
+const DC_API_STYLE = 'System One (TypeSafe)';          // SkyrimNet's own name for the style; MultiProxy's /v1/systemone is TypeSafe's System One
+const DC_CONNECT = 'How to connect SkyrimNet';
+function dcConnectSteps(s) {
+  return ['In SkyrimNet, open <b>AI</b> &gt; <b>Providers</b> and press <b>+ Add Custom Provider</b>.',
+    'Type ' + mpPill(s.providerName) + ' into <b>Name</b> and paste the address above into <b>API Endpoint</b>.',
+    'Set <b>API Style</b> to <b>' + DC_API_STYLE + '</b> and type ' + mpPill(s.apiKeyWord) + ' into <b>API Key</b>.',
+    'Open <b>AI</b> &gt; <b>Models</b> &gt; <b>Decisions</b>, pick <b>' + esc(s.providerName) + '</b> and type ' + mpPill(s.localName) + ' into the model name.',
+    'Press <b>Save</b>.'];
+}
+// Open by itself while no decision engine is ready; folded to its one line once one is, and kept folded while that engine restarts (the person's own click wins).
+let dcWasReady = false;
+function dcConnectFold(s, running) {
+  if (running) dcWasReady = true;
+  const li = dcInfo(s.location || 'this');
+  const restarting = dcWasReady && !!(li.restarting || dcBusy[s.location || 'this'] === 'restart' || dcModelRestarting() || ['starting', 'getting_ready'].includes(li.state));
+  return '<div class="dc-connect">' + mpCard(dcConnectSteps(s), { title: DC_CONNECT, id: 'dcConnect', fold: { key: 'decisions-connect', auto: !(running || restarting), redraw: 'dcRender()', chip: mpChip('dcAddr', s.address) } }) + '</div>';
 }
 function dcMenuHtml(k) {
   const m = dcSelected(), q = jsq(k);
@@ -427,34 +617,49 @@ function dcMenuHtml(k) {
   return h;
 }
 // The numbered steps shown while no device has the model yet (the Start here box can be hidden, like the others)
+const DC_SETUP_STEPS = ['Press <b>Set it up</b> on the device you want in the list below.', 'Wait for the install to finish (you can keep using MultiProxy in the meantime).',
+  'Follow <b>How to connect SkyrimNet</b> in <b>Where decisions run</b>.'];
+let dcFoldUser = null;            // null until the person opens or folds "How do I set this up?" themselves
+function dcFoldToggled(el) { const want = !!el.open; const running = dcDevices().some(d => dcInfo(d.k).state === 'ready'); if (dcFoldUser === null && want === !running) return; dcFoldUser = want; }
+function dcSetupSteps() { return mpList(DC_SETUP_STEPS); }
 function dcStartHere() {
   if (dcDevices().some(d => dcInfo(d.k).installed)) return '';
-  const steps = ['Press <b>Set it up</b> on the device you want in the list below.', 'Wait for the install to finish (you can keep using MultiProxy in the meantime).',
-    'Follow the new <b>Start here</b> steps that appear on this tab when it finishes.'];
-  return shBox('decisions', '<div class="vc-sub" style="margin:10px 0 4px"><h3>Start here</h3><ol class="dc-steps">' + steps.map(x => '<li>' + x + '</li>').join('') + '</ol></div>');
+  return '<div class="dc-bd" style="padding-bottom:0">' + mpCard(DC_SETUP_STEPS, { title: 'Start here', tag: 'h3', name: 'decisions' }) + '</div>';
 }
 // The "Cloud only" box (same words and behaviour as before the list existed): needs a key, says why when it cannot be ticked, and the one-time line when it switched the first choice.
 function dcCloudBox(s) {
   const co = !!(s.settings || {}).cloud_only;
   return '<label class="dc-check"><input type="checkbox" id="dcCloudOnly"' + (co ? ' checked' : '') + (!co && !s.cloudKey ? ' disabled' : '') + ' onchange="dcSetting({ cloudOnly: this.checked })"> ' + esc(DC_CLOUD.box) + '</label>' +
-    (!co && !s.cloudKey ? '<div class="lm-muted">' + esc((s.cloudOnlyWords || {}).needKey || 'Add a key first.') + '</div>' : '') +
-    (dcSwitched ? '<div class="lm-warn" id="dcCloudSwitched" style="margin-top:6px">\u26a0\ufe0f ' + esc(dcSwitched) + '</div>' : '');
+    (!co && !s.cloudKey ? dcWarn(esc((s.cloudOnlyWords || {}).needKey || 'Key needed')) : '') +
+    (dcSwitched ? '<div id="dcCloudSwitched" style="margin-top:6px">' + dcPlain(esc(dcSwitched)) + '</div>' : '');          // (Gemini: "Cloud only active" is a plain status)
 }
 // "Who answers decisions": the numbered list, the sentence, and what the last decision said about whoever could not answer
 // SkyrimNet's Decisions is set to a different model than the one MultiProxy answers to: one amber line (the page's warning style), then the same SkyrimNet steps the device card has
 // (a link to them when that card is on this page). Nothing when the names match, when decisions are not set up here, or when SkyrimNet's settings could not be read.
-const DC_NAME_WORDS = { line: n => 'SkyrimNet\'s Decisions is set to ' + n + '. MultiProxy is not answering them.', show: 'Show the steps' };
-function dcNameWarn(li) {
-  if (!dcSt || !dcSt.skyrimnetName) return '';
-  const cardShown = li.installed && !(dcSt.settings && dcSt.settings.cloud_only);
-  return '<div class="card" id="dcNameWarn"><div class="lm-warn" id="dcNameLine">⚠️ ' + esc(DC_NAME_WORDS.line(dcSt.skyrimnetName)) + '</div>' +
-    (cardShown ? '<p class="lm-muted" style="margin:6px 0 0"><a class="lm-link" onclick="dcShowSteps()">' + esc(DC_NAME_WORDS.show) + '</a></p>' : dcSkyrimNetSteps(li)) + '</div>';
+const DC_NAME_WORDS = { line: n => 'SkyrimNet decisions mismatch · SkyrimNet\'s Decisions is set to `' + n + '`, so MultiProxy isn\'t answering them.', show: 'Show the steps' };
+// SkyrimNet's Decisions job goes to a provider of its own (read from its files, skyrimnet_voice_use.py): one grey line with a grey dot, and no amber line about the model name (it would only say the same thing as a fault).
+function dcOwnLine() {
+  return dcSt && dcSt.skyrimnetOwn ? '<div class="lm-muted" id="dcOwnLine" style="margin:0 0 10px">' + opDot('idle') + esc(dcSt.skyrimnetOwn) + '</div>' : '';
 }
-function dcShowSteps() { const el = document.getElementById('dcCard'); if (el && el.scrollIntoView) { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} } }
+function dcNameWarn(li) {
+  if (!dcSt || !dcSt.skyrimnetName || dcSt.skyrimnetOwn) return '';
+  return '<div class="card" id="dcNameWarn">' + mpWarn(DC_NAME_WORDS.line(dcSt.skyrimnetName), { cls: 'lm-warn', id: 'dcNameLine' }) +
+    '<p class="lm-muted" style="margin:6px 0 0"><a class="lm-link" onclick="dcShowSteps()">' + esc(DC_NAME_WORDS.show) + '</a></p></div>';
+}
+// "Show the steps": the How to connect SkyrimNet fold opens and comes into view.
+function dcShowSteps() {
+  mpFoldUser['decisions-connect'] = true; dcLast = ''; dcRender();
+  const el = document.getElementById('dcConnect');
+  if (el && el.scrollIntoView) { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }
+}
+function dcWindowSwitch() {
+  return '<div class="range-picker dc-win" id="dcWindow">' + DC_WINDOWS.map(w => '<span class="range-opt' + (w[0] === dcWin ? ' active' : '') + '" onclick="dcPickWindow(\'' + w[0] + '\')">' + esc(w[1]) + '</span>').join('') + '</div>';
+}
 function dcWhoCard(li) {
   const set = dcSt.settings;
-  return '<h3 style="margin:0 0 6px">Who answers decisions</h3><div class="lm-muted" style="margin-bottom:6px">Drag a row by its handle to change the order. The first one that is ready answers.</div>' + dcOrdTable(dcSt, li) + '<div style="margin-top:14px">' + dcHandOver(set) + '</div>' +
-    dcCloudBox(dcSt) + (dcSt.lastAnswer && dcSt.lastAnswer.line ? '<div class="lm-muted" style="margin-top:8px">' + esc(dcSt.lastAnswer.line) + '</div>' : '');
+  return '<div class="dc-ch"><div><h3 class="dc-ct">Who answers decisions</h3><div class="dc-sub">Drag a row by its handle to change the order. The first one that is ready answers.</div></div>' + dcWindowSwitch() + '</div>' +
+    dcOrdTable(dcSt, li) + '<div class="dc-rules"><div>' + dcHandOver(set) + '</div>' + dcCloudBox(dcSt) + '</div>' +
+    (dcSt.lastAnswer && dcSt.lastAnswer.line ? '<div class="dc-bd" style="padding-top:10px">' + (dcSt.lastAnswer.plain ? dcPlain(esc(dcSt.lastAnswer.line)) : dcWarn(esc(dcSt.lastAnswer.line))) + '</div>' : '');
 }
 function dcRender() {
   const box = document.getElementById('dcBody');
@@ -463,16 +668,20 @@ function dcRender() {
   if (ae && ae.id && /^dcSel/.test(ae.id)) return;                    // an open drop-down would close if the tab were rebuilt under it
   if (ae && ae.closest && ae.closest('#dcBody') && ae.tagName === 'INPUT') return;
   if (dcOrdDrag !== null) return;                                      // a drag in progress would be cut off by a redraw
-  if (!dcSt) { box.innerHTML = dcErr === 'LOAD' ? '<div class="lm-err">Couldn\'t read the local decision model\'s state. Is MultiProxy still running?</div>' : '<div class="lm-muted">Looking at your devices…</div>'; return; }
+  if (!dcSt) { box.innerHTML = dcErr === 'LOAD' ? mpWarn("Can't reach decision status · Couldn't read the local decision model's state. Check that MultiProxy is still running.", { err: true }) : '<div class="lm-muted">Looking at your devices…</div>'; return; }
   const loc = dcSt.location || 'this', li = dcInfo(loc);
-  let h = '<div onclick="if (dcMenu) { dcMenu = false; dcRender(); }"><div class="card" id="dcQuick"><h3 style="margin:0 0 4px">Quick decisions</h3>' +
+  const devs = dcDevices(), running = devs.some(d => dcInfo(d.k).state === 'ready' && !(dcSt.settings && dcSt.settings.cloud_only));
+  const foldOpen = dcFoldUser === null ? !running : dcFoldUser;          // open until a decision engine is running (the person's own click wins after that)
+  const useK = (li.installed || (li.online !== false && (li.installedModels || []).length)) && !(dcSt.settings && dcSt.settings.cloud_only) ? loc : null;          // the device in use: its block comes first, with the Model list and Run on
+  let h = '<div onclick="if (dcMenu) { dcMenu = false; dcRender(); }"><div class="card dc-c" id="dcQuick"><div class="dc-ch"><h3 class="dc-ct">Quick decisions</h3><a class="dc-ext" href="https://huggingface.co/ggml-org" target="_blank" rel="noopener" title="huggingface.co/ggml-org">ggml-org <span aria-hidden="true">\u2197</span></a></div><div class="dc-bd">' +
     '<p class="lm-hint">SkyrimNet asks dozens of tiny background questions while you play, such as "who is speaking next?". MultiProxy answers them with a small model on your own device. It never writes dialogue; it only directs the flow of the game.</p>' +
-    '<p class="lm-hint">Models: Kev-4B, Laya and Lev, small decision models from ggml-org (the group behind llama.cpp), <a href="https://huggingface.co/ggml-org" target="_blank" rel="noopener">huggingface.co/ggml-org</a>.</p>' +
-    '<p class="lm-hint"><span class="hp-how"><a onclick="openHelp(\'decisions\')">How do I set this up?</a></span></p></div>' +
-    (dcErr && dcErr !== 'LOAD' ? '<div class="lm-err" style="margin:0 0 10px">' + esc(dcErr) + '</div>' : '') + dcNameWarn(li) +
-    '<div class="card" id="dcDevices"><h3 style="margin:0">Where decisions run</h3>' + dcStartHere() + '<div class="dc-devs">' + dcDevices().map(dcRow).join('') + '</div></div>';
-  if (li.installed && !(dcSt.settings && dcSt.settings.cloud_only)) h += '<div class="card" id="dcCard">' + dcDeviceCard(loc, li) + '</div>';
-  h += '<div class="card" id="dcWho">' + dcWhoCard(li) + '</div></div>';
+    '<p class="lm-hint">Models: Kev-4B, Laya and Lev, small decision models from ggml-org (the group behind llama.cpp).</p>' +
+    '<details class="dc-fold" id="dcSetupFold"' + (foldOpen ? ' open' : '') + ' ontoggle="dcFoldToggled(this)"><summary>How do I set this up?</summary>' + dcSetupSteps() + '</details></div></div>' +
+    (dcErr && dcErr !== 'LOAD' ? mpWarn(dcErr, { err: true, attrs: 'style="margin:0 0 10px"' }) : '') + dcOwnLine() + dcNameWarn(li) +
+    '<div class="card dc-c" id="dcDevices"><div class="dc-ch"><div><h3 class="dc-ct" style="display:inline">Where decisions run</h3><span class="dc-cnt">' + devs.length + '</span></div><span class="dc-legend">' +
+    '<span>' + opDot('on') + 'Running</span><span>' + opDot('idle') + 'Installed, not in use</span></span></div>' + dcStartHere() + dcConnectFold(dcSt, running) +
+    '<div class="dc-devs">' + devs.slice().sort((a, b) => (b.k === useK) - (a.k === useK)).map(d => dcRow(d, d.k === useK ? li : null)).join('') + '</div></div>';
+  h += '<div class="card dc-c" id="dcWho">' + dcWhoCard(li) + '</div></div>';
   if (h !== dcLast) { box.innerHTML = h; dcLast = h; }                 // (the same page is left alone: a focused button keeps its focus)
   if (dcOrdFocus) { const g = document.getElementById('dcH-' + dcOrdFocus); dcOrdFocus = null; if (g) try { g.focus(); } catch (e) {} }
   dcFocusRow();
@@ -501,10 +710,13 @@ async function dcDo(fn) {
   try { await fn(); } catch (e) { dcErr = e.message; }
   await dcLoad();
 }
-// One click: the install starts on that device at once with the recommended model that fits, and the tab stays where it is. The decisions move there only when it is ready.
+// One click: the install starts on that device at once with the model picked in its list (the recommended one is already picked), and the tab stays where it is. The decisions move there only when it is ready.
 async function dcSetUp(k) {
-  delete dcFail[k]; delete dcCancelled[k]; dcSamples[k] = []; dcNote = ''; dcErr = '';
-  try { await lmPost('/config/decisions/install', { pc: k, source: dcSource, recommended: true }); } catch (e) { dcFail[k] = e.message; }
+  delete dcFail[k]; delete dcCancelled[k]; delete dcOpen[k]; dcSamples[k] = []; dcNote = ''; dcErr = '';
+  const dev = dcDevices().find(d => d.k === k) || { k };
+  const model = dcPickedKey(dev);          // the one shown as chosen in the list: it is installed and stays chosen
+  delete dcPick[k];
+  try { await lmPost('/config/decisions/install', { pc: k, source: dcSource, model }); } catch (e) { dcFail[k] = e.message; }
   await dcLoad();
 }
 function dcGetRunner(k) { dcNote = ''; dcDo(() => lmPost('/config/decisions/install', { pc: k, source: dcSource, runnerOnly: true })); }
@@ -512,9 +724,14 @@ function dcCancel(k) { dcCancelled[k] = true; delete dcPaused[k]; dcDo(() => lmP
 function dcPause(k) { if (k !== 'this') dcPaused[k] = true; dcDo(() => lmPost('/config/decisions/pause', { pc: k })); }
 function dcResume(k) { delete dcPaused[k]; dcSetUp(k); }
 function dcStopPause(k) { delete dcPaused[k]; dcCancelled[k] = true; dcDo(() => lmPost('/config/decisions/cancel', { pc: k })); }
-function dcAct(k, what) { dcNote = ''; dcMenu = false; dcRestart = false; dcDo(() => lmPost('/config/decisions/' + what, { pc: k })); }
+function dcAct(k, what) {
+  dcNote = ''; dcMenu = false; dcRestart = false; dcBusy[k] = what; dcLast = ''; dcRender();
+  dcDo(async () => { try { await lmPost('/config/decisions/' + what, { pc: k }); } finally { delete dcBusy[k]; } });
+}
 function dcSetting(change) {
   dcMenu = false;
+  if (change.model) dcPick = {};          // the Model box is now the choice
+  try { const ae = document.activeElement; if (ae && ae.id && /^dcSel/.test(ae.id) && ae.blur) ae.blur(); } catch (e) {}          // (a box left focused would stop the page being redrawn, so the new pick would show nothing)
   dcSwitched = '';
   dcDo(async () => {
     const d = await lmPost('/config/decisions/settings', change);
@@ -537,7 +754,7 @@ async function dcSaveLimit(useUsual) {
   let v = 0;
   if (!useUsual) {
     const raw = (document.getElementById('dcLimitBox').value || '').trim();
-    if (raw !== '') { v = parseFloat(raw.replace(',', '.')); if (!(v >= 0)) { m.error = 'Enter a number of seconds.'; dcModalDraw(); return; } }
+    if (raw !== '') { v = parseFloat(raw.replace(',', '.')); if (!(v >= 0)) { m.error = 'Number needed · Enter a number of seconds.'; dcModalDraw(); return; } }
   }
   try { await lmPost('/config/decisions/settings', { limitSeconds: v }); } catch (e) { m.error = e.message; dcModalDraw(); return; }
   dcCloseModal(); await dcLoad();
@@ -551,7 +768,7 @@ async function dcOpenLog(k) {
   dcModal = { type: 'log', text: null, error: '' }; dcModalDraw();
   try {
     const r = await fetch('/config/decisions/log' + (k && k !== 'this' ? '?pc=' + encodeURIComponent(k) : '')); const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.detail || "Couldn't read that log.");
+    if (!r.ok) throw new Error(d.detail || "Couldn't read log · MultiProxy couldn't open that log.");
     if (dcModal && dcModal.type === 'log') dcModal.text = d.log || '';
   } catch (e) { if (dcModal && dcModal.type === 'log') dcModal.error = e.message; }
   dcModalDraw();
@@ -573,18 +790,18 @@ function dcModalDraw() {
     h = '<div class="vc-dialog" role="dialog" aria-modal="true" aria-labelledby="dcLimTitle" tabindex="-1" id="dcDialog"><h3 id="dcLimTitle">Waiting limit</h3>' +
       '<p>Skip the local model if it hasn\'t answered in</p>' +
       '<div class="dc-field"><input type="text" class="dc-num" id="dcLimitBox" inputmode="decimal" value="' + (set.limit_seconds > 0 ? esc(String(set.limit_seconds)) : '') + '" placeholder="' + usual + '" onkeydown="if (event.key === \'Enter\') dcSaveLimit(false)"> <span>seconds</span></div>' +
-      '<p class="lm-muted" style="margin:0">The usual is 0.8 seconds on a graphics card, or 6 seconds on system memory. A slower device might need more time. If skipped, your next available provider will answer.</p>' +
-      (m.error ? '<div class="lm-err">' + esc(m.error) + '</div>' : '') +
+      '<p class="lm-muted" style="margin:0">Try starting with 0.8 seconds for a graphics card, or 6 seconds if you\'re using system memory. If your PC needs a little more breathing room, you can always bump this up! If skipped, your next available provider will answer.</p>' +
+      (m.error ? mpWarn(m.error, { err: true }) : '') +
       '<div class="vc-ft"><button class="ghost" onclick="dcCloseModal()">Cancel</button><button class="ghost" onclick="dcSaveLimit(true)">Use the usual</button><button class="primary" onclick="dcSaveLimit(false)">Save</button></div></div>';
   } else if (m.type === 'uninstall') {
     const kept = dcSt && dcSt.downloads ? dcSt.downloads.totalBytes : 0;
     const there = m.pc && m.pc !== 'this' ? dcShowPc(m.pc) : '';
-    h = '<div class="vc-dialog" role="dialog" aria-modal="true" tabindex="-1" id="dcDialog"><h3>Uninstall the local decision model' + (there ? ' from ' + esc(there) : '') + '?</h3>' +
-      (there ? '<p>This removes the model from ' + esc(there) + '. The copied files are kept on that device, so setting it up again later is quick. Your other providers are not affected.</p>'
-        : '<p>This removes the model from this device. The downloaded files are kept' + (kept ? ' (' + dcGb(kept) + ' GB)' : '') + ', so installing it again later is quick. Your other providers are not affected.</p>') +
+    h = '<div class="vc-dialog" role="dialog" aria-modal="true" tabindex="-1" id="dcDialog"><h3>Uninstall decision model?</h3>' +          // (Gemini, 2026-12-04)
+      (there ? '<p class="dc-plain">Removes it from ' + dcChips('`' + esc(there) + '`') + '; copied files stay there for later. Other providers aren\'t affected.</p>'
+        : '<p>Removes it from this PC; downloaded files' + (kept ? ' (' + dcGb(kept) + ' GB)' : '') + ' stay for later. Other providers aren\'t affected.</p>') +
       '<div class="vc-ft"><button class="ghost" onclick="dcCloseModal()">Cancel</button><button class="primary" onclick="dcConfirmUninstall()">Uninstall</button></div></div>';
   } else {
-    const body = m.error ? '<div class="lm-err">' + esc(m.error) + '</div>' : m.text == null ? '<div class="lm-muted">Reading the log…</div>' :
+    const body = m.error ? mpWarn(m.error, { err: true }) : m.text == null ? '<div class="lm-muted">Reading the log…</div>' :
       !m.text.trim() ? '<div class="lm-muted">Nothing in the log yet.</div>' : '<pre class="op-log" id="dcLogText">' + esc(m.text) + '</pre>';
     h = '<div class="op-modal-box" role="dialog" aria-modal="true" tabindex="-1" id="dcDialog"><h3>Local decision model log</h3>' + body +
       '<div class="vc-ft"><button onclick="dcCopyLog(this)">Copy</button><button class="primary" onclick="dcCloseModal()">Close</button></div></div>';
@@ -601,18 +818,23 @@ function dcPcRow(r) {
   const rep = r.report || {}, d = rep.decisions;
   if (!d) return '';
   const id = r.id, j = d.install;
-  let dot, text;
+  const runs = ['ready', 'starting', 'getting_ready'].includes(d.state), extra = !!d.leftoverRunning;          // (extra: a copy still runs that this Courier doesn't hold: Shut down reaches it too)
+  let dot, text, pow = '';
   if (typeof opUnBusy !== 'undefined' && opUnBusy[opUnKey(id, 'decisions')]) { dot = 'warn'; text = 'Uninstalling'; }
-  else if (typeof dcSt !== 'undefined' && dcSt && dcSt.settings && dcSt.settings.cloud_only) { dot = 'idle'; text = 'not used'; }
+  else if (typeof dcSt !== 'undefined' && dcSt && dcSt.settings && dcSt.settings.cloud_only) { dot = 'idle'; text = 'not used'; if (runs || extra) pow = 'shut'; }
   else if (j && j.state === 'running') { dot = 'warn'; text = 'installing'; }
   else if (!d.installed) { dot = 'none'; text = 'not installed'; }
-  else if (typeof dcSt !== 'undefined' && dcSt && (dcSt.location || 'this') !== id) { dot = 'idle'; text = 'installed, not in use'; }
-  else if (d.state === 'ready') { dot = 'on'; text = 'running'; }
+  else if (typeof dcSt !== 'undefined' && dcSt && (dcSt.location || 'this') !== id) {
+    if (runs || extra) { dot = 'warn'; text = 'still running, not in use'; pow = 'shut'; }          // (the same words and button as its row on the Decisions tab)
+    else { dot = 'idle'; text = 'installed, not in use'; }
+  }
+  else if (d.state === 'ready') { dot = 'on'; text = 'running'; pow = 'running'; }
   else if (d.state === 'starting' || d.state === 'getting_ready') { dot = 'warn'; text = String(d.label || 'starting').toLowerCase(); }
-  else if (d.runnerMissing) { dot = 'warn'; text = 'needs the engine'; }
-  else { dot = d.state === 'stopped' ? 'idle' : 'off'; text = String(d.label || 'stopped').toLowerCase(); }
-  return '<div class="op-prog">' + opDot(dot, d.label || '') + '<b>Local decision model</b> <span class="lm-muted">' + esc(text) + '</span><span class="op-grow"></span>' +
-    '<a class="lm-link" onclick="dcGoRow(\'' + jsq(id) + '\')">Open Decisions</a>' +
-    (d.installed && text !== 'Uninstalling' && !(j && j.state === 'running') ? '<button class="ghost" onclick="opAskUninstall(\'' + jsq(id) + '\', \'decisions\')">Uninstall</button>' : '') + '</div>';
+  else if (d.runnerMissing) { dot = 'warn'; text = 'needs the engine'; pow = extra ? 'shut' : ''; }
+  else { dot = d.state === 'stopped' ? 'idle' : 'off'; text = String(d.label || 'stopped').toLowerCase(); pow = 'stopped'; }
+  const btns = typeof opPowerBtns === 'function' ? opPowerBtns(id, 'decisions', pow) + (pow === 'stopped' && extra && !opPowBusy[opUnKey(id, 'decisions')] ? opPowerBtns(id, 'decisions', 'shut') : '') : '';
+  return '<div class="op-prog">' + opDot(dot, d.label || '') + '<b>Local decision model</b> <span class="lm-muted">' + esc(text) + '</span><span class="op-grow"></span>' + btns +
+    '<button class="ghost" onclick="dcGoRow(\'' + jsq(id) + '\')">Open Decisions</button>' +
+    (d.installed && text !== 'Uninstalling' && !(j && j.state === 'running') ? '<button class="ghost lc-del" onclick="opAskUninstall(\'' + jsq(id) + '\', \'decisions\')">Uninstall</button>' : '') + '</div>';
 }
 """

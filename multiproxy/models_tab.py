@@ -6,8 +6,10 @@ A field a PC did not report is `None` (the page draws a dash).
 """
 from typing import Optional
 
-STATUS_WORDS = {"inuse": "In use", "running": "Running", "stopped": "Stopped", "kept": "On this PC", "keptfile": "Kept on this PC", "loading": "Loading…", "error": "Problem"}
-READ_ONLY_NOTE = "Models on this PC cannot be started or stopped from here yet."
+STATUS_WORDS = {"inuse": "In use", "running": "Running", "stopped": "Stopped", "kept": "On disk, not added", "keptfile": "Kept on this PC", "loading": "Loading…", "error": "Problem"}
+NOTE_CACHED = "Kept so a reinstall does not download again"
+NOTE_UNUSED = "Not used by anything"
+READ_ONLY_NOTE = "Remote control unavailable · Models on this PC can't be started or stopped from here yet."          # Gemini's words (2026-12-04): a plain status, its lead-in in bold (models_ui.py)
 
 
 def fmt_gb(n: Optional[int]) -> Optional[str]:
@@ -89,8 +91,8 @@ def remote_table(rid: str, name: str, online: Optional[bool], report: Optional[d
     return out
 
 
-def this_table(name: str, rows: list, folder: Optional[str], free_bytes: Optional[int], drive: Optional[str]) -> dict:
-    return {"id": "this", "name": name, "this": True, "online": True, "rows": rows, "folder": folder, "drive": drive, "freeBytes": free_bytes, "readOnly": False, "note": "",
+def this_table(name: str, rows: list, folder: Optional[str], free_bytes: Optional[int], drive: Optional[str], files: Optional[dict] = None) -> dict:
+    return {"files": files,"id": "this", "name": name, "this": True, "online": True, "rows": rows, "folder": folder, "drive": drive, "freeBytes": free_bytes, "readOnly": False, "note": "",
             "usedBytes": sum(r["sizeBytes"] for r in rows if r["sizeBytes"]) or None}
 
 
@@ -118,8 +120,20 @@ def download_rows(files: dict, decisions: list, voices: list, runners: list) -> 
         names = [n for n in r["names"] if n in files]
         if names:
             rows.append(_row("dl:runner:" + r["key"], "runner:" + r["key"], r["name"], "runner", "inuse" if r["inUse"] else "keptfile", sum(files[n] for n in names),
-                             ["Voice"] if r["inUse"] else [], names=names))
+                             ["Voice"] if r["inUse"] else [], names=names, note=NOTE_CACHED))
     for n in sorted(files):
         if n not in claimed:
-            rows.append(_row("dl:orphan:" + n, "orphan:" + n, f"Leftover download ({n})", "orphan", "keptfile", files[n], [], names=[n]))
+            rows.append(_row("dl:orphan:" + n, "orphan:" + n, n, "orphan", "keptfile", files[n], [], names=[n], note=NOTE_UNUSED))
     return rows
+
+
+def split_downloads(rows: list, folder: Optional[str]) -> tuple:
+    """(model rows, the "Engine and download files" section). Engine builds and files nothing claims leave the models list; kept models (Add + Delete) stay in it.
+    `unusedNames` is only the orphan files: what "Delete all unused" may delete."""
+    files = [r for r in rows if r["kind"] in ("runner", "orphan")]
+    models = [r for r in rows if r["kind"] not in ("runner", "orphan")]
+    total = sum(r["sizeBytes"] or 0 for r in files)
+    unused = [r for r in files if r["kind"] == "orphan"]
+    section = {"rows": files, "totalBytes": total, "totalText": fmt_gb(total), "folder": folder,
+               "unusedNames": [n for r in unused for n in r["names"]], "unusedBytes": sum(r["sizeBytes"] or 0 for r in unused), "unusedText": fmt_gb(sum(r["sizeBytes"] or 0 for r in unused))}
+    return models, section

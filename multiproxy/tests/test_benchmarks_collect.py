@@ -161,7 +161,7 @@ async def test_a_corrupted_file_is_not_committed_not_acknowledged_and_the_device
     monkeypatch.setattr(w.client, "download", flipped)
     pic = await col.collect_job(w.client, w.book, job_id, w.mine)
     r = pic["runs"][run_id]
-    assert r["state"] == col.FAILED and "LAPTOP" in r["reason"] and "still on LAPTOP" in r["reason"]
+    assert r["state"] == col.FAILED and "LAPTOP" in r["reason"] and "still on `LAPTOP`" in r["reason"]
     assert not (w.mine / run_id).exists() and not (w.mine / col.TEMP_FOLDER / run_id).exists()
     assert (w.courier.benchmarks.runs_dir / run_id).exists() and w.courier.benchmarks.jobs[job_id]["state"] == "finished"
     assert pic["done"] is True                                                           # settled: not retried by itself, and the device keeps the run

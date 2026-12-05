@@ -797,7 +797,7 @@ class TestRowScript:
     async def test_there_is_no_new_kind_of_ui(self):
         import copilot_ui
         js = copilot_ui.COPILOT_JS
-        for used in ("op-prog", "op-steps", "lm-bar", "lm-muted", "op-grow"):
+        for used in ("op-prog", "mpSteps(", "lm-bar", "lm-muted", "op-grow"):
             assert used in js
         assert "<style" not in js and "innerHTML =" not in js.replace("opRender", "")
 
@@ -825,7 +825,7 @@ class TestCopilotThatWillNotStart:
         monkeypatch.setattr(type(host), "_run_version", broken)
         job = host.start_install()
         await job.task
-        assert job.state == "error" and "a system library is missing (libstdc++.so.6)" in job.error and "ntivirus" not in job.error and not host.installed()
+        assert job.state == "error" and "Missing system library · Copilot on `<PC>` needs `libstdc++.so.6`" in job.error and "ntivirus" not in job.error and not host.installed()
         assert any("Copilot didn't start when checked (exit code 127" in l and "libstdc++.so.6" in l for l in world.cap.lines)
 
     async def test_a_program_that_prints_nothing_on_linux_never_hears_about_antivirus(self, world, monkeypatch):
@@ -838,4 +838,4 @@ class TestCopilotThatWillNotStart:
         monkeypatch.setattr(sys, "platform", "linux")
         job = host.start_install()
         await job.task
-        assert job.state == "error" and job.error == "Copilot was downloaded but didn't start on <PC>, and printed nothing (exit code 1). The Courier's log has more."
+        assert job.state == "error" and job.error == "Copilot didn't start · Downloaded on `<PC>` but exited with code `1`. Check Courier's log for more."

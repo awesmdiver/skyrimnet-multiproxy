@@ -85,6 +85,9 @@ class FakeRemote:
         self.report = report(build, update)
         self.client.report = self.report
 
+    def shown_online(self):
+        return self.online
+
     @property
     def label(self):
         return self.name
@@ -159,7 +162,7 @@ async def test_start_refuses_without_a_good_file_and_says_the_words(package):
     package.write_bytes(b"junk")
     with pytest.raises(op.OtherPcsError) as e:
         s.start("MSI")
-    assert e.value.message == "No update file here." and r.client.calls == []
+    assert e.value.message == "No update file found · There isn't an update file here." and r.client.calls == []
 
 
 # ---- who can be updated -----------------------------------------------------------------------------------------------------------------------------
@@ -171,7 +174,7 @@ async def test_only_an_online_capable_device_that_is_behind_can_be_updated(packa
     st = s.status()
     assert st["package"] == {"ok": True, "build": NEW} and st["eligible"] == ["behind"]
     assert st["devices"]["old"]["canUpdate"] is False and st["devices"]["behind"]["canUpdate"] is True
-    for rid, phrase in (("old", "too old to update from here"), ("off", "isn't answering"), ("current", "already on 1.")):
+    for rid, phrase in (("old", "too old to update from here"), ("off", "isn't answering"), ("current", "already on `1.")):
         with pytest.raises(op.OtherPcsError) as e:
             s.start(rid)
         assert phrase in e.value.message, rid
@@ -216,18 +219,17 @@ async def test_the_row_can_show_the_bytes_going_across_and_then_the_wait(package
     assert seen and seen[0]["state"] == "sending" and seen[0]["to"] == NEW and seen[0]["from"] == 4
 
 
-async def test_a_busy_device_says_so_keeps_nothing_staged_and_update_anyway_goes_through(package):
+async def test_a_busy_device_says_so_keeps_the_update_staged_and_update_anyway_goes_through(package):
     r = FakeRemote("MSI", build=4)
     r.client.script["apply"] = "busy"
-    s = sender(FakeRemotes(r), package)
+    s = sender(FakeRemotes(r), package, busy_poll=30)
     s.start("MSI")
-    job = await finish(s, "MSI")
-    assert job.state == "busy" and s.job_json("MSI")["state"] == "busy"
-    assert r.client.calls[-2:] == ["apply", "cancel"], "what was staged is dropped again"
+    assert await until(lambda: s.jobs["MSI"].state == "busy")
+    assert s.job_json("MSI")["state"] == "busy" and "cancel" not in r.client.calls, "what was staged stays: it goes in when the device is free (tests/test_courier_update_busy_wait.py)"
     r.client.script.clear()
     s.start("MSI", anyway=True)
     job = await finish(s, "MSI")
-    assert job.state == "done"
+    assert job.state == "done" and r.client.calls.count("begin") == 1
 
 
 async def test_the_anyway_flag_reaches_the_device_only_when_it_is_a_real_yes(package):
@@ -428,12 +430,14 @@ async def test_a_real_courier_that_is_busy_asks_and_then_goes_ahead(env, dev, al
     remotes, r, s = await real_world(env, dev, allow_hosts, tmp_path)
     r.report["courier"]["build"] = NEW - 1
     env.courier.adapters[0].inflight = 1
-    s.start(r.id)
-    job = await finish(s, r.id)
-    assert job.state == "busy" and dev.spawned == []
+    s.busy_poll = 0.1
     cu_spawn = dev.mgr.spawn
     dev.mgr.spawn = lambda argv, systemd: (cu_spawn(argv, systemd), monkeypatch.setattr(cr, "COURIER_BUILD", NEW), setattr(env.courier, "_report", None))
-    s.start(r.id, anyway=True)
+    s.start(r.id)
+    assert await until(lambda: s.jobs[r.id].state == "busy")
+    await asyncio.sleep(0.3)
+    assert dev.spawned == [] and s.jobs[r.id].state == "busy", "still busy: it keeps waiting"
+    env.courier.adapters[0].inflight = 0                       # the chat ends: the update goes in by itself, no second click
     assert (await finish(s, r.id)).state == "done" and len(dev.spawned) == 1
     await remotes.stop_polling()
 
@@ -464,7 +468,7 @@ async def test_a_package_signed_with_a_key_the_main_pc_does_not_carry_never_leav
     r.report["courier"]["build"] = NEW - 1
     with pytest.raises(op.OtherPcsError) as e:
         s.start(r.id)
-    assert e.value.message == "No update file here." and not (dev.install / "update").exists()
+    assert e.value.message == "No update file found · There isn't an update file here." and not (dev.install / "update").exists()
     await remotes.stop_polling()
 
 
@@ -498,7 +502,7 @@ async def test_the_state_carries_the_package_the_builds_and_each_devices_job(cli
     d = (await client.get("/config/other-pcs")).json()
     assert d["courierUpdate"]["package"] == {"ok": True, "build": NEW} and d["courierUpdate"]["eligible"] == ["MSI"] and d["servers"][0]["update"] is None
     st = (await client.get("/config/other-pcs/courier/update")).json()
-    assert st["devices"]["MSI"] == {"build": 4, "canUpdate": True, "online": True, "job": None} and st["allRunning"] is False
+    assert st["devices"]["MSI"] == {"build": 4, "canUpdate": True, "reported": True, "online": True, "job": None, "restart": None} and st["allRunning"] is False
 
 
 async def test_the_routes_start_cancel_and_update_all(client, proxy_module, package, monkeypatch):
@@ -519,7 +523,7 @@ async def test_the_routes_start_cancel_and_update_all(client, proxy_module, pack
     package.write_bytes(b"junk")
     rs[0].report = report(4)
     again = await client.post("/config/other-pcs/courier/update", json={"id": "A"})
-    assert again.status_code == 409 and "No update file here." in again.text
+    assert again.status_code == 409 and "No update file found" in again.text
 
 
 async def test_nothing_secret_is_in_the_state_or_the_log(client, proxy_module, package, monkeypatch, caplog):

@@ -3,6 +3,7 @@ Everything here runs on fake counters; the real Windows counter library is never
 import fake_gpu_counters as fgc
 import pytest
 
+import benchmarks_cardusage as bcu
 import benchmarks_sampler as bsm
 import gpu_counters as gc
 import gpu_monitor as gm
@@ -34,7 +35,7 @@ def test_the_old_typeperf_path_finds_nothing_on_a_translated_windows_and_the_new
     old = gm.parse_typeperf_gpu_process_memory(localized_typeperf(["typeperf", r"\GPU Process Memory(*)\Dedicated Usage", "-sc", "1"]))
     assert old == {}
     card(monkeypatch, [(100, 6100, 10)])
-    assert gc.read_programs() == {100: {"dedicated_mb": 6100, "shared_mb": 10, "gpu_pct": None}}
+    assert gc.read_programs() == {100: {"dedicated_mb": 6100, "own_mb": 6100, "shared_mb": 10, "gpu_pct": None}}
 
 
 # ---- which counters ----
@@ -49,7 +50,7 @@ def test_the_older_counters_are_the_fallback_on_a_windows_without_the_new_pair(m
     card(monkeypatch, [(300, 900, 5)], new_names=False)
     snap = gc.read_snapshot()
     assert snap.which["dedicated"].endswith("Dedicated Usage") and snap.which["shared"].endswith("Shared Usage")
-    assert gc.read_programs()[300] == {"dedicated_mb": 900, "shared_mb": 5, "gpu_pct": None}
+    assert gc.read_programs()[300] == {"dedicated_mb": 900, "own_mb": 900, "shared_mb": 5, "gpu_pct": None}
 
 
 def test_a_counter_that_cannot_be_read_is_absent_never_zero(monkeypatch):
@@ -135,6 +136,60 @@ def test_gpu_monitor_names_programs_without_tasklist_and_charges_local_usage(mon
     s = mon._read_windows(None, {"gemma": 7777}, True)
     assert s.skyrim_running and s.skyrim_mb == 20480 and s.models == {"gemma": 9318} and s.source == "windows-counters"
     assert mon.skyrim_alive() is True
+
+
+# ---- recorded readings (RTX 5090, 2026-12-01): which figure is whose ----
+LUID = 0xF123
+CARD_MB = 32607
+SKY, DWM, REST, NAMES = 4242, 21848, 600, {4242: "SkyrimSE.exe", 21848: "dwm.exe", 600: "chrome.exe"}
+
+
+def recorded(monkeypatch, used, rows, every, nvidia=None):
+    """`rows`: [(pid, Local MB, Non Local MB)]; `every`: {pid: Dedicated Usage MB}; `used`: the adapter's own Dedicated Usage."""
+    card(monkeypatch, rows, adapters={LUID: used}, over_count={p: (every.get(p, a), b) for p, a, b in rows})
+    monkeypatch.setattr(gc, "process_names", lambda: NAMES)
+    monkeypatch.setattr(gm, "_run", lambda cmd, timeout=15: f"{nvidia or used}, {CARD_MB}\n")
+    return gm.GpuMonitor.__new__(gm.GpuMonitor)
+
+
+def test_the_directors_reading_skyrim_gets_all_its_memory_and_the_parts_add_up(monkeypatch):
+    # card 26,753 (nvidia-smi) / 26,789 (adapter); Skyrim Dedicated 22,710, Local 14,404; dwm Dedicated 38,841 on a 32,607 MB card; the other programs about 3.9 GB
+    rows = [(SKY, 14404, 299), (DWM, 2300, 8), (REST, 1600, 20)]
+    mon = recorded(monkeypatch, 26789, rows, {SKY: 22710, DWM: 38841}, nvidia=26753)
+    s = mon._read_windows(None, {}, True)
+    assert s.skyrim_mb == 22710 and s.other_mb == 26753 - 22710
+    listed = bcu.read_usage(lambda cmd, t: ("ok", f"26753, {CARD_MB}\n"), platform="win32")["programs"]
+    got = {p["name"]: p["mb"] for p in listed}
+    assert got == {"Skyrim": 22710, "Windows desktop": 2300, "Chrome": 1600}                 # the desktop is never read from the impossible figure
+    assert 0 <= s.other_mb - got["Windows desktop"] - got["Chrome"] < 300                    # what nobody can be named for stays in Everything else
+    assert sum(got.values()) <= s.used_mb <= s.total_mb
+
+
+def test_a_reading_past_what_is_in_use_is_ignored_for_the_game_too(monkeypatch):
+    mon = recorded(monkeypatch, 7257, [(SKY, 1956, 94)], {SKY: 38841})
+    assert mon._read_windows(None, {}, True).skyrim_mb == 1956
+
+
+def test_the_second_live_reading_where_local_is_the_higher_one(monkeypatch):
+    mon = recorded(monkeypatch, 7511, [(SKY, 2076, 107), (DWM, 2275, 7)], {SKY: 2013, DWM: 40439})
+    assert mon._read_windows(None, {}, True).skyrim_mb == 2076
+
+
+def test_owners_that_together_pass_the_card_go_back_to_the_charged_figure(monkeypatch):
+    mon = recorded(monkeypatch, 20000, [(SKY, 9000, 0), (7777, 6000, 0)], {SKY: 16000, 7777: 15000})
+    s = mon._read_windows(None, {"gemma": 7777}, True)
+    assert s.skyrim_mb == 9000 and s.models == {"gemma": 6000} and s.other_mb == 5000
+
+
+def test_a_model_engine_reads_what_it_holds_for_the_bar_and_the_voice_room_check(monkeypatch):
+    mon = recorded(monkeypatch, 12000, [(7777, 6000, 0)], {7777: 9000})
+    assert mon._read_windows(None, {"gemma": 7777}, False).models == {"gemma": 9000}
+    assert gc.read_pid(7777)["own_mb"] == 9000 and gc.read_pid(7777)["dedicated_mb"] == 6000
+
+
+def test_with_nothing_to_check_it_against_the_charged_figure_stands(monkeypatch):
+    card(monkeypatch, [(SKY, 14404, 0)], over_count={SKY: (22710, 0)})                       # no adapter total, and the card said nothing
+    assert gc.read_programs()[SKY]["own_mb"] == 14404 and gc.read_programs(card_used_mb=26753)[SKY]["own_mb"] == 22710
 
 
 def test_nothing_is_read_off_windows(monkeypatch):

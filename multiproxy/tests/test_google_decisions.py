@@ -230,13 +230,13 @@ class TestWhatItCannotTakeIsPassedOnNotGuessed:
         assert status == proxy_module.GOOGLE_NOT_MAPPED and goog.calls == []
 
     def test_the_card_says_it_in_plain_words(self, proxy_module):
-        assert proxy_module.google_decision_line(proxy_module.GOOGLE_NOT_MAPPED) == "Google couldn't make this decision."
+        assert proxy_module.google_decision_line(proxy_module.GOOGLE_NOT_MAPPED) == "Google couldn't answer · Google couldn't make this decision."
 
 
 class TestAnErrorPassesTheDecisionOn:
     @pytest.mark.parametrize("status,line", [
-        (400, "Google didn't answer."), (401, "Google didn't accept your key."), (403, "Google didn't accept your key."), (429, "Google is too busy."),
-        (500, "Google didn't answer."), (503, "Google didn't answer.")])
+        (400, "Can't reach Google · Google didn't answer."), (401, "Key not accepted · Google didn't accept your key."), (403, "Key not accepted · Google didn't accept your key."), (429, "Google is busy · Google is too busy right now."),
+        (500, "Can't reach Google · Google didn't answer."), (503, "Can't reach Google · Google didn't answer.")])
     def test_another_ai_answers_and_the_line_says_so(self, proxy_module, test_client, goog, monkeypatch, status, line):
         not_installed(proxy_module, monkeypatch)
         goog.status = status
@@ -258,7 +258,7 @@ class TestAnErrorPassesTheDecisionOn:
         goog.body = {"answers": full, "usage": {}}
         with with_stand_in(proxy_module):
             assert ask(test_client).status_code == 200
-        assert proxy_module.decision_handles.provider_lines["google"].startswith("Google didn't answer.")
+        assert proxy_module.decision_handles.provider_lines["google"].startswith("Can't reach Google · Google didn't answer.")
 
     @pytest.mark.parametrize("answers", [
         {"angry": {"type": "choice", "choice": "x", "confidence": 1, "probabilities": {}}},          # the wrong kind
@@ -305,7 +305,7 @@ class TestAnErrorPassesTheDecisionOn:
         with patch.object(proxy_module, "deepseek_api_key", "k"), patch.object(proxy_module, "call_deepseek_direct", ds):
             r = ask(test_client)
         assert r.status_code == 200 and ds.await_count == 1
-        assert proxy_module.decision_handles.provider_lines["google"] == "Google was too slow. Another AI answered instead."
+        assert proxy_module.decision_handles.provider_lines["google"] == "Backup stepped in · Google didn't answer in time, so another AI answered instead."
 
     def test_no_connection_passes_on(self, proxy_module, test_client, goog, monkeypatch):
         not_installed(proxy_module, monkeypatch)
@@ -340,7 +340,7 @@ class TestTheOrder:
         assert proxy_module.decision_handles.order("x", False, False) == ["google", "standin"]
 
     def test_the_drag_order_saves_and_loads(self, proxy_module, test_client, monkeypatch):
-        order = ["google", "local", "typesafe", "perplexity", "nano", "ollama"]
+        order = ["google", "local", "typesafe", "inworld", "perplexity", "nano", "ollama"]
         r = test_client.post("/config/decisions/settings", json={"decisionOrder": order})
         assert r.status_code == 200 and r.json()["settings"]["decision_order"] == order
         assert test_client.get("/config/decisions/status").json()["settings"]["decision_order"] == order
@@ -399,7 +399,7 @@ class TestWhereItShowsUp:
     def test_the_decisions_card_lists_it(self, proxy_module, test_client, monkeypatch):
         monkeypatch.setattr(proxy_module, "gemini_api_key", None)
         off = next(p for p in test_client.get("/config/decisions/status").json()["providers"] if p["id"] == "google")
-        assert off["ready"] is False and off["models"] == [] and off["choice"] == "google" and off["offReason"] == "You haven't added a Google (Gemini) key, so this choice is turned off."
+        assert off["ready"] is False and off["models"] == [] and off["choice"] == "google" and off["offReason"] == "Google key needed · No Google (Gemini) key is added, so this choice is turned off."
         monkeypatch.setattr(proxy_module, "gemini_api_key", FAKE_KEY)
         on = next(p for p in test_client.get("/config/decisions/status").json()["providers"] if p["id"] == "google")
         assert on["ready"] is True and on["models"] == ["gemini-decision-1"] and on["model"] == "gemini-decision-1" and on["label"] == "My Google key"

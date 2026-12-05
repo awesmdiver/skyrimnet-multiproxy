@@ -64,7 +64,7 @@ def test_other_cards_get_vulkan_with_a_speed_check_warning():
 
 def test_not_enough_disk_is_refused_with_the_numbers():
     f = ve.assess(hw(free_disk_bytes=3 * 1024**3))
-    assert f.verdict == "refuse" and "isn't enough room" in f.reasons[0] and "3.0 GB is free" in f.reasons[0]
+    assert f.verdict == "refuse" and "Not enough disk space" in f.reasons[0] and "only 3.0 GB is available" in f.reasons[0]
 
 
 def test_tight_graphics_or_ordinary_memory_only_warns_it_never_refuses():
@@ -90,7 +90,7 @@ def test_linux_nvidia_with_the_cuda_libraries_gets_the_cuda_build():
 def test_linux_nvidia_without_the_cuda_libraries_is_told_which_to_install():
     f = ve.assess(lhw(cuda_missing=["libcublas.so.12", "libnccl.so.2"]))
     assert f.verdict == "refuse" and f.build is None
-    assert "libcublas.so.12, libnccl.so.2" in f.reasons[0] and "cuBLAS, cuFFT and NCCL" in f.reasons[0]
+    assert "libcublas.so.12, libnccl.so.2" in f.reasons[0] and "`cuBLAS`, `cuFFT`, `NCCL`" in f.reasons[0]
 
 
 def test_linux_nvidia_when_the_libraries_cannot_be_checked_still_tries_cuda():
@@ -100,18 +100,18 @@ def test_linux_nvidia_when_the_libraries_cannot_be_checked_still_tries_cuda():
 def test_linux_other_cards_are_not_offered_until_vulkan_has_been_measured_on_one():
     amd = lhw(gpu=GpuInfo("AMD Radeon RX 7800", 16384, "amd"), driver=None)
     f = ve.assess(amd)
-    assert f.verdict == "refuse" and "NVIDIA graphics cards" in f.reasons[0] and "AMD and Intel" in f.reasons[0]
+    assert f.verdict == "refuse" and "NVIDIA cards on Linux" in f.reasons[0] and "AMD and Intel" in f.reasons[0]
     assert ve.LINUX_VULKAN_MEASURED is False
 
 
 def test_when_vulkan_is_switched_on_linux_other_cards_get_it_with_the_speed_check(monkeypatch):
     monkeypatch.setattr(ve, "LINUX_VULKAN_MEASURED", True)
-    # v0.9.5's Linux Vulkan program asks for C library 2.43 (v0.9.0's asked 2.38), so these checks run on a newer Linux than the 2.39 default; Ubuntu 24.04 (2.39) is refused for it
-    f = ve.assess(lhw(gpu=GpuInfo("AMD Radeon RX 7800", 16384, "amd"), driver=None, glibc=(2, 43)))
+    # v0.9.7's Linux Vulkan program asks for C library 2.38 again (v0.9.5 and v0.9.6 asked 2.43), so Ubuntu 24.04 (2.39, the default here) is new enough
+    f = ve.assess(lhw(gpu=GpuInfo("AMD Radeon RX 7800", 16384, "amd"), driver=None))
     assert f.build == "linux-vulkan" and f.speed_check and any("test one spoken line" in w for w in f.warnings)
-    old = ve.assess(lhw(gpu=GpuInfo("AMD Radeon RX 7800", 16384, "amd"), driver=None))
-    assert old.verdict == "refuse" and "2.43" in old.reasons[0]
-    g = ve.assess(lhw(cuda_missing=["libcublas.so.12"], glibc=(2, 43)))
+    old = ve.assess(lhw(gpu=GpuInfo("AMD Radeon RX 7800", 16384, "amd"), driver=None, glibc=(2, 37)))
+    assert old.verdict == "refuse" and "2.38" in old.reasons[0]
+    g = ve.assess(lhw(cuda_missing=["libcublas.so.12"]))
     assert g.build == "linux-vulkan" and any("libcublas.so.12" in w and "Vulkan" in w for w in g.warnings) and "cuda-libs" in g.flags
 
 
@@ -128,10 +128,10 @@ def test_a_linux_older_than_the_build_needs_is_refused_and_ubuntu_is_named():
 
 def test_the_linux_pinned_files_are_the_publishers_and_the_unpacked_program_gets_marked_executable_later():
     cuda, vk = ve.BUILDS["linux-cuda12.8"], ve.BUILDS["linux-vulkan"]
-    assert cuda.files[0].name == "audio-v0.9.5-bin-ubuntu-x64-cuda12.8-colab.tar.gz" and cuda.files[0].sha256 == "aee0c4d50f1fa7eed4daaeca791a29fddf350a0855c539c127041299293c992e"
-    assert vk.files[0].name == "audio-v0.9.5-bin-ubuntu-x64-vulkan-portable.tar.gz" and vk.files[0].sha256 == "39be151ea211396adc6837560d00a440f8d2720b2c1e0c60778bd676335bdc06"
+    assert cuda.files[0].name == "audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz" and cuda.files[0].sha256 == "c4f4467c43f1b08c946eb9b9fa51bbe89b10e86f91df1fe44c662ff200b6b7d0"
+    assert vk.files[0].name == "audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz" and vk.files[0].sha256 == "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a"
     assert cuda.system == vk.system == "linux" and cuda.backend == "cuda" and vk.backend == "vulkan" and vk.needs_speed_check and not cuda.needs_speed_check
-    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.5/") for b in (cuda, vk) for f in b.files)
+    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/") for b in (cuda, vk) for f in b.files)
 
 
 def test_cuda_libraries_are_found_in_the_system_list_and_the_folder_the_program_itself_searches(tmp_path, monkeypatch):
@@ -156,7 +156,7 @@ def test_cuda_libraries_unknown_when_there_is_no_way_to_look(monkeypatch):
 @pytest.mark.parametrize("tail,code,alive,words", [
     ("error while loading shared libraries: libcublas.so.12: cannot open shared object file", 127, 0.2, "libcublas.so.12"),
     ("ggml_vulkan: no devices found libvulkan.so.1", 1, 5.0, "Vulkan"),
-    ("ggml_vulkan: No devices found. audiocpp_server failed: Vulkan backend requested but registry 'Vulkan' has no device 0", 1, 35.0, "Vulkan support"),
+    ("ggml_vulkan: No devices found. audiocpp_server failed: Vulkan backend requested but registry 'Vulkan' has no device 0", 1, 35.0, "No Vulkan driver support"),
 ])
 def test_linux_engine_deaths_are_explained_without_windows_words(tail, code, alive, words, monkeypatch):
     monkeypatch.setattr(ve, "IS_WINDOWS", False)
@@ -172,9 +172,9 @@ def test_a_linux_engine_that_dies_at_once_never_says_the_phrase_the_voice_tab_tu
 
 def test_the_pinned_files_are_the_measured_ones():
     b = ve.BUILDS["win-cuda13.3"]
-    assert [f.sha256 for f in b.files][0] == "9d413d8565ad26e1ae33743e9c884e733f1684169be6f8934e1af9ee2e57a872"
+    assert [f.sha256 for f in b.files][0] == "151c940ec23a0cfa1b6daba554f086bc4e232762095350c6f519c104b30125c7"
     assert ve.MODEL.size == 5_095_354_048 and ve.MODEL.sha256.startswith("79746822")
-    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.5/") for f in b.files)
+    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/") for f in b.files)
 
 
 # ---- install ------------------------------------------------------------------------------------------------------------------------
@@ -246,7 +246,7 @@ async def test_no_room_on_disk_refuses_before_any_download(tmp_path):
     engine, src, store = make_engine(tmp_path, hardware=lambda f: hw(free_disk_bytes=1024))
     with pytest.raises(ve.VoiceEngineError) as e:
         engine.start_install(FolderSource(src))
-    assert e.value.status == 400 and "isn't enough room" in e.value.message
+    assert e.value.status == 400 and "Not enough disk space" in e.value.message
     assert not (tmp_path / "downloads").exists() or not list((tmp_path / "downloads").glob("*.gguf"))
 
 
@@ -362,7 +362,7 @@ async def test_an_engine_that_dies_at_once_says_so_with_the_antivirus_hint(tmp_p
     job = await wait_job(engine)
     s = engine.status()
     assert s["state"] == "died" and job.state == "error"
-    for words in ("the engine said nothing", "antivirus", "Smart App Control", "Allow this folder", f"`{engine.engine_dir}`"):
+    for words in ("Voice may be blocked", "stopped silently", "Antivirus", "Smart App Control", "allow `", f"`{engine.engine_dir}`"):
         assert words in s["detail"], words
     assert not engine.status()["ready"]
 
@@ -388,24 +388,24 @@ async def test_an_engine_that_printed_something_unplain_points_to_the_log_not_th
     engine.start_install(FolderSource(src))
     await wait_job(engine)
     d = engine.status()["detail"]
-    assert d == "The voice engine stopped as soon as it started. Open **Log** to see why." and "ntivirus" not in d
+    assert d == "Voice stopped right away · The voice engine stopped as soon as it started. Open **Log** to see why." and "ntivirus" not in d
 
 
 def test_explain_death_reads_the_engines_own_words_first(monkeypatch):
     monkeypatch.setattr(ve, "IS_WINDOWS", True)
     own = "warning: legacy model spec\naudiocpp_server failed: Chatterbox supports VoiceCloning and VoiceConversion\n"
     d = ve.explain_death("", 1, 1.5, "Chatterbox voice", own, "C:\\engine")
-    assert d == "Chatterbox voice couldn't start with this setup. The engine said: Chatterbox supports VoiceCloning and VoiceConversion."
-    assert ve.explain_death("", 1, 1.5, "X", "audiocpp_server failed: see C:\\a\\b", "C:\\engine") == "X couldn't start with this setup. Open **Log** to see why."
+    assert d == "Voice couldn't start · `Chatterbox voice` couldn't start with this setup. Engine said: Chatterbox supports VoiceCloning and VoiceConversion."
+    assert ve.explain_death("", 1, 1.5, "X", "audiocpp_server failed: see C:\\a\\b", "C:\\engine") == "Voice couldn't start · `X` couldn't start with this setup. Open **Log** to see why."
     assert "ntivirus" not in ve.explain_death("", 1, 1.5, "X", "loading...\n", "C:\\engine")
     assert "`C:\\engine`" in ve.explain_death("", 1, 1.5, "X", "", "C:\\engine")
 
 
 def test_explain_death_gives_a_short_plain_cause_for_known_engine_errors():
     own = "audiocpp_server failed: unsupported task: clone (expected vad, asr, diar, sep, gen, tts, clon, vc, s2s, align, vdes, spk, svc, or midi)\n"
-    assert ve.explain_death("", 1, 1.5, "Chatterbox voice", own, "C:\\e") == "Chatterbox voice couldn't start: the voice engine doesn't know this setup's task name. Open **Log** to see why."
-    assert ve.explain_death("", 1, 1.5, "X", "audiocpp_server failed: reference clip not found", "C:\\e") == "X couldn't start: its reference clip is missing. Open **Log** to see why."
-    assert ve.explain_death("", 1, 1.5, "X", "audiocpp_server failed: model file not found", "C:\\e") == "X couldn't start: a file it needs is missing. Open **Log** to see why."
+    assert ve.explain_death("", 1, 1.5, "Chatterbox voice", own, "C:\\e") == "Unknown setup task · `Chatterbox voice` couldn't start: engine doesn't recognize this task name. Open **Log** to see why."
+    assert ve.explain_death("", 1, 1.5, "X", "audiocpp_server failed: reference clip not found", "C:\\e") == "Reference clip missing · `X` couldn't start because its reference clip is missing. Open **Log** to see why."
+    assert ve.explain_death("", 1, 1.5, "X", "audiocpp_server failed: model file not found", "C:\\e") == "Required file missing · `X` couldn't start because a needed file is missing. Open **Log** to see why."
 
 
 def test_the_stand_in_engine_refuses_task_names_the_real_one_refuses(tmp_path):
@@ -440,7 +440,7 @@ def test_the_death_explanations_are_plain(monkeypatch):
     monkeypatch.setattr(ve, "IS_WINDOWS", True)
     assert "graphics memory" in ve.explain_death("CUDA error: out of memory", 1, 60)
     assert "processor" in ve.explain_death("", 0xC000001D, 1)
-    assert "stopped as soon as it started" in ve.explain_death("", 1, 3)
+    assert "stopped silently" in ve.explain_death("", 1, 3)
     assert "stopped unexpectedly" in ve.explain_death("", 7, 300)
 
 
@@ -461,7 +461,7 @@ async def test_a_vulkan_card_that_is_too_slow_is_told_so_after_a_timed_line(tmp_
     try:
         s = engine.status()
         assert s["state"] == "too_slow" and s["speedCheck"] == {"rtf": 0.9, "limit": ve.SPEED_LIMIT_RTF, "ok": False}
-        assert "too slow" in s["detail"] and not s["ready"]
+        assert "Too slow for live talk" in s["detail"] and not s["ready"]
     finally:
         await engine.close()
 
@@ -572,21 +572,21 @@ def kept_total(fit):
 
 
 def test_every_engine_pin_is_a_v0_9_5_release_file_with_the_publishers_own_size_and_checksum():
-    """The seven engine archives (2026-11-16, audio.cpp v0.9.5): name, size and SHA-256 are the release page's own, and each was downloaded and hashed again here."""
+    """The seven engine archives (2026-11-30, audio.cpp v0.9.7): name, size and SHA-256 are the release page's own, and each was downloaded and hashed again here."""
     want = {
-        "win-cuda13.3": [("audio-v0.9.5-bin-windows-x64-cuda13.3.zip", 280_869_815, "9d413d8565ad26e1ae33743e9c884e733f1684169be6f8934e1af9ee2e57a872"),
-                         ("audio-v0.9.5-cudart-windows-x64-cuda13.3.zip", 575_457_454, "8614040110cc5852b1dd2192e80344295500f4fa7f3199a51c737c2c7549c3dc")],
-        "win-cuda12.4": [("audio-v0.9.5-bin-windows-x64-cuda12.4.zip", 469_569_407, "81f38a0a62935bdf4b2605541a21d50223b2e12b661887031705dd8a369f844b"),
-                         ("audio-v0.9.5-cudart-windows-x64-cuda12.4.zip", 607_273_675, "fa55dfaff1d4b5c6e8fac460d64f380b9df76cd46435f187c39b05700f623a7e")],
-        "win-vulkan": [("audio-v0.9.5-bin-windows-x64-vulkan.zip", 85_685_046, "dc103660e5fac85860677af2b39361154d863953777ab812d891721e6e163148")],
-        "linux-cuda12.8": [("audio-v0.9.5-bin-ubuntu-x64-cuda12.8-colab.tar.gz", 231_408_582, "aee0c4d50f1fa7eed4daaeca791a29fddf350a0855c539c127041299293c992e")],
-        "linux-vulkan": [("audio-v0.9.5-bin-ubuntu-x64-vulkan-portable.tar.gz", 90_609_676, "39be151ea211396adc6837560d00a440f8d2720b2c1e0c60778bd676335bdc06")],
+        "win-cuda13.3": [("audio-v0.9.7-bin-windows-x64-cuda13.3.zip", 284_446_511, "151c940ec23a0cfa1b6daba554f086bc4e232762095350c6f519c104b30125c7"),
+                         ("audio-v0.9.7-cudart-windows-x64-cuda13.3.zip", 575_457_454, "09da3ba1498629ffd21a085ae14d66cc191f3c80faec30307a04301419da74b0")],
+        "win-cuda12.4": [("audio-v0.9.7-bin-windows-x64-cuda12.4.zip", 473_504_040, "441597172ea58ce1ff8d0b78e30e65dbc71897cb8d2abd6df0bc717e64120cce"),
+                         ("audio-v0.9.7-cudart-windows-x64-cuda12.4.zip", 607_273_675, "4a4118d416c211671709c2237cd0ea3b8be4783f02ad894dff8571fabf4cc99a")],
+        "win-vulkan": [("audio-v0.9.7-bin-windows-x64-vulkan.zip", 88_370_681, "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be")],
+        "linux-cuda12.8": [("audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz", 234_267_567, "c4f4467c43f1b08c946eb9b9fa51bbe89b10e86f91df1fe44c662ff200b6b7d0")],
+        "linux-vulkan": [("audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz", 87_567_326, "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a")],
     }
-    assert ve.ENGINE_VERSION == "v0.9.5" and set(ve.BUILDS) == set(want)
+    assert ve.ENGINE_VERSION == "v0.9.7" and set(ve.BUILDS) == set(want)
     for key, files in want.items():
         assert [(f.name, f.size, f.sha256) for f in ve.BUILDS[key].files] == files, key
-        assert all(f.url == "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.5/" + f.name for f in ve.BUILDS[key].files), key
-    assert ve.BUILDS["linux-cuda12.8"].min_glibc == (2, 35) and ve.BUILDS["linux-vulkan"].min_glibc == (2, 43)
+        assert all(f.url == "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/" + f.name for f in ve.BUILDS[key].files), key
+    assert ve.BUILDS["linux-cuda12.8"].min_glibc == (2, 35) and ve.BUILDS["linux-vulkan"].min_glibc == (2, 38)
 
 
 def test_no_voice_file_is_followed_on_main_so_a_publishers_re_upload_cannot_break_an_install():

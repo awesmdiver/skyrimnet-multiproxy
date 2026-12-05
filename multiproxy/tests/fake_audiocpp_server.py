@@ -15,6 +15,8 @@ and the same `busy_timeout_ms` refusal, with knobs in environment variables:
 
 and words inside the line's text that make it misbehave the way the real engine did in a real evening of play:
   RUNAWAY   a 40 s answer (a repetition loop)
+  HANG      the line never finishes, and every line after it is answered "busy" (server_busy) until the program is restarted
+  CRASH     the engine prints a CUDA out-of-memory error and exits with code 7 in the middle of the line
   TL1       the engine's "reached max_tokens before EOC" error (HTTP 500) unless a seed was sent (a retry with a fresh seed works)
   TL2       the same error unless the text has no control tags (only the tag-free retry works)
   TL3       the same error every time
@@ -87,6 +89,12 @@ async def main_async(cfg_path):
             return web.json_response({"error": {"message": "engine is busy with another request", "type": "server_error"}}, status=409)
         if os.environ.get("FAKE_NEEDS_TEXT") and body.get("voice_ref") and not (body.get("reference_text") or "").strip():
             return web.json_response({"error": {"message": "Qwen3 voice clone ICL mode requires reference text", "type": "server_error"}}, status=500)
+        if "CRASH" in (body.get("input") or ""):          # the engine dies in the middle of a line, printing its own error
+            print("ggml_cuda_error: CUDA error: out of memory", flush=True)
+            os._exit(7)
+        if state.get("stuck"):
+            await asyncio.sleep(waited)
+            return web.json_response({"error": {"type": "server_busy", "message": "timed out waiting for the inference lock"}}, status=503)
         try:
             await asyncio.wait_for(lock.acquire(), timeout=waited)
         except asyncio.TimeoutError:
@@ -105,7 +113,10 @@ async def main_async(cfg_path):
                                         "temperature": body.get("temperature"), "top_p": body.get("top_p"), "seed": body.get("seed"),
                                         "busy_timeout_ms": body.get("busy_timeout_ms"), "reference_text": body.get("reference_text")}) + "\n")
             text = body.get("input") or ""
-            limit = ("TL3" in text) or ("TL1" in text and "seed" not in body) or ("TL2" in text and "<|" in text)
+            if "HANG" in text:                            # the engine gets stuck on this line and keeps it, even after the caller has gone (what happened on a second PC, 2026-12-03)
+                state["stuck"] = True                     # (every later line is "busy" until this program is restarted)
+                await asyncio.sleep(3600)
+            limit =("TL3" in text) or ("TL1" in text and "seed" not in body) or ("TL2" in text and "<|" in text)
             if limit:
                 return web.json_response({"error": {"type": "server_error", "message": "Higgs TTS generation reached max_tokens (2048) before EOC for this text chunk; "
                                                     "raise it with --max-tokens on the CLI or the \"max_tokens\" request option on the server"}}, status=500)

@@ -29,6 +29,8 @@ class DecisionProvider:
     key_ok: Callable[[], bool] = lambda: True   # a saved key, for the ones that need one
     static: Optional[Callable[[], list]] = None  # a provider with a fixed model list (Perplexity has no list call): its models right now, with no reading and no waiting
     model_labels: Optional[dict] = None         # plain names for its models on the card ({"pplx-decider-flash-latest": "Cheaper and faster"}); a model without one shows its own name
+    labels_fn: Optional[Callable[[], dict]] = None       # model names that change (Nano-GPT marks what a plan includes); read each time the card is drawn, wins over `model_labels`
+    marks_fn: Optional[Callable[[], dict]] = None        # {model: True/False}: whether the person's plan includes it (Nano-GPT with a subscription); the card sections the box by it
     miss_line: Optional[Callable[[int], str]] = None     # the plain first half of the card's line when it could not answer (status -> "Perplexity didn't accept the key.")
 
     def models(self) -> list:

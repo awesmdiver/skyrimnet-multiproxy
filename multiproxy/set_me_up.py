@@ -49,6 +49,16 @@ ONLY_WITH_ROOM = ("gemma-4-e4b", "gemma-4-e2b")      # the small ones are presel
 NEVER_PRESELECTED = ("gemma-4-31b",)        # listed with its honest verdict, but the player has to choose it
 ROUTED_JOBS = ("dialogue", "gamemaster_evaluation", "memory")      # the talking jobs: dialogue, actions, memories (the keys Routing uses)
 
+NOTHING_TO_INSTALL = "Nothing to install · There's nothing to install."          # plain status answers (the page shows them muted)
+NO_PAUSED = "No paused downloads · There are no paused downloads here."
+
+
+def _why(text: str) -> str:
+    """An error quoted after "Couldn't install X:": its details only (no second lead-in), without its own full stop."""
+    text = str(text or "")
+    return (text.split(" · ", 1)[1] if " · " in text else text).rstrip(".")
+
+
 WORDS = {
     "question": "Do you play Skyrim on this PC?",
     "question_hint": "Yes keeps models smaller, saving graphics memory for the game.",
@@ -56,33 +66,34 @@ WORDS = {
     "chat_detail_game": "One model does all the talking jobs. Leaves room for the game on this PC.",
     "chat_detail_alone": "One model does all the talking jobs. Uses this PC's graphics card.",
     "decision_name": "Quick decisions: {model}",
-    "decision_detail_kev": "Answers yes/no questions fast",
+    "decision_detail_kev": "Answers yes/no questions accurately",
     "decision_detail_laya": "Small and quick; gets more questions wrong on long scenes",
     "engine_name": "Model engine (llama.cpp)",
     "engine_detail": "Installed for you, the right version for your card",
     "voice_name": "Voice: Higgs",
     "voice_optional": "(optional)",
     "voice_detail": "Needs a card with tensor cores",
-    "voice_licence": "Accept its licence on the Voice tab first.",
+    "voice_licence": "License acceptance needed · Accept its license in the **Voice** tab first.",
     "installed": "Already installed",
     "verdict_room": "Fits, with room to spare",
     "verdict_little_game": "Fits, but leaves little for the game",
     "verdict_little_alone": "Fits, but leaves little to spare",
-    "verdict_no_game": "Too big to run alongside Skyrim. Fine on a spare PC.",     # the Local models tab's own words
-    "verdict_no_alone": "Too big for this device",                               # the Local models tab's own words
-    "warn_game": "This may slow or crash the game.",
-    "warn_alone": "This may run slowly.",
+    "verdict_no_game": "Too big alongside Skyrim · Fine on a spare PC.",     # the Local models tab's own words
+    "verdict_no_alone": "Too big for device",                               # the Local models tab's own words
+    "warn_game": "May slow or crash Skyrim · This may slow down or crash the game.",
+    "warn_alone": "May run slowly · This may run slowly.",
     "no_chat": "Cloud models handle dialogue better on this PC.",
-    "no_card": "No graphics card found. Local models will run slowly here.",
+    "no_card": "No graphics card found · Local models will run slowly here.",
     "card_chosen": "Using {name} (the card you chose).",
     "card_biggest": "Using {name} (the biggest of {n} graphics cards).",
-    "disk_short": "{need} needed, {free} free on {drive}. Make some room, or choose another folder.",
-    "folder_needed": "Choose where to keep the models.",
-    "retry": "{name} did not finish downloading. It will try again by itself.",
+    "disk_short": "Not enough disk space · Needs {need}, with {free} free on `{drive}`. Free space or pick another folder.",
+    "folder_needed": "Models folder needed · Choose where to keep your models.",
+    "retry": "Download didn't finish · `{name}` didn't finish downloading and will retry automatically.",
     "done": "Installed. The talking jobs use {chat} and quick decisions use {decision}.",
     "done_decision_only": "Installed. Quick decisions use {decision}.",
     "done_cloud_only": "Installed. Dialogue uses {chat}.",
-    "failed": "Could not install {name}: {why}",
+    "failed": "Install failed · Couldn't install `{name}`: {why}.",
+    "failed_self": "Setup failed · Couldn't install **Set me up**: {why}.",
     "col_model": "Model",
     "col_size": "Size",
     "col_fits": "Fits this PC",
@@ -100,7 +111,7 @@ WORDS = {
     "measure_step1": "Start Skyrim and load a save in a busy place, such as Whiterun.",
     "measure_step2": "Come back here.",
     "measure_step3": "Press Measure.",
-    "no_room": "There isn't enough VRAM (graphics memory) to run models alongside Skyrim on this PC.",
+    "no_room": "Not enough graphics memory · Not enough graphics memory to run models alongside Skyrim on this PC.",
     "no_room_paired": "{name} is paired. Set up models there.",
     "no_room_fits": "It has room for {model}.",
     "no_room_add": "Use another PC for the models. Add one here.",
@@ -430,7 +441,9 @@ class SetMeUp:
     """The orchestrator. `local` is LocalModels, `decisions` a DecisionEngine, `voice` a VoiceEngine (or None), `facts_fn` builds Facts from this PC."""
 
     def __init__(self, *, local, decisions, voice=None, voice_licence_ok: Callable[[], bool] = lambda: False, facts_fn: Callable[[], Any],
-                 load_cfg: Callable[[], dict], save_cfg: Callable[[dict], None], log, retry_waits=RETRY_WAITS, poll: float = POLL_SECONDS, measure_fn=None):
+                 load_cfg: Callable[[], dict], save_cfg: Callable[[dict], None], log, retry_waits=RETRY_WAITS, poll: float = POLL_SECONDS, measure_fn=None,
+                 default_ai: Optional[Callable[[str], Any]] = None):
+        self.default_ai = default_ai          # async (model id) -> the line to say: gives Everything else its first model when it has none (task_choices.default_everything_else)
         self.measure_fn = measure_fn           # async (readings, seconds) -> {"running": bool, "mb": int | None}: the running game's graphics memory
         self.local, self.decisions, self.voice = local, decisions, voice
         self.voice_licence_ok = voice_licence_ok
@@ -504,7 +517,7 @@ class SetMeUp:
             return self.job
         plan = await self.plan(has_game, voice, chat)
         if not plan["canInstall"]:
-            raise lm.LocalModelError(400, plan["warning"] or "There is nothing to install.")
+            raise lm.LocalModelError(400, plan["warning"] or NOTHING_TO_INSTALL)
         steps = [Step(i["key"], i["model"] if i["key"] != "engine" else "llama.cpp engine", total=i["bytes"]) for i in plan["items"] if i["ticked"] and not i["here"]]
         # the engine goes first: the models need it
         steps.sort(key=lambda s: 0 if s.key == "engine" else 1)
@@ -536,7 +549,7 @@ class SetMeUp:
     async def resume(self) -> SetJob:
         job = self.job
         if not job or job.state != "paused":
-            raise lm.LocalModelError(404, "There are no paused downloads here.")
+            raise lm.LocalModelError(404, NO_PAUSED)
         return await self.start(*job.options)
 
     async def cancel(self) -> None:
@@ -580,7 +593,7 @@ class SetMeUp:
             await asyncio.sleep(self.poll)
         if state == "done":
             return
-        raise lm.LocalModelError(502, getattr(handle, "error", "") or "The download did not finish.")
+        raise lm.LocalModelError(502, getattr(handle, "error", "") or "Download didn't finish · The download didn't finish.")
 
     async def _do(self, step: Step, plan: dict) -> None:
         if step.key == "engine":
@@ -615,7 +628,7 @@ class SetMeUp:
                         why = getattr(e, "message", "") or str(e)
                         if attempt + 1 >= tries or getattr(e, "status", None) in (400, 403, 404, 409):      # asking again cannot fix a full disk, a refused card or a missing folder
                             step.state, step.error = "error", why
-                            job.state, job.error = "error", WORDS["failed"].format(name=step.label, why=why)
+                            job.state, job.error = "error", WORDS["failed"].format(name=step.label, why=_why(why))
                             job.warning = ""
                             self.log.warning(f"Set me up: {step.label} failed: {why}")
                             return
@@ -630,13 +643,21 @@ class SetMeUp:
                 job.message = WORDS["done"].format(chat=chat, decision=decision) if chat else WORDS["done_decision_only"].format(decision=decision)
             else:
                 job.message = WORDS["done_cloud_only"].format(chat=chat)
+            if plan.get("chat") and self.default_ai is not None:          # Everything else has no choice yet: it gets this model, and the line says so
+                try:
+                    said = await self.default_ai(f"{lm.LOCAL_PREFIX}{plan['chat']}")
+                except Exception as e:
+                    said = ""
+                    self.log.warning(f"Set me up: could not set Everything else ({e.__class__.__name__})")
+                if said:
+                    job.message = f"{job.message} {said}"
             self._mark_used(plan)
         except asyncio.CancelledError:
             if job.state != "paused":
                 job.state = "cancelled"
             raise
         except Exception as e:
-            job.state, job.error = "error", WORDS["failed"].format(name="Set me up", why=str(e))
+            job.state, job.error = "error", WORDS["failed_self"].format(why=_why(str(e)))
             self.log.exception("Set me up failed")
 
     def _wire_routing(self, plan: dict) -> None:
@@ -650,7 +671,7 @@ class SetMeUp:
         block = routing.clean_settings(cfg.get("routing"))
         routes = dict(block.get("routes") or {})
         for job in ROUTED_JOBS:
-            if job not in routes:
+            if job not in routes and job not in (block.get("set_in_routing") or []):
                 routes[job] = {"ais": [f"{lm.LOCAL_PREFIX}{chat}"], "how": "order", "slow_limit_s": None}
         block["routes"] = routes
         cfg["routing"] = routing.clean_settings(block)

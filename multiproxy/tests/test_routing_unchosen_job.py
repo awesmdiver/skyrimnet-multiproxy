@@ -68,24 +68,6 @@ def test_the_missing_thing_is_named_by_kind_of_provider():
     assert f("x", "DeepSeek", "cloud", "this", None, None) is None and f("x", "DeepSeek", "cloud", "lost", "OpenRouter", None) is None and f("x", "Claude", "subscription", "lost", None, {"words": "x"}) is None
 
 
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_page_prints_the_new_words_the_missing_thing_and_never_the_bare_not_set_up(tmp_path):
-    from tests.test_routing_gone_and_decisions import HARNESS
-    script = HARNESS + routing_ui.ROUTING_JS + r"""
-const a = { unchosen: true, words: %s, kind: '' };
-const b = { kind: 'DeepSeek', missing: 'Needs your DeepSeek key.', state: 'none' };
-const c = { kind: 'Claude', state: 'none' };
-console.log(JSON.stringify({ a: rtKindLine(a), b: rtKindLine(b), c: rtKindLine(c) }));
-""" % json.dumps(WORDS)
-    f = tmp_path / "u.js"
-    f.write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    o = json.loads(r.stdout.strip().splitlines()[-1])
-    assert o == {"a": WORDS, "b": "Needs your DeepSeek key.", "c": "Claude"}
-    assert "not set up" not in routing_ui.ROUTING_JS
-
-
 # ---- step 3: is dragging first really needed for job/<name>? (the Option 2 box) ----
 def test_a_job_name_needs_a_drag_only_when_nothing_else_can_answer_it():
     t = table(named=["alpha_bg"])
@@ -109,19 +91,3 @@ def test_the_job_is_listed_on_the_tab_by_itself_without_any_drag_so_its_name_can
     unknown = _build(table=table(), seen={}, settings=routing.clean_settings({}))
     assert not any(j["key"] == "never_heard_of_it" for j in unknown["jobs"])
     assert routing.job_from_name("job/never_heard_of_it", table()) is None, "a name MultiProxy has never heard of is not recognised as a job at all"
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_picture_draws_the_card_in_its_own_column_with_a_grey_dot_and_no_not_reachable_framing(tmp_path):
-    from tests.test_routing_gone_and_decisions import HARNESS
-    v = _build(table=table(named=["alpha_bg"]), seen={}, settings=routing.clean_settings({}))
-    v["ais"] = [a for a in v["ais"] if a["id"] == "job/alpha_bg"]
-    v["places"] = [p for p in v["places"] if p["id"] in ("this", "unchosen")]
-    script = HARNESS + routing_ui.ROUTING_JS + "\nrtView = " + json.dumps(v) + ";\nconsole.log(JSON.stringify({ html: rtPicture() }));\n"
-    f = tmp_path / "p.js"
-    f.write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    html = json.loads(r.stdout.strip().splitlines()[-1])["html"]
-    assert "Jobs with no model yet" in html and NO_ANSWER in html and DIRECTORS_SENTENCE in html and "op-dot idle" in html
-    assert "Not reachable now" not in html and "nothing is answering for these" not in html and "not set up" not in html

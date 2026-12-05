@@ -63,9 +63,9 @@ def test_a_listed_range_is_listened_on_only_where_an_adapter_has_an_address_in_i
     assert op.local_private_ips(lambda: []) == ["192.168.1.5"]
 
 
-@pytest.mark.parametrize("bad,words", [("8.8.8.0/24", "public internet"), ("1.2.3.4", "public internet"), ("100.0.0.0/8", "public internet"), ("0.0.0.0/0", "any address in"),
-                                       ("::/0", "any address in"), ("10.0.0.0/4", "any address in"), ("not a network", "doesn't look like a network"), ("10.8.0.0/99", "doesn't look like a network"),
-                                       ("127.0.0.0/8", "public internet")])
+@pytest.mark.parametrize("bad,words", [("8.8.8.0/24", "Public range not allowed"), ("1.2.3.4", "Public range not allowed"), ("100.0.0.0/8", "Public range not allowed"), ("0.0.0.0/0", "any address in"),
+                                       ("::/0", "any address in"), ("10.0.0.0/4", "any address in"), ("not a network", "Network format looks wrong"), ("10.8.0.0/99", "Network format looks wrong"),
+                                       ("127.0.0.0/8", "Public range not allowed")])
 def test_public_wildcard_and_malformed_entries_are_refused(bad, words):
     with pytest.raises(op.OtherPcsError) as e:
         op.clean_private_networks([bad])
@@ -92,7 +92,7 @@ async def test_a_courier_keeps_the_list_refuses_a_public_range_and_forgets_a_rem
     assert st["private_networks"] == ["198.18.0.0/15"] and op.ip_class("198.18.9.9") == "private"
     assert env.courier.settings.data["private_networks"] == ["198.18.0.0/15"]
     status, message = await env.err("POST", "/courier/v1/settings", {"private_networks": ["8.8.8.0/24"]})
-    assert status == 400 and "public internet" in message and op.extra_networks() == ["198.18.0.0/15"]
+    assert status == 400 and "Public range not allowed" in message and op.extra_networks() == ["198.18.0.0/15"]
     st = await env.call("POST", "/courier/v1/settings", {"private_networks": []})
     assert st["private_networks"] == [] and op.ip_class("198.18.9.9") == "other"
 

@@ -199,19 +199,19 @@ class TestOldHistory:
 class TestPage:
     def test_the_filter_sits_in_the_main_cards_header_and_starts_hidden(self, test_client):
         html = test_client.get("/").text
-        head = html[html.index('<div class="health-head">'):html.index('<div class="health-grid"')]
-        assert 'id="speedPcBox" style="display:none">Where' in head and 'id="speedPc"' in head and 'id="healthShow"' in head
-        assert head.index('id="speedPc"') < head.index('id="healthShow"')
+        head = html[html.index('<div class="sv-toolbar">'):html.index('id="speedsByModelView"')]
+        assert 'id="speedPcBox" style="display:none">Where' in head and 'id="speedPc"' in head and 'id="rangePicker"' in head
+        assert head.index('speedViewToggle') < head.index('id="ownTimeLine"') < head.index('id="rangePicker"') < head.index('id="speedPcBox"')          # the PC filter leaves the top row
 
     def test_every_speeds_fetch_carries_the_filter(self, test_client):
         html = test_client.get("/").text
-        for url in ("'/stats/speeds/health?show='", "'/stats/speeds/by-role?role='", "'/stats/speeds?range='"):
+        for url in ("'/stats/speeds/by-role?role='", "'/stats/speeds?range='"):
             line = [l for l in html.splitlines() if url in l and "fetch(" in l]
             assert line and all("pcParam()" in l for l in line), url
 
-    def test_the_tag_is_on_both_model_views_and_the_choice_is_kept_while_the_page_is_open(self, test_client):
+    def test_the_tag_is_on_the_task_view_and_the_choice_is_kept_while_the_page_is_open(self, test_client):
         html = test_client.get("/").text
-        assert html.count("${whereTag(m)}") == 2 and "let speedPc = 'all';" in html
+        assert html.count("${whereTag(m)}") == 1 and "let speedPc = 'all';" in html
         assert "if (!data.show) { speedPc = 'all'; box.style.display = 'none'; return; }" in html
         assert ".where-tag {" in html
 

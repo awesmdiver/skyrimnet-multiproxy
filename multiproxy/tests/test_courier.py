@@ -165,7 +165,7 @@ class TestDoorAuth:
     async def test_an_address_that_is_not_the_home_network_gets_nothing_even_with_the_code(self, env, monkeypatch):
         monkeypatch.setattr(op, "ip_class", lambda ip: "other")
         status, msg = await env.err("GET", "/courier/v1/report")
-        assert status == 403 and msg == "Connection refused: Courier only connects to devices on your private network or Tailscale."
+        assert status == 403 and msg == "Connection refused · Courier only connects to devices on your private network or Tailscale."
 
     async def test_the_live_connection_is_refused_before_the_upgrade_without_the_code(self, env):
         async with aiohttp.ClientSession() as s:
@@ -184,7 +184,7 @@ class TestDoorAuth:
         for _ in range(op.MAX_BAD_CODES):
             await env.err("GET", "/courier/v1/report", headers={"Authorization": "Bearer NOPE-00"})
         status, msg = await env.err("GET", "/courier/v1/report")
-        assert status == 429 and "wait a minute" in msg.lower()
+        assert status == 429 and msg.startswith("Too many wrong codes · ") and "wait a moment" in msg.lower()
 
     async def test_the_door_binds_only_where_it_was_told_to(self, env):
         assert env.courier.addresses == [f"127.0.0.1:{env.courier.settings.port}"]
@@ -493,7 +493,7 @@ class TestLmStudio:
         """Checked against the real LM Studio: `lms ls --json` gives a model KEY as its path (not a file), and `lms` has no delete."""
         await env.lms.start()
         status, msg = await env.err("POST", "/courier/v1/programs/lmstudio/models/delete", {"model": "mistral-small-3.2-24b"})
-        assert status == 400 and msg == "LM Studio doesn't let other programs delete models. Delete it in LM Studio on that device."
+        assert status == 400 and msg == "Delete in LM Studio · LM Studio doesn't let other apps delete models. Remove it inside LM Studio on that device."
         r = await env.call("GET", "/courier/v1/report?fresh=1")
         assert next(p for p in r["programs"] if p["id"] == "lmstudio")["capabilities"]["delete"] is False
 
@@ -661,13 +661,13 @@ class TestPassThrough:
 
     async def test_an_unknown_model_is_a_plain_404(self, env):
         status, msg = await env.err("POST", "/v1/chat/completions", chat("nobody-has-this"))
-        assert status == 404 and msg == "This device doesn't have a model named 'nobody-has-this'."
+        assert status == 404 and msg == "Model not found · This device doesn't have a model named `nobody-has-this`."
 
     async def test_a_program_that_stopped_answering_is_a_plain_502(self, env):
         await env.call("GET", "/courier/v1/report?fresh=1")
         await env.ollama.stop()
         status, msg = await env.err("POST", "/v1/chat/completions", chat("gemma4:12b"))
-        assert status == 502 and msg == "The program didn't answer. Try starting it again on the Other devices tab."
+        assert status == 502 and msg == "Program didn't answer · Try starting it again in the **Other devices** tab."
 
     async def test_the_model_list(self, env):
         d = await env.call("GET", "/v1/models")

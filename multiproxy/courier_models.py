@@ -288,21 +288,25 @@ def drives() -> list[dict]:
 
 
 class FolderProblem(Exception):
-    """A plain reason a typed folder can't be used."""
+    """A plain reason a typed folder can't be used (the details), and `lead`: the short lead-in the warning line opens with."""
+
+    def __init__(self, message: str, lead: str = "Can't use that folder"):
+        super().__init__(message)
+        self.lead = lead
 
 
 def check_folder(text: str) -> Path:
     """The folder a player typed, made if needed and proven writable. Raises FolderProblem with a plain reason."""
     raw = (text or "").strip().strip('"')
     if not raw:
-        raise FolderProblem("you didn't type a folder")
+        raise FolderProblem("type a folder path first", "Folder path needed")
     p = Path(os.path.expandvars(raw)).expanduser()
     if not p.is_absolute():
-        raise FolderProblem("that isn't a full folder path, like D:\\AI Models")
+        raise FolderProblem("use a full path, like `D:\\AI Models`", "Full folder path needed")
     if p.exists() and not p.is_dir():
-        raise FolderProblem("that is a file, not a folder")
+        raise FolderProblem("that points to a file, not a folder", "Pick a folder, not a file")
     if not safe_paths.is_local_fixed(p):
-        raise FolderProblem(safe_paths.NOT_LOCAL_FRAGMENT)
+        raise FolderProblem(safe_paths.NOT_LOCAL_FRAGMENT, safe_paths.NOT_LOCAL_LEAD)
     try:
         p.mkdir(parents=True, exist_ok=True)
         probe = p / f".write-test-{os.getpid()}-{int(time.time() * 1000)}"

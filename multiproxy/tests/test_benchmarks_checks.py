@@ -29,7 +29,7 @@ def test_tags_voice_tag_has_to_be_there_exactly():
     assert bk.check_tags(req, "<internal_thought>x</internal_thought> Oh. [sighs] Fine.")[0] is True
     assert bk.check_tags(req, "<internal_thought>x</internal_thought> Oh. [Sighs] Fine.")[0] is False
     assert bk.check_tags(req, "<internal_thought>x</internal_thought> Oh. [sighs] Fine. [sighs]")[0] is False
-    assert "exactly once" in bk.check_tags(req, "<internal_thought>x</internal_thought> [sighs] [sighs]")[1]
+    assert "must appear once" in bk.check_tags(req, "<internal_thought>x</internal_thought> [sighs] [sighs]")[1]
     assert bk.check_tags(req, "<internal_thought>x</internal_thought> Oh. *sighs* Fine.")[0] is False
     assert "[sighs] is missing" in bk.check_tags(req, "<internal_thought>x</internal_thought> Oh.")[1]
 
@@ -107,7 +107,7 @@ def test_language_without_a_list_is_not_judged():
 # --- length ---
 def test_length_is_the_finish_reason():
     assert bk.check_length("stop")[0] is True
-    assert bk.check_length("length") == (False, "it ran into the output limit")
+    assert bk.check_length("length") == (False, "Hit output limit")
     assert bk.check_length("")[0] is False and bk.check_length(None)[0] is False
 
 
@@ -151,7 +151,7 @@ def test_summary_counts_and_keeps_the_failing_line():
     assert (checks["tags"]["passed"], checks["tags"]["total"]) == (0, 1)
     fail = checks["format"]["failures"][0]
     assert fail["request_id"] == "r2" and fail["prompt_id"] == "a" and fail["line"].startswith("Here is a very long answer") and len(fail["line"]) == bk.LINE_CHARS
-    assert checks["length"]["failures"][0]["why"] == "it ran into the output limit"
+    assert checks["length"]["failures"][0]["why"] == "Hit output limit"
     assert bk.summarize([], prompts) == []
 
 

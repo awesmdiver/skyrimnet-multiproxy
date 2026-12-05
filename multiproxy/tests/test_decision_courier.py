@@ -42,6 +42,7 @@ class Rig:
 @pytest_asyncio.fixture
 async def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(op, "check_host_allowed", lambda host, allow_loopback=False: None)       # the other device is this device in these tests
+    monkeypatch.setattr(file_transfer, "CHUNK_BYTES", 64 * 1024)          # (the fake models are 400 KB: small pieces, so a copy still shows its progress)
     rg = Rig()
     rg.tmp = tmp_path
     src = tmp_path / "source"
@@ -247,18 +248,18 @@ class TestInstall:
                 if (st.get("install") or {}).get("state") == "error":
                     raise RuntimeError(st["install"]["error"])
                 await asyncio.sleep(0.05)
-        assert "hasn't been copied to this device yet" in str(e.value) or "couldn't be downloaded" in str(e.value)
+        assert "isn't on this device yet" in str(e.value) or "hasn't been copied to this device yet" in str(e.value) or "couldn't be downloaded" in str(e.value)          # (a file the shared store misses says so in voice_courier.py's words)
 
     async def test_a_pc_with_no_room_is_refused_before_anything_moves(self, rig):
         rig.c_hw["hw"] = hardware(free_disk_gb=0.1)
         job, seen = await install(rig)
-        assert job["state"] == "error" and "room on laptop's drive" in job["error"] and not any(j["stage"] == "copying" for j in seen)
+        assert job["state"] == "error" and "Not enough disk space" in job["error"] and "on laptop's drive" in job["error"] and not any(j["stage"] == "copying" for j in seen)
         assert not any(rig.c_engine.store.has(f) for f in rig.models["kev-4b"].files())
 
     async def test_this_pc_short_of_room_says_so_and_offers_the_other_way(self, rig, monkeypatch):
         monkeypatch.setattr("decision_remote.DecisionRemote._gaming_free", lambda self: 1024)
         job, _ = await install(rig)
-        assert job["state"] == "error" and "doesn't have room for the decision model's files" in job["error"] and "download them itself instead" in job["error"]
+        assert job["state"] == "error" and "Not enough disk space" in job["error"] and "download the files itself instead" in job["error"]
 
     async def test_a_courier_with_different_pinned_files_asks_for_an_update(self, rig):
         spec = rig.g_engine.models["kev-4b"]
@@ -284,7 +285,7 @@ class TestInstall:
         d = (await rig.client.get("/config/decisions/status")).json()
         assert [p["hasDecisions"] for p in d["pcs"]] == [False]
         rig.handles.remote_engine._pc_fn = lambda: PC
-        assert "older MultiProxy Courier" in rig.handles.remote_engine.not_ready_message()
+        assert "Courier is too old" in rig.handles.remote_engine.not_ready_message()
 
     async def test_the_courier_picks_up_the_engine_archives_the_gaming_pc_sent(self, tmp_path):
         """A Courier with no llama.cpp engine: the archives that came over are put where the engine download looks first, so it finds them and fetches nothing."""
@@ -324,11 +325,10 @@ class TestInstall:
         cd.mode = "kept"
         with pytest.raises(de.DecisionError) as e:
             await cd._ensure_engine(lambda a, b: None)
-        assert "hasn't been copied to this device yet" in e.value.message
+        assert "isn't on this device yet" in e.value.message
         for sp in specs:
-            cd.store.path_of(sp.name).parent.mkdir(parents=True, exist_ok=True)
-            with open(cd.store.path_of(sp.name), "wb") as f:
-                f.truncate(sp.size)                                        # (a file of the right size, not the real archive)
+            from scratch_space import sized_file
+            sized_file(cd.store.path_of(sp.name), sp.size)                 # (a file of the right size, not the real archive; sparse, so it takes almost no room)
             cd.store.adopt(sp)
         exe = await cd._ensure_engine(lambda a, b: None)
         assert exe.name == "llama-server.exe" and fl.asked == sorted(sp.name for sp in specs)
@@ -490,7 +490,7 @@ class TestUnreachable:
         await move_to(rig, PC)
         with pytest.raises(de.DecisionNotReady) as e:
             await rig.handles.remote_engine.answer(STATE, QUESTIONS, received=time.time())
-        assert f"The local decision model isn't installed on {PC}." == e.value.message
+        assert f"Model not installed · The local decision model isn't installed on `{PC}`." == e.value.message
 
     async def test_a_stopped_model_on_that_pc_says_to_start_it(self, rig):
         await installed_rig(rig)
@@ -499,7 +499,7 @@ class TestUnreachable:
         await until(lambda: rig.remote.report["decisions"]["state"] != "ready", 10)
         with pytest.raises(de.DecisionNotReady) as e:
             await rig.handles.remote_engine.answer(STATE, QUESTIONS, received=time.time())
-        assert e.value.message == f"The local decision model isn't running on {PC}."
+        assert e.value.message == f"Model not running · The local decision model isn't running on `{PC}`."
 
     async def test_a_pc_removed_from_the_list_while_chosen_is_said_plainly(self, rig):
         await installed_rig(rig)
@@ -507,7 +507,7 @@ class TestUnreachable:
         rig.remotes.remove(PC)
         with pytest.raises(de.DecisionNotReady) as e:
             await rig.handles.remote_engine.answer(STATE, QUESTIONS, received=time.time())
-        assert "isn't in your list of devices anymore" in e.value.message
+        assert "isn't in your list anymore" in e.value.message
         assert rig.handles.order(None, False) is None or isinstance(rig.handles.order(None, False), list)
 
     async def test_a_model_that_died_on_that_pc_fails_at_once(self, rig):
@@ -548,7 +548,7 @@ class TestCardData:
     async def test_the_card_and_the_row_know_about_other_pcs(self):
         import decision_ui
         js = decision_ui.DECISION_JS
-        for text in ("Set it up", "Installed, not in use", "Use it", "function dcPcRow(r)", "Needs a newer MultiProxy Courier", "Offline", "Open Decisions"):
+        for text in ("Set it up", "Installed, not in use", "Use it", "function dcPcRow(r)", "Courier needs update", "Offline", "Open Decisions"):
             assert text in js or text.replace("\\'", "'") in js, text
         import other_pcs_ui
         assert "dcPcRow" in other_pcs_ui.OTHER_PCS_JS if hasattr(other_pcs_ui, "OTHER_PCS_JS") else "dcPcRow" in Path(other_pcs_ui.__file__).read_text(encoding="utf-8")
@@ -582,7 +582,7 @@ class TestMovingStopsTheOldCopy:
             raise de.DecisionError(500, "would not stop")
         monkeypatch.setattr(rig.g_engine, "stop", broken)
         d = await move_to(rig, PC)
-        assert d["moveWarning"] == "Couldn't stop the model on this PC. Please stop it manually." and d["moveWarningPc"] == "this" and d["location"] == PC
+        assert d["moveWarning"] == "Couldn't stop old model · Stop the model manually on this PC." and d["moveWarningPc"] == "this" and d["location"] == PC
 
     async def test_the_page_puts_that_line_on_the_row_the_decisions_came_from(self):
         import decision_ui

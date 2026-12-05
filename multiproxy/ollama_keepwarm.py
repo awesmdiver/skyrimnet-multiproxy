@@ -21,7 +21,7 @@ LOADED, NOT_LOADED, LOADING, NO_ROOM, FAILED, UNKNOWN = "loaded", "not_loaded", 
 # The words on the model's card and beside its checkbox (reviewed wording comes from the design side's Gemini pass).
 LABEL = "Keep this model loaded"
 WHY = "Uses graphics memory all the time."
-WORDS = {LOADED: "Loaded", NOT_LOADED: "Not loaded yet", LOADING: "Loading", NO_ROOM: "Not loaded: not enough graphics memory", FAILED: "Not loaded: it would not start", UNKNOWN: ""}
+WORDS = {LOADED: "Loaded", NOT_LOADED: "Not loaded yet", LOADING: "Loading", NO_ROOM: "Model not loaded · Not enough graphics memory to load it.", FAILED: "Model not loaded · It wouldn't start", UNKNOWN: ""}
 DOT = {LOADED: "on", NOT_LOADED: "none", LOADING: "warn", NO_ROOM: "warn", FAILED: "warn", UNKNOWN: "none"}
 
 

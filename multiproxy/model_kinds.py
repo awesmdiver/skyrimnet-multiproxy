@@ -95,6 +95,21 @@ def can_chat(kinds: Optional[list]) -> bool:
     return kinds is None or CHAT in kinds
 
 
+def from_row(row) -> Optional[list]:
+    """A provider's model row [id, name, note, flag, group]: a row that sits in the "Decisions" group (Nano-GPT keeps its decision models in a list of their own) is a decisions model. None otherwise."""
+    return [DECISIONS] if isinstance(row, (list, tuple)) and len(row) > 4 and row[4] == DECISIONS else None
+
+
+def row_kinds(rows, known: Optional[dict] = None) -> dict:
+    """The kinds of one provider's rows by model id: what the provider already reported (`known`) plus the rows that name the Decisions group."""
+    out = dict(known or {})
+    for row in rows or []:
+        k = from_row(row)
+        if k and row and row[0] not in out:
+            out[row[0]] = k
+    return out
+
+
 def can_decide(kinds: Optional[list]) -> bool:
     """For a decisions job: a model the provider says makes decisions; an unknown kind is offered as before; an embedding model never."""
     return kinds is None or DECISIONS in kinds

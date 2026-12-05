@@ -46,7 +46,7 @@ def test_the_old_list_line_only_after_a_week_with_the_date(tmp_path):
     write_cache(f, 10)
     note = cmr.old_note(cmr.read_meta(str(f)))
     d = datetime.now() - timedelta(days=10)
-    assert note == f"This list is from {d.strftime('%b')} {d.day}, {d.year}. Sign in to Codex to update it."
+    assert note == f"Model list out of date · This list is from {d.strftime('%b')} {d.day}, {d.year}. Sign in to Codex to update it."
     assert cmr.old_note(None) == ""
 
 
@@ -150,7 +150,7 @@ async def test_a_failed_refresh_keeps_the_old_list_and_says_so_only_after_a_week
     write_cache(card, 10)
     st = await proxy_module._codex_status(force=True)
     assert [m[0] for m in st["models"]] == ["codex/gpt-6-luna", "codex/gpt-5.6-luna"]
-    assert st["staleNote"].startswith("This list is from ") and st["staleNote"].endswith(". Sign in to Codex to update it.")
+    assert st["staleNote"].startswith("Model list out of date · This list is from ") and st["staleNote"].endswith(". Sign in to Codex to update it.")
     write_cache(card, 3)
     st = await proxy_module._codex_status(force=True)
     assert st["staleNote"] == "" and len(calls) == 2

@@ -34,16 +34,12 @@ OTHER_PCS_CSS = r"""
   .op-dot.none { background:transparent; border:1px solid var(--line) }
   .op-app { font-size:0.75rem; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:0 7px; cursor:help }
   .op-pw { font-size:0.95rem; cursor:help; filter:grayscale(1) brightness(1.4); opacity:0.75 }
-  .op-steps { margin:6px 0 0 22px; padding:0; list-style:none; display:flex; flex-direction:column; gap:8px; counter-reset:op }
-  .op-steps > li { font-size:0.9rem; line-height:1.5 }
-  .op-steps > li::before { counter-increment:op; content:counter(op) ". "; font-weight:600 }
-  .op-start { margin:2px 0 14px }
-  .op-start h4 { margin:0 0 2px; font-size:0.95rem }
   .op-body { padding:0 14px 14px 34px }
   .op-stats { display:flex; gap:6px 18px; flex-wrap:wrap; font-size:0.78rem; color:var(--muted); margin:2px 0 12px }
   .op-stats b { color:var(--text); font-weight:600 }
   .op-prog { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:8px 0 4px; border-top:1px solid var(--line); margin-top:8px }
   .op-prog .op-note { flex-basis:100%; margin-left:17px }
+  .op-prog .op-sum { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }   /* the engine's summary gives way to its buttons: one line, the whole text on hover */
   .op-prog .lm-link { font-size:0.85rem }
   .op-m { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px; align-items:center; padding:7px 0 7px 17px }
   .op-m code { font-size:0.74rem; color:var(--accent-text) }
@@ -59,6 +55,9 @@ OTHER_PCS_CSS = r"""
   .uc-line .uc-note { color:var(--muted); font-size:0.82rem }
   .uc-line .lm-bar { margin:0; flex:1 1 160px; min-width:120px }
   .uc-line .uc-fail { margin:0; flex:1 1 auto }
+  .uc-btn { display:inline-grid }          /* both words share one cell: the button is as wide as the longer one, so "Updating..." never changes its size */
+  .uc-btn > span, .uc-btn::after { grid-area:1 / 1 }
+  .uc-btn::after { content:attr(data-alt); visibility:hidden }          /* (the other word, unseen: it only holds the width) */
   .uc-fail span:last-child { color:var(--warn) }
   .uc-indet i { width:35%; animation:ucSlide 1.4s ease-in-out infinite }
   @keyframes ucSlide { 0% { margin-left:0 } 50% { margin-left:65% } 100% { margin-left:0 } }
@@ -69,6 +68,20 @@ OTHER_PCS_CSS = r"""
   .op-set input { margin:0 }
   .op-set .op-models { margin-right:auto }
   .op-ro { padding:4px 0 4px 17px }
+  /* The page as separate cards (2026-11-24, design/mockup-other-devices-page.html): the Speeds, Local device and Benchmarks styles (sk-*, lc-*, bm-svc-*) are reused */
+  #paneOther .sk-card .lc-body { padding-top:6px }
+  .op-head .bm-svc { position:relative; right:auto; bottom:auto }
+  .op-head .bm-svc-pop { bottom:auto; top:calc(100% + 6px); left:0; right:auto; z-index:5 }
+  .op-stats span { display:inline-flex; gap:5px; padding:2px 9px; border-radius:99px; border:1px solid var(--line); background:var(--panel2, var(--bg)); font-variant-numeric:tabular-nums }
+  .op-prog:has(.op-dot.idle, .op-dot.none) { opacity:0.7; transition:opacity .15s }
+  .op-prog:has(.op-dot.idle, .op-dot.none):hover, .op-prog:has(.op-dot.idle, .op-dot.none):focus-within { opacity:1 }
+  .op-set { flex-direction:column; align-items:stretch; gap:10px }
+  .op-set .op-line { display:flex; gap:8px 16px; flex-wrap:wrap; align-items:center }
+  .op-set .op-models code { font-size:0.74rem; padding:1px 7px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--accent-text) }
+  .op-card-sw { display:inline-flex; align-items:center; gap:10px; font-size:0.85rem }
+  .op-card-sw .op-sw { margin-top:0 }
+  .op-dim { opacity:0.5; transition:opacity .15s }
+  .op-adds { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px }
   .op-modal { position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:50; display:flex; align-items:center; justify-content:center; padding:20px }
   .op-modal-box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; width:min(860px, 100%); max-height:85vh; display:flex; flex-direction:column; gap:10px }
   .op-modal-box h3 { margin:0 }
@@ -76,6 +89,7 @@ OTHER_PCS_CSS = r"""
   .op-problem { font-size:0.78rem !important; padding:0 14px 10px 34px; margin-top:-6px }
   .op-covered { padding:0 14px 10px 34px; margin-top:-6px }
   .op-confirm { color:var(--text); font-size:0.85rem; line-height:1.4 }
+  .op-confirm.op-lines { height:min(14em, 60vh); overflow-y:auto; overflow-wrap:anywhere }
   .op-pick { border:1px solid var(--line); border-radius:8px; background:var(--bg); padding:12px 14px; margin:10px 0 6px 17px }
   .op-lm { margin:6px 0 10px 17px }           /* the Local device tab's screens, inside a PC's card */
   .op-pick h4 { margin:0 0 2px; font-size:0.9rem }
@@ -123,11 +137,11 @@ const OP_ADD_TEXT = {
   fresh: 'New address',
   done: 'Done',
   onList: 'It is now on your Other devices list.',
-  notSeen: 'Not seen yet. The other PC must be on the same home network as this one.',
+  notSeen: 'Waiting for other PC · Not seen yet—make sure the other PC is on the same home network as this one.',
   other: 'Use a different address',
-  otherWrong: 'Wrong network? Use a different address',
-  expired: 'This address has expired. Make a new one.',
-  joins: ' wants to join.',
+  otherWrong: 'Use a different address',
+  expired: 'Address expired · This address has expired. Make a new one.',
+  joins: ' wants to join',
   allow: 'Add',
   deny: 'No',
   codeLink: 'Have a code instead?',
@@ -155,10 +169,11 @@ async function opRefresh(force) {
 }
 // The red line at the top after a failed action stays until the player's next press (a refresh never wipes it: the reason has to be readable).
 let opErrAuto = false;
+let opTopMsg = '';            // the words on the red line at the top (kept so a redraw shows them again)
 function opClearError() {
-  opErrAuto = false;
+  opErrAuto = false; opTopMsg = '';
   const box = document.getElementById('opTopError');
-  if (box) { box.textContent = ''; box.style.display = 'none'; }
+  if (box) { box.innerHTML = ''; box.style.display = 'none'; }
 }
 // Programs the player hid on a device (kept in this browser), and programs that turned out not to be installed when Start failed.
 const opNotInst = {};          // device|program -> true: Start failed, so the program is not there
@@ -221,16 +236,27 @@ async function opAct(fn, rowKey) {
   if (err) { if (rowKey) { opRowErr[rowKey] = err; opRender(); } else opShowError(err); }
   opPillRefresh();
 }
+// Words from the server that already lead with their own short heading ("Lead · details") keep it; any other words get the general one.
+function opLead(lead, msg) { const m = String(msg == null ? '' : msg).trim(); return m.indexOf(' · ') > 0 ? m : (m ? lead + ' · ' + m : lead); }
+// The same, with a few words before the details ("Couldn't finish `model`: "): a message with its own heading keeps it, its details follow those words.
+function opFrame(lead, before, msg) {
+  const m = String(msg == null ? '' : msg).trim(), at = m.indexOf(' · ');
+  return at > 0 ? m.slice(0, at) + ' · ' + before + m.slice(at + 3) : lead + ' · ' + before + m;
+}
+// One red warning line for the Other devices tab (steps_ui.mpWarn); `cls` adds the row's own class.
+function opErrLine(text, cls, opts) { return mpWarn(text, Object.assign({ err: true, cls: 'lm-err' + (cls ? ' ' + cls : '') }, opts || {})); }
 function opShowError(msg, plain) {
   const box = document.getElementById('opTopError');
-  if (box) { box.textContent = (plain || msg.startsWith('Action failed: ')) ? msg : 'Action failed: ' + msg; box.style.display = 'block'; opErrAuto = !plain; }
+  if (!box) return;
+  opTopMsg = plain ? String(msg || '') : opLead('Action failed', msg);
+  box.innerHTML = mpWarn(opTopMsg, { err: true }); box.style.display = 'block'; opErrAuto = !plain;
 }
 // "Start here": a short numbered list, shown where it is seen first
 function opSteps(steps) {
-  return shBox('other-pcs', '<div class="op-start"><h4>Start here</h4><ol class="op-steps">' + steps.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol></div>');
+  return mpCard(steps.map(esc), { title: 'Start here', name: 'other-pcs' });
 }
-// a sentence from the device + what to try, without doubling the full stop
-function opThen(msg, next) { return esc(String(msg || '').replace(/[.\s]+$/, '') + '. ' + next); }
+// a sentence from the device + what to try, without doubling the full stop (plain words: drawn by mpWarn, which makes them safe)
+function opThen(msg, next) { return String(msg || '').replace(/[.\s]+$/, '') + '. ' + next; }
 async function opPillRefresh() {
   try {
     const fresh = await opGet('/config/other-pcs/provider');
@@ -284,16 +310,16 @@ function opAddPc(a) {
       '<button class="primary" onclick="opAddDone()">' + esc(T.done) + '</button></div>';
   }
   if (!a || !a.active) {
-    return '<p class="lm-hint" style="margin:0 0 10px">' + esc(T.hint) + '</p>' + (a && a.expired ? '<div class="vc-warn">' + opDot('warn') + '<span>' + esc(T.expired) + '</span></div>' : '') +
-      (opAddErr ? '<div class="vc-warn">' + opDot('warn') + '<span>' + esc(opAddErr) + '</span></div>' : '') +
+    return '<p class="lm-hint" style="margin:0 0 10px">' + esc(T.hint) + '</p>' + (a && a.expired ? mpWarn(T.expired, { cls: 'vc-warn' }) : '') +
+      (opAddErr ? mpWarn(opLead("Couldn't start pairing", opAddErr), { cls: 'vc-warn' }) : '') +
       '<div class="op-row"><button class="primary" onclick="opAddNew()">' + esc(T.button) + '</button></div>';
   }
-  const ask = a.joinName ? '<div>' + opDot('warn') + '<b>' + esc(a.joinName) + '</b>' + esc(T.joins) + '</div><div class="op-row"><button class="primary" onclick="opAddAnswer(true)">' + esc(T.allow) +
+  const ask = a.joinName ? '<div>' + opDot('none') + '<b>' + esc(a.joinName) + '</b>' + esc(T.joins) + '</div><div class="op-row"><button class="primary" onclick="opAddAnswer(true)">' + esc(T.allow) +
     '</button><button class="ghost" onclick="opAddAnswer(false)">' + esc(T.deny) + '</button></div>' : '';
-  return ask + '<ol class="op-steps"><li>' + esc(T.steps[0]) + '<br><b style="word-break:break-all">' + esc(a.url) + '</b> &nbsp; <button class="ghost" onclick="opCopy(this, \'' + jsq(a.url) + '\')">' + esc(T.copy) + '</button></li>' +
-    '<li>' + esc(T.steps[1]) + '</li><li>' + esc(T.steps[2]) + '</li></ol>' +
+  return ask + mpSteps([esc(T.steps[0]) + '<br><b style="word-break:break-all">' + esc(a.url) + '</b> &nbsp; <button class="ghost" onclick="opCopy(this, \'' + jsq(a.url) + '\')">' + esc(T.copy) + '</button>',
+    esc(T.steps[1]), esc(T.steps[2])]) +
     '<div>' + opDot('none') + '<span class="lm-muted">' + esc(T.waiting) + '</span></div>' +
-    (a.warnNetwork ? '<div class="vc-warn">' + opDot('warn') + '<span>' + esc(T.notSeen) + '</span></div>' : '') +
+    (a.warnNetwork ? mpWarn(T.notSeen, { cls: 'vc-warn' }) : '') +
     opAddOther(a) +
     '<div class="op-row" style="justify-content:space-between"><span class="lm-muted">' + esc(T.works) + '</span><button class="ghost" onclick="opAddNew()">' + esc(T.fresh) + '</button></div>';
 }
@@ -353,6 +379,45 @@ function opCAct(id, program, action, model) {
 }
 // Stop never asks (2026-10-23): Start is right there once it has stopped.
 function opStop(id, program) { opCAct(id, program, 'stop'); }
+// ---- Restart / Shut down / Start on every service row under a device (director 2026-12-03): running -> Restart and Shut down, stopped -> Start. Neither asks (Start is right there).
+// While the call runs, its button says so and is off (and so is its partner): the same words as the Decisions tab's own row (decision_ui.py dcPower).
+const opPowBusy = {};          // "<device id>:<service>" -> 'start' | 'restart' | 'stop' while that call runs
+const opPowLast = {};          // device id -> the models Shut down unloaded from its model engine, so Start loads them again
+function opPowerBtns(id, svc, st) {          // st: 'running' (Restart + Shut down), 'stopped' (Start), 'shut' (only Shut down: a copy runs that isn't the one in use), '' (none)
+  const b = opPowBusy[opUnKey(id, svc)], call = (what, text, cls) => '<button class="' + cls + '" onclick="opSvcPower(\'' + jsq(id) + '\', \'' + jsq(svc) + '\', \'' + what + '\')">' + text + '</button>';
+  const off = text => '<button class="ghost" disabled>' + text + '</button>';
+  if (b === 'start') return '<button class="primary" disabled>Starting...</button>';
+  if (b === 'restart') return off('Restarting...') + off('Shut down');
+  if (b === 'stop') return st === 'shut' ? off('Shutting down...') : off('Restart') + off('Shutting down...');
+  if (st === 'running') return call('restart', 'Restart', 'ghost') + call('stop', 'Shut down', 'ghost');
+  if (st === 'shut') return call('stop', 'Shut down', 'ghost');
+  if (st === 'stopped') return call('start', 'Start', 'primary');
+  return '';
+}
+// The model engine has no switch of its own: its "service" is the models it runs. Shut down unloads every one, Restart unloads and loads the same ones again,
+// and Start loads again what Shut down unloaded (each model is one copy the Courier started and recorded: nothing is stopped by name).
+async function opEnginePower(id, what) {
+  const r = (opState && opState.servers || []).find(x => x.id === id);
+  const p = r && r.report && (r.report.programs || []).find(x => x.id === 'llamacpp');
+  const running = ((p && p.models) || []).filter(m => m.loaded || m.state === 'loading').map(m => m.id);
+  const act = (action, model) => lmPost('/config/other-pcs/courier/action', { id, program: 'llamacpp', action, model });
+  if (what === 'start') { for (const m of (opPowLast[id] || [])) await act('load', m); delete opPowLast[id]; return; }
+  for (const m of running) await act('unload', m);
+  if (what === 'stop') { opPowLast[id] = running; return; }
+  for (const m of running) await act('load', m);
+}
+function opPowerCall(id, svc, what) {
+  if (svc === 'decisions') return lmPost('/config/decisions/' + what, { pc: id });
+  if (svc === 'voice') return lmPost('/config/voice/pc/' + what, { id });
+  if (svc === 'llamacpp') return opEnginePower(id, what);
+  return lmPost('/config/other-pcs/courier/action', { id, program: svc, action: what, model: '' });
+}
+async function opSvcPower(id, svc, what) {
+  const k = opUnKey(id, svc);
+  if (opPowBusy[k]) return;
+  opNote = ''; opPowBusy[k] = what; opRender();
+  await opAct(async () => { try { await opPowerCall(id, svc, what); } finally { delete opPowBusy[k]; } });
+}
 // ---- "Download once": copy a model from this device instead of downloading it again on the other device ----
 function opSend(id, model) {
   opNote = '';
@@ -399,24 +464,24 @@ function opDlForget(id) {                       // the old red lines from earlie
   try { Array.from(document.querySelectorAll('.op-dl-err')).forEach(e => { e.style.display = 'none'; }); } catch (e) {}
 }
 function opDlInput(id, v) { opDlText[id] = v; opDlForget(id); opDlSync(id); }
-// One short plain sentence for what Ollama (through the Courier) answered. Never its own words.
+// One warning line (lead-in · details) for what Ollama (through the Courier) answered about a download of `model`. Never its own words.
 function opOllamaWords(raw, model, pc, version) {
   const t = String(raw || ''), m = String(model || '');
-  const ver = version ? ' (' + version + ')' : '';
-  if (/newer version|requires a newer|upgrade ollama/i.test(t)) return 'This model needs a newer Ollama than ' + pc + ' has' + ver + '.';
-  if (/no space|not enough (disk )?space|disk full|out of space/i.test(t)) return pc + ' doesn\'t have room for this model. Free some space and try again.';
-  if (/cannot connect|connection refused to .*11434|11434|server disconnected|did not answer|didn.t answer|not answering/i.test(t)) return 'Ollama on ' + pc + ' isn\'t answering. Start it and try again.';
-  if (/dial tcp|no such host|i\/o timeout|timed? ?out|lookup |network|unreachable|tls|eof/i.test(t) && !/does not exist/i.test(t)) return pc + ' couldn\'t reach the internet to download it. Check its connection and try again.';
+  const fin = "Couldn't finish `" + m + '`: ', at = '`' + pc + '`', ver = version ? ' (`' + version + '`)' : '';
+  if (/newer version|requires a newer|upgrade ollama/i.test(t)) return 'Ollama update needed · ' + fin + 'it needs a newer Ollama than ' + at + ' has' + ver + '.';
+  if (/no space|not enough (disk )?space|disk full|out of space/i.test(t)) return 'Not enough disk space · ' + fin + at + ' is out of room. Free some space and try again.';
+  if (/cannot connect|connection refused to .*11434|11434|server disconnected|did not answer|didn.t answer|not answering/i.test(t)) return 'Ollama not answering · ' + fin + 'Ollama on ' + at + ' isn\'t answering. Start it and try again.';
+  if (/dial tcp|no such host|i\/o timeout|timed? ?out|lookup |network|unreachable|tls|eof/i.test(t) && !/does not exist/i.test(t)) return 'No internet on ' + pc + ' · ' + fin + at + ' couldn\'t reach the internet. Check its connection and try again.';
   if (/hugging ?face/i.test(t) || (m.indexOf('/') > 0 && !/^hf\.co\//i.test(m) && m.indexOf(':') < 0 && /file does not exist|manifest|not found|pull/i.test(t)))
-    return 'That looks like a Hugging Face name, not an Ollama one.';
+    return 'Not an Ollama name · ' + fin + 'that looks like a Hugging Face name, not an Ollama one.';
   if (/does not exist|manifest|not found|pull model|404|unknown model|invalid model/i.test(t))
-    return "Ollama doesn't have a model with that name. Check the spelling, or pick one from the suggestions." + (version ? ' ' + pc + ' runs Ollama ' + version + '.' : '');
-  return "Ollama couldn't download that model. Check the name and try again.";
+    return 'Model not found · ' + fin + 'check the spelling or pick from suggestions' + (version ? ' (' + at + ' runs Ollama `' + version + '`)' : '') + '.';
+  return "Download didn't finish · Ollama couldn't download `" + m + '`. Check the name and try again.';
 }
 function opOllamaGet(id) {
   const { p } = opOllamaProg(id);
   const v = opOllamaClean(opDlText[id]);
-  if (!v) { opShowError('Type a model name to download it.', true); return; }
+  if (!v) { opShowError('Model name needed · Type a model name to download it.', true); return; }
   if (opOllamaHas(p, v)) return;                                              // already there: nothing to pull again
   delete opDlHide[id + '|' + v];
   opDlText[id] = '';
@@ -445,10 +510,25 @@ function opUnWords(r, program) {
   }
   if (program === 'voice') return { title: 'Uninstall Higgs voice from ' + pc + '?',
     body: 'This removes the voice engine and model from ' + pc + '. Your own voice clips stay. You can install it again any time.' };
-  return { title: 'Uninstall the local decision model from ' + pc + '?',
-    body: 'This removes the model from ' + pc + '. The copied files stay on that device, so setting it up again later is quick. Your other providers are not affected.' };
+  return { title: 'Uninstall decision model?',          // (W1110, Gemini 2026-12-04: the same words as the Decisions tab's own pop-up)
+    body: 'Removes it from ' + pc + '; copied files stay there for later. Other providers aren\'t affected.' };
 }
-function opAskUninstall(id, program) { opUnAsk = { id, program }; opUnDraw(); }
+// What else runs on that device's model engine right now (other_pcs.engine_users_of): the Courier's own `usedBy`, else the decision model when it runs there.
+function opEngUsers(r) {
+  const rep = (r && r.report) || {}, p = (rep.programs || []).find(x => x.id === 'llamacpp') || {}, e = p.engine || {};
+  if (Array.isArray(e.usedBy)) return e.usedBy.filter(Boolean);
+  const d = rep.decisions || {};
+  return ['starting', 'getting_ready', 'ready'].indexOf(d.state) >= 0 ? ['decision model'] : [];
+}
+const OP_ENG_USED = (user, pc) => 'Engine still in use · The ' + user + ' on `' + pc + '` uses this engine. Shut it down on the **Decisions** tab first.';
+const opUnRefused = {};          // device id -> true: Uninstall of its engine was refused up front (the line shows while something still uses it)
+function opAskUninstall(id, program) {
+  if (program === 'llamacpp') {
+    const r = ((opState && opState.servers) || []).find(x => x.id === id);
+    if (r && opEngUsers(r).length) { opUnRefused[id] = true; opRender(); return; }          // refused up front: nothing is asked, stopped or removed
+  }
+  opUnAsk = { id, program }; opUnDraw();
+}
 function opUnClose() { opUnAsk = null; opUnDraw(); }
 function opUnDraw() {
   const box = document.getElementById('opUnModal');
@@ -489,7 +569,7 @@ async function opLogLoad() {
     const r = await fetch('/config/other-pcs/courier/log?id=' + encodeURIComponent(id));
     const d = await r.json().catch(() => ({}));
     if (!opLog || opLog.id !== id) return;
-    if (!r.ok) throw new Error(d.detail || "Couldn't read details.");
+    if (!r.ok) throw new Error(d.detail || "Couldn't read details · MultiProxy couldn't read the technical details.");
     opLog.lines = d.lines || []; opLog.error = '';
   } catch (e) { if (!opLog || opLog.id !== id) return; opLog.lines = null; opLog.error = e.message; }
   opLog.loading = false; opLogDraw();
@@ -505,7 +585,7 @@ function opLogDraw() {
   if (!box) return;
   if (!opLog) { box.style.display = 'none'; box.innerHTML = ''; return; }
   let body;
-  if (opLog.error) body = '<div class="lm-err">' + esc(opLog.error) + '</div>';
+  if (opLog.error) body = opErrLine(opLead("Couldn't read details", opLog.error));
   else if (opLog.loading && !opLog.lines) body = '<div class="lm-muted">Reading details for ' + esc(opNameOf(opLog.id)) + '…</div>';
   else if (!opLog.lines || !opLog.lines.length) body = '<div class="lm-muted">Nothing to show yet.</div>';
   else body = '<pre class="op-log" id="opLogText">' + esc(opLog.lines.join('\n')) + '</pre>';
@@ -516,7 +596,7 @@ function opLogDraw() {
 }
 function opAskNewCode(id) { opCodeAsk = id; opRender(); }
 function opCNewCode(id, name) {
-  opCodeAsk = null;
+  opCodeAsk = null; opCodeOpen[id] = false;
   opAct(async () => { await lmPost('/config/other-pcs/courier/new-code', { id }); opNote = 'Made a new pairing code on ' + name + '. This device already has it.'; });
 }
 
@@ -532,7 +612,7 @@ function opNetForm(r, st) {
   return '<div class="op-row"><input type="text" placeholder="10.8.0.0/16" value="' + esc(opNets[r.id] || '') + '" oninput="opNets[\'' + jsq(r.id) + '\'] = this.value">' +
     '<button class="primary" onclick="opSaveNets(\'' + jsq(r.id) + '\')">Save</button><button class="ghost" onclick="opToggleNets(\'' + jsq(r.id) + '\')">Cancel</button></div>' +
     '<div class="lm-muted">Only needed if your VPN uses addresses outside normal home ranges. Separate them with commas.</div>' +
-    (opRowErr[k] ? '<div class="lm-err">' + esc(opRowErr[k]) + '</div>' : '');
+    (opRowErr[k] ? opErrLine(opRowErr[k]) : '');
 }
 const opCodeOpen = {};        // device id -> the "Change pairing code" input is open
 function opCodeKey(id) { return 'newcode|' + id; }
@@ -543,12 +623,13 @@ function opSetCode(id) {
   delete opRowErr[k];
   opAct(async () => { await lmPost('/config/other-pcs/courier/set-code', { id, code }); delete opCodes[k]; opCodeOpen[id] = false; }, k);
 }
-function opCodeForm(r) {
+function opCodeForm(r, withNew) {
   const k = opCodeKey(r.id);
   return '<div class="op-row"><input type="text" placeholder="Code, like KX7-42M" value="' + esc(opCodes[k] || '') + '" oninput="opCodeInput(\'' + jsq(k) + '\', this.value)">' +
     '<button class="primary" onclick="opSetCode(\'' + jsq(r.id) + '\')">Update code</button>' +
+    (withNew ? '<button class="ghost" onclick="opAskNewCode(\'' + jsq(r.id) + '\')">Make a new one for me</button>' : '') +
     (r.codeChanged ? '' : '<button class="ghost" onclick="opToggleSetCode(\'' + jsq(r.id) + '\')">Cancel</button>') + '</div>' +
-    (opRowErr[k] ? '<div class="lm-err">' + esc(opRowErr[k]) + '</div>' : '');
+    (opRowErr[k] ? opErrLine(opRowErr[k]) : '');
 }
 
 // ---- The Model engine (llama.cpp) row opens into the Local device tab's own screens, scoped to one PC ----
@@ -617,8 +698,8 @@ function opUpdateWords(r) {
   const d = ucDev(r.id), p = ((r.report || {}).programs || []).find(x => x.id === 'llamacpp');
   const courier = d && ucPkgBuild() !== null && ucBehind(d) && d.online === true ? (d.canUpdate ? 'update' : 'manual') : '';
   const engine = p && p.installed ? opEngBehind(r.id, p.version) : '';
-  if (courier === 'manual') return 'Courier needs a manual update';
-  if (courier && engine) return 'Courier and engine updates available';
+  if (courier === 'manual') return 'Courier needs manual update';
+  if (courier && engine) return 'Courier and engine updates';
   if (courier) return 'Courier update available';
   return engine ? 'Engine update available' : '';
 }
@@ -637,9 +718,10 @@ function opEngOverviewLine(id, at) {
   const b = opEngBehind(id, at);
   return b ? '<div class="uc-line"><span class="uc-note">Newer engine available: ' + esc(b) + '</span></div>' : '';
 }
-function opLmSummary(p) {
+function opLmSummary(p, r) {
   const n = (p.models || []).length, m = (p.models || []).filter(x => x.loaded).length;
-  return (p.version ? p.version + ' · ' : '') + n + (n === 1 ? ' model' : ' models') + ', ' + m + ' running';
+  const dec = r && opEngUsers(r).indexOf('decision model') >= 0 ? ', decision model running' : '';          // ("0 models" counts chat models only: the decision model runs on this engine too)
+  return (p.version ? p.version + ' · ' : '') + n + (n === 1 ? ' model' : ' models') + ', ' + m + ' running' + dec;
 }
 // The state the Local device tab's own screens draw, made from that PC's report (same shape as /config/local-models). That PC's card decides the fit dots; no game runs on a model PC, so no Skyrim share.
 function opLmState(r, p) {
@@ -650,11 +732,11 @@ function opLmState(r, p) {
     const err = dls.find(d => d.model === a.id && d.state === 'error' && !opDlHide[id + '|' + a.id]);
     const rowErr = opRowErr[opRowKey(id, p.id, a.id)];
     let download = null;
-    const note = send && send.state === 'paused' ? 'Waiting for ' + opName(r) + ' to answer. It will finish on its own.' : '';
+    const note = send && send.state === 'paused' ? 'Waiting for ' + opName(r) + ' · The copy will finish on its own once ' + opName(r) + ' answers.' : '';
     if (job) download = { state: 'running', percent: job.percent == null ? 0 : job.percent, copy: job.source === 'gaming-pc', note };
     else if (send) download = { state: 'running', percent: send.percent == null ? 0 : send.percent, copy: true, note };
     else if (err) download = { state: 'error', error: err.error };
-    else if (sendErr) download = { state: 'error', error: 'Copy failed: ' + sendErr.message };
+    else if (sendErr) download = { state: 'error', error: opLead('Copy failed', sendErr.message) };
     else if (rowErr) download = { state: 'error', error: rowErr };
     return { id: a.id, name: a.name, blurb: a.blurb || '', vision: !!a.vision, sizeText: lmFmt(a.size_bytes), fit: a.fit, installed: !!a.installed, download,
              copyFrom: !a.installed && !!caps.receive && !!opGamingHas(a.id) };
@@ -703,7 +785,7 @@ function opLmDo(id, verb, a, b, c, d) {
       try { await lmPost('/config/other-pcs/courier/engine', { id, action: 'update', build: want }); }
       catch (e) {
         const m = e.message || '';
-        if (/busy on that device/i.test(m)) opEngNote[id] = 'An update is already running on that device.';          // one is running already (from somewhere else): it keeps its Updating...
+        if (/busy on that device/i.test(m)) opEngNote[id] = 'Update already running · An update is already running on that device.';          // one is running already (from somewhere else): it keeps its Updating...
         else if (/already have the newest/i.test(m)) { delete opEngUpdating[id]; opEngFail[id] = { build: want, why: 'old' }; }          // a Courier that cannot take an exact build: said on the row, not on top
         else if (/could not get b\d+/i.test(m)) { delete opEngUpdating[id]; opEngFail[id] = { build: want, why: 'get' }; }
         else { delete opEngUpdating[id]; opErrOwner = { kind: 'engine', id, want }; opShowError(m); }
@@ -757,7 +839,7 @@ function opFindExtraGo(id) {
   const f = opFind[id]; if (!f) return;
   const el = document.getElementById('opFindExtra_' + id);
   f.extraText = el ? el.value : f.extraText;
-  if (!f.extraText.trim()) { f.error = 'Type the folder to look in, like D:\\AI\\gguf.'; opRender(); return; }
+  if (!f.extraText.trim()) { f.error = 'Folder path needed · Type the folder to look in, like `D:\\AI\\gguf`.'; opRender(); return; }
   opFindLoad(id, f.extraText.trim());
 }
 async function opScanStart(id) {
@@ -790,7 +872,7 @@ function opFindAdd(id) {
     try {
       const d = await lmPost('/config/other-pcs/courier/models/add', { id, paths });
       const n = (d.added || []).length;
-      if (d.problems && d.problems.length) { f.adding = false; f.error = d.problems.map(p => p.message).join(' '); }
+      if (d.problems && d.problems.length) { f.adding = false; f.error = "Couldn't add some files · " + d.problems.map(p => { const t = String(p.message || ''), at = t.indexOf(' · '); return at > 0 ? t.slice(at + 3) : t; }).join(' '); }
       if (n) { opScanStop(id, true); if (!(d.problems && d.problems.length)) delete opFind[id]; opNote = 'Added ' + n + (n === 1 ? ' model' : ' models') + ' on ' + id + '. They stay where they are.'; }
     } finally { if (opFind[id]) opFind[id].adding = false; }
   });
@@ -799,7 +881,7 @@ function opFindPanel(r, p) {
   const f = opFind[r.id];
   const name = esc(opName(r));
   let h = '<div class="op-pick"><div class="lm-muted">Model files already on ' + name + '. They run from where they are, so nothing is copied.</div>';
-  if (f.error) h += '<div class="lm-err" style="margin:8px 0 0">' + esc(f.error) + '</div>';
+  if (f.error) h += opErrLine(opLead("Couldn't scan folder", f.error), '', { attrs: 'style="margin:8px 0 0"' });
   if (f.loading && !f.items.length) h += '<div class="lm-muted" style="margin-top:8px">Looking on ' + name + '…</div>';
   else if (!f.items.length) h += '<div class="lm-muted" style="margin-top:8px">' + (f.scan && f.scan.state === 'running' ? '' :
     'No models found in the usual places. Press Look in another folder or Scan all drives.') + '</div>';
@@ -877,7 +959,7 @@ function opFolderDraw() {
     body += '<div class="op-row"><input type="text" id="opFolderText" value="' + esc(f.text) + '" oninput="opFolderInput(this.value)" onkeydown="if(event.key===\'Enter\')opFolderUse()"></div>' +
       '<div class="lm-muted" style="margin-top:6px">Picking a drive fills in a folder for you. You can also type any folder on ' + esc(opNameOf(f.id)) + '.</div>';
   }
-  if (f.error) body += '<div class="lm-err">' + esc(f.error) + '</div>';
+  if (f.error) body += opErrLine(opLead("Couldn't save folder", f.error));
   box.innerHTML = '<div class="op-modal-box"><h3>Where should new downloads be saved on ' + esc(opNameOf(f.id)) + '?</h3>' + body +
     '<div class="op-btns" style="justify-content:flex-end"><button class="ghost" onclick="opFolderClose()">Cancel</button>' +
     '<button class="primary"' + (f.loading || f.saving ? ' disabled' : '') + ' onclick="opFolderUse()">Use this folder</button></div></div>';
@@ -907,7 +989,7 @@ function opPower(rep) {
   const p = rep && rep.power;
   if (!p || !p.has_battery) return '';
   if (p.plugged_in === true) return '<span class="op-pw" title="Plugged in">🔌</span>';
-  if (p.plugged_in === false) return '<span class="op-pw" title="On battery. Its graphics card slows way down unplugged.">🔋</span>';
+  if (p.plugged_in === false) return '<span class="op-pw" title="Running on battery · Graphics cards slow way down when unplugged.">🔋</span>';
   return '';
 }
 function opFoundLine(f) {
@@ -946,7 +1028,7 @@ function opModelRow(r, p, m) {
   const pct = m.on_card_percent;
   const spill = loaded && pct != null && pct < 100;
   const dot = loading ? 'none' : loaded ? (spill ? 'warn' : 'on') : (m.state === 'error' ? 'off' : 'idle');          // not loaded is nothing wrong: grey; red only for a real problem
-  const tip = loading ? 'Loading' : loaded ? (spill ? 'Loaded, but ' + (100 - pct) + '% spilled into system memory: slower' :
+  const tip = loading ? 'Loading' : loaded ? (spill ? 'Partially in system memory · Loaded, with ' + (100 - pct) + '% spilled into system memory, so replies may be slower.' :
     (pct === 100 ? 'Loaded, all on the graphics card' : 'Loaded')) : 'Downloaded, not loaded';
   let note = '';
   if (loaded && pct === 100) note = ' · all on the graphics card';
@@ -973,8 +1055,8 @@ function opModelRow(r, p, m) {
     '<div class="lm-meta" style="margin-left:17px">Paste into SkyrimNet: <code>' + esc(id + '/' + m.id) + '</code>' + esc(note) +
     ' <button class="copy" onclick="opCopy(this, \'' + jsq(id + '/' + m.id) + '\')">Copy</button>' +
     engineLine +
-    (m.state === 'error' && m.error ? '<div class="lm-err">' + opThen(m.error, 'Try loading it again.') + '</div>' : '') +
-    (rowErr ? '<div class="lm-err">' + (opRowAct[opRowKey(id, p.id, m.id)] === 'load' ? opThen(rowErr, 'Try loading it again.') : esc(rowErr)) + '</div>' : '') + '</div></div>' +
+    (m.state === 'error' && m.error ? opErrLine(opLead("Couldn't load model", opThen(m.error, 'Try loading it again.'))) : '') +
+    (rowErr ? opErrLine(opRowAct[opRowKey(id, p.id, m.id)] === 'load' ? opLead("Couldn't load model", opThen(rowErr, 'Try loading it again.')) : rowErr) : '') + '</div></div>' +
     '<div class="op-btns">' + right + '</div></div>';
 }
 function opSpeed(bps) { return bps ? ' · ' + (bps >= 1e6 ? Math.round(bps / 1e6) + ' MB/s' : Math.round(bps / 1e3) + ' KB/s') : ''; }
@@ -982,7 +1064,7 @@ function opCopyRow(r, p, d) {
   const job = opSendJob(r, d.model);
   const waiting = job && job.state === 'paused';
   const pct = d.percent == null ? 0 : d.percent;
-  const line = waiting ? 'Waiting for ' + esc(opName(r)) + ' to answer. It will finish on its own.'
+  const line = waiting ? 'Waiting for ' + esc(opName(r)) + ' · The copy will finish on its own once ' + esc(opName(r)) + ' answers.'
     : 'Copying from this device… ' + (d.done / 1e9).toFixed(1) + ' of ' + lmFmt(d.total) + opSpeed(d.speed_bps);
   return '<div class="op-m"><div style="min-width:0"><div class="lm-name">' + opDot('none') + esc(d.model) + '</div>' +
     '<div class="lm-meta" style="margin-left:17px">' + line + '</div><div class="lm-bar" style="margin-left:17px"><i style="width:' + pct + '%"></i></div></div>' +
@@ -1026,29 +1108,35 @@ function opProgramBlock(r, p) {
     if (p.state === 'stopped') extra = 'isn\'t serving models right now';
   }
   const blocked = (p.notes || []).length > 0 && p.id === 'lmstudio';           // its command-line tool wasn't found: buttons would only fail
-  if (!blocked && caps.start && p.state === 'stopped') btn = '<button class="primary" onclick="opCAct(\'' + jsq(id) + '\', \'' + jsq(p.id) + '\', \'start\')">Start ' + esc(p.name) + '</button>';
+  if (!blocked && caps.start && p.state === 'stopped') btn = '<button class="primary" onclick="opCAct(\'' + jsq(id) + '\', \'' + jsq(p.id) + '\', \'start\')">Start</button>';
   else if (!blocked && (caps.stop || caps.restart) && p.state !== 'stopped') {
-    {
-      btn = caps.stop ? '<button class="ghost" onclick="opStop(\'' + jsq(id) + '\', \'' + jsq(p.id) + '\')">Stop ' + esc(p.name) + '</button>'
-        : '<button class="ghost" onclick="opCAct(\'' + jsq(id) + '\', \'' + jsq(p.id) + '\', \'restart\')">Restart ' + esc(p.name) + '</button>';   // no Stop on that program: Restart is all there is
-    }
+    if (caps.stop && caps.restart) btn = opPowerBtns(id, p.id, 'running');           // running: Restart and Shut down, as on every service row
+    else btn = caps.stop ? '<button class="ghost" onclick="opStop(\'' + jsq(id) + '\', \'' + jsq(p.id) + '\')">Shut down</button>'
+        : '<button class="ghost" onclick="opCAct(\'' + jsq(id) + '\', \'' + jsq(p.id) + '\', \'restart\')">Restart</button>';   // no Stop on that program: Restart is all there is
   }
   const lmShow = p.id === 'llamacpp' && Array.isArray(p.available);        // a Courier that can't manage models yet keeps the row as it is
   const lmOpen = lmShow && !!opLmOpen[id];
   if (lmShow) {
-    btn = '<button class="ghost" onclick="opLmToggle(\'' + jsq(id) + '\')">' + (lmOpen ? 'Hide' : 'Show') + '</button>';
-    extra = opLmSummary(p);
+    const runs = ['ready', 'busy', 'loading'].includes(p.state), back = !runs && (opPowLast[id] || []).length > 0;          // (Start only brings back what Shut down unloaded: a first model is loaded from Show)
+    btn = opPowerBtns(id, 'llamacpp', runs ? 'running' : back ? 'stopped' : '') +
+      '<button class="ghost" onclick="opLmToggle(\'' + jsq(id) + '\')">' + (lmOpen ? 'Hide' : 'Show') + '</button>';
+    extra = opLmSummary(p, r);
   }
   if (p.id === 'ollama' && p.running && !opDlOpen[id]) btn += '<button class="ghost" onclick="opDlToggle(\'' + jsq(id) + '\')">Add a model</button>';
   if (p.id === 'llamacpp' && opEngUpdating[id]) { dot = 'warn'; btn = ''; extra = 'Updating\u2026'; }
   else if (p.id === 'llamacpp' && opUnBusy[opUnKey(id, 'llamacpp')]) { dot = 'warn'; btn = ''; extra = 'Uninstalling'; }
-  else if (p.id === 'llamacpp' && (p.engine || {}).removable && !(p.downloads || []).some(d => d.state === 'running')) btn += '<button class="ghost" onclick="opAskUninstall(\'' + jsq(id) + '\', \'llamacpp\')">Uninstall</button>';
+  else if (p.id === 'llamacpp' && (p.engine || {}).removable && !(p.downloads || []).some(d => d.state === 'running')) btn += '<button class="ghost lc-del" onclick="opAskUninstall(\'' + jsq(id) + '\', \'llamacpp\')">Uninstall</button>';
   const name = p.id === 'llamacpp' ? 'Model engine (llama.cpp)' : esc(p.name);
-  let h = '<div class="op-prog"' + (p.id === 'llamacpp' ? ' id="' + opEngRowId(id) + '"' : '') + '>' + opDot(dot, p.state) + '<b>' + name + ver + '</b>' + (extra ? ' <span class="lm-muted">' + esc(extra) + '</span>' : '') +
+  let h = '<div class="op-prog"' + (p.id === 'llamacpp' ? ' id="' + opEngRowId(id) + '"' : '') + '>' + opDot(dot, p.state) + '<b>' + name + ver + '</b>' + (extra ? ' <span class="lm-muted' + (lmShow ? ' op-sum" title="' + esc(extra) : '') + '">' + esc(extra) + '</span>' : '') +
     '<span class="op-grow"></span>' + btn;
-  if (blocked) h += '<div class="lm-err op-note">' + opThen(p.notes[0], 'Check Help to fix this on that device.') + '</div>';
-  if (p.stop_note) h += '<div class="lm-err op-note">Couldn\'t stop the program. Restart the other device.</div>';
-  if (p.error && p.state === 'error') h += '<div class="lm-err op-note">' + esc(p.error) + '</div>';
+  if (blocked) h += opErrLine(opLead('LM Studio tool missing', opThen(p.notes[0], 'Check **Help** to fix this on that device.')), 'op-note');
+  if (p.stop_note) h += opErrLine("Couldn't stop program · Restart the other device to stop it.", 'op-note');
+  if (p.error && p.state === 'error') h += opErrLine(opLead('Program error', p.error), 'op-note');
+  if (p.id === 'llamacpp' && opUnRefused[id]) {
+    const users = opEngUsers(r);
+    if (users.length) h += mpWarn(OP_ENG_USED(users[0], opName(r)), { cls: 'lm-warn op-note' });
+    else delete opUnRefused[id];                                    // (nothing uses it any more: the line goes, the next Uninstall asks as usual)
+  }
   h += '</div>';
   if (lmOpen) h += opLmBlock(r, p);
   else if (lmShow && r.online === true && p.installed) {        // closed: the newer-engine line and its button still show here (asked once per build, never automatic)
@@ -1062,14 +1150,15 @@ function opProgramBlock(r, p) {
       const inReport = (p.downloads || []).some(d => d.source === 'gaming-pc' && d.model === j.model);
       if (!inReport && (j.state === 'sending' || j.state === 'paused'))
         h += opCopyRow(r, p, { model: j.name || j.model, done: j.done, total: j.total, percent: j.percent, speed_bps: j.speed_bps });
-      else if (j.state === 'error') h += '<div class="op-m"><div class="lm-err">Copying ' + esc(j.name || j.model) + ' didn\'t finish: ' + esc(j.message) + '</div></div>';
+      else if (j.state === 'error') h += '<div class="op-m">' + opErrLine(opFrame("Copy didn't finish", "Couldn't finish copying `" + (j.name || j.model) + '`: ', j.message)) + '</div>';
     });
   }
   (p.downloads || []).forEach(d => {
     if (d.state === 'running') h += opDownloadRow(r, p, d);
     else if (d.state === 'error' && !opDlHide[id + '|' + d.model]) {
-      const why = p.id === 'ollama' ? opOllamaWords(d.error, d.model, opName(r), p.version) : d.error;       // Ollama's own words never reach the screen
-      h += '<div class="op-m op-dl-err"><div class="lm-err">Download of ' + esc(d.model) + ' didn\'t finish: ' + esc(why) + '</div></div>';
+      const line = p.id === 'ollama' ? opOllamaWords(d.error, d.model, opName(r), p.version)       // Ollama's own words never reach the screen
+        : opFrame("Download didn't finish", "Couldn't finish `" + d.model + '`: ', d.error);
+      h += '<div class="op-m op-dl-err">' + opErrLine(line) + '</div>';
     }
   });
   if (p.id === 'ollama' && p.running && opDlOpen[id]) {
@@ -1085,7 +1174,7 @@ function opCourierBody(r) {
   const rep = r.report;
   if (!rep) {
     const lk = r.lastKnownVoice;          // what the device last said about its voice: shown muted, with no buttons, until it answers (never a default voice)
-    return lk && lk.name ? '<div class="op-prog">' + opDot('idle', '') + '<b>' + esc(lk.name) + '</b> <span class="lm-muted">last known</span></div><div class="lm-muted op-ro">Waiting for ' + esc(opName(r)) + ' to come online</div>'
+    return lk && lk.name ? '<div class="op-prog">' + opDot('idle', '') + '<b>' + esc(lk.name) + '</b> <span class="lm-muted">last known</span></div><div class="lm-muted op-ro">Waiting for ' + esc(opName(r)) + '</div>'
                          : '<div class="lm-muted op-ro">Checking ' + esc(opName(r)) + '…</div>';
   }
   let h = opSteps(['If the device has no models, press Show on Model engine (llama.cpp) to download one (or press Add it here… to use an existing file).',
@@ -1097,27 +1186,28 @@ function opCourierBody(r) {
   if (typeof ccPcRow === 'function') h += ccPcRow(r);               // Claude with the player's own subscription, one more (claude_ui.py)
   if (typeof cpPcRow === 'function') h += cpPcRow(r);               // and Copilot, the same kind of row (copilot_ui.py)
   const st = rep.settings || {};
-  h += '<div class="op-set">' + (st.models_folder ? '<span class="op-models">Models are saved in <code>' + esc(st.models_folder) + '</code> <button class="ghost" onclick="opFolderOpen(\'' + jsq(r.id) + '\', \'\')">Change…</button></span>' : '') + '<label><input type="checkbox"' + (st.keep_awake ? ' checked' : '') + ' onchange="opCSet(\'' + jsq(r.id) + '\', \'keep_awake\', this.checked)">Keep this device awake</label>';
+  h += '<div class="op-set"><div class="op-line">' + (st.models_folder ? '<span class="op-models">Models are saved in <code>' + esc(st.models_folder) + '</code> <button class="ghost" onclick="opFolderOpen(\'' + jsq(r.id) + '\', \'\')">Change…</button></span>' : '') + '<label><input type="checkbox"' + (st.keep_awake ? ' checked' : '') + ' onchange="opCSet(\'' + jsq(r.id) + '\', \'keep_awake\', this.checked)">Keep this device awake</label>';
   if (st.start_with_windows_supported) h += '<label><input type="checkbox"' + (st.start_with_windows ? ' checked' : '') + ' onchange="opCSet(\'' + jsq(r.id) + '\', \'start_with_windows\', this.checked)">Start with Windows</label>';
+  h += '</div><div class="op-line">';
   if (opCodeAsk === r.id) {
     const q = (opState && opState.newCodeConfirm) || { question: '', cancel: 'Cancel', confirm: 'Make new code' };
     h += '<span class="op-confirm">' + esc(q.question) + '</span><span class="op-btns"><button class="ghost" onclick="opAskNewCode(null)">' + esc(q.cancel) + '</button>' +
       '<button onclick="opCNewCode(\'' + jsq(r.id) + '\', \'' + jsq(opName(r)) + '\')">' + esc(q.confirm) + '</button></span>';
-  } else h += '<button class="ghost" onclick="opAskNewCode(\'' + jsq(r.id) + '\')">Make a new pairing code…</button>' +
-    '<button class="ghost" onclick="opToggleSetCode(\'' + jsq(r.id) + '\')">Change pairing code…</button>' +
+  } else h += '<button class="ghost" onclick="opToggleSetCode(\'' + jsq(r.id) + '\')">Change pairing code…</button>' +
     '<button class="ghost" onclick="opToggleNets(\'' + jsq(r.id) + '\', ' + esc(JSON.stringify(st.private_networks || [])) + ')">Other VPN or Tailscale networks…</button>' +
     (opHiddenCount(r) ? '<button class="ghost" onclick="opShowHiddenToggle(\'' + jsq(r.id) + '\')">' + (opShowHidden[r.id] ? 'Hide them again' : 'Show hidden programs') + '</button>' : '') +
     '<button class="ghost" onclick="opOpenLog(\'' + jsq(r.id) + '\')">Log</button>';
-  if (st.keep_awake && st.keep_awake_active === false) h += '<span class="lm-err" style="margin:0">Couldn\'t keep this device awake. Check its Windows power settings.</span>';
-  h += '</div>';
-  if (opCodeOpen[r.id]) h += opCodeForm(r);
+  if (st.keep_awake && st.keep_awake_active === false) h += opErrLine("Couldn't keep device awake · Check Windows power settings on this device.", '', { tag: 'span', attrs: 'style="margin:0"' });
+  h += '</div></div>';
+  if (opCodeOpen[r.id]) h += opCodeForm(r, true);
   if (opNetOpen[r.id]) h += opNetForm(r, st);
   return h;
 }
 function opReadOnlyBody(r) {
   let h = opSteps(['Press the link to jump to Add a device.', 'Follow the Add a device steps on that device.', 'Remove this old entry after the new one is paired.']);
-  if (r.kind === 'multiproxy') h += '<div class="lm-muted op-ro">' + esc(opName(r)) + ' is running an old version. Install MultiProxy Courier there to manage it from here. <span class="lm-link" onclick="opGoAdd()">Jump to Add a device</span></div>';
-  else h += '<div class="lm-muted op-ro">' + esc(opName(r)) + ' was added by network address. Install MultiProxy Courier there to manage it from here. <span class="lm-link" onclick="opGoAdd()">Jump to Add a device</span></div>';
+  const jump = '<span class="lm-link" onclick="opGoAdd()">Jump to Add a device</span>';
+  if (r.kind === 'multiproxy') h += mpWarn('Old version on ' + opName(r) + ' · Install MultiProxy Courier on `' + opName(r) + '` to manage it from here.', { cls: 'op-ro', after: jump });
+  else h += '<div class="lm-muted op-ro">Added by address · Install MultiProxy Courier on ' + esc(opName(r)) + ' to manage it from here. ' + jump + '</div>';          // (a plain status, not a warning)
   if (!r.models.length) return h + '<div class="lm-muted op-ro">No models listed.</div>';
   r.models.forEach(m => {
     const dot = (m.state === 'running' || m.state === 'starting') ? 'on' : 'idle';
@@ -1130,25 +1220,36 @@ function opReadOnlyBody(r) {
 // ---- Update Courier (the signed Courier update the main device carries; courier_update_sender.py) ------------------------------------------------
 // One shared picture of "which device is behind and how its update is going" for the Other devices tab and the places that say a Courier is too old (the Decisions and
 // Voice rows). It comes with the Other devices state, or from /config/other-pcs/courier/update when another tab needs it; a timer runs only while an update is under way.
-let ucInfo = null, ucTimer = null, ucLoading = false;
+let ucInfo = null, ucTimer = null, ucLoading = false, ucSeq = 0;          // (ucSeq: counts each new picture of the updates, so a click is only settled by news that came after it)
 const ucErr = {};             // per device: the sentence the server gave when a start was refused
+// Pressed and not yet showing as begun: the button stays put, reads "Updating..." and is off, until the device's status takes over (2026-12-03: it used to vanish at once, then
+// nothing showed for 10 to 20 seconds). Per device { at: when pressed, seq: the picture the start was answered in, label: the word the button had }.
+const ucPend = {};
+let ucAllPend = null;          // the same for Update all
+const UC_PEND_MS = 30000;      // a press that never shows up as begun lets go after this (the button comes back)
+const UC_BUSY_WORD = 'Updating...';
 function ucAdopt(s) {
+  ucSeq++;
   const devs = {};
   (s.servers || []).forEach(r => { if (r.kind === 'courier') devs[r.id] = { build: r.courierBuild == null ? null : r.courierBuild, canUpdate: !!r.canUpdate, online: r.online, job: r.update || null }; });
   const cu = s.courierUpdate || {};
   ucInfo = { package: cu.package || { ok: false, build: null }, devices: devs, eligible: cu.eligible || [], allRunning: !!cu.allRunning };
 }
 function ucActive() {
-  return !!ucInfo && (ucInfo.allRunning || Object.values(ucInfo.devices).some(d => d.job && (d.job.state === 'sending' || d.job.state === 'installing')));
+  if (Object.keys(ucPend).length || ucAllPend) return true;          // (a press waiting to show as begun: keep asking)
+  return !!ucInfo && (ucInfo.allRunning || Object.values(ucInfo.devices).some(d => d.job && (d.job.state === 'sending' || d.job.state === 'installing' || d.job.state === 'busy')));          // (busy: it waits for the device to be free and updates then, so the row follows it)
 }
 function ucPkgBuild() { return ucInfo && ucInfo.package && ucInfo.package.ok ? ucInfo.package.build : null; }
 function ucDev(id) { return (ucInfo && ucInfo.devices && ucInfo.devices[id]) || null; }
-function ucBehind(d) { const b = ucPkgBuild(); return b !== null && !!d && (d.build == null || d.build < b); }
+// An update is only ever on offer to a device that is ONLINE and said it is behind (an offline device may have been updated since: we cannot know).
+function ucBehind(d) { const b = ucPkgBuild(); return b !== null && !!d && d.online === true && (d.build == null || d.build < b); }
+// An offline device whose last reported build is older than the one on offer: a quiet note, never an offer.
+function ucLastSeenOld(d) { const b = ucPkgBuild(); return b !== null && !!d && d.online === false && d.build != null && d.build < b; }
 function ucPaneShown(id) { const el = document.getElementById(id); return !!el && el.style.display !== 'none'; }
 async function ucLoad() {
   if (ucLoading) return;
   ucLoading = true;
-  try { ucInfo = await (await fetch('/config/other-pcs/courier/update')).json(); } catch (e) { /* the page keeps what it had */ }
+  try { ucInfo = await (await fetch('/config/other-pcs/courier/update')).json(); ucSeq++; } catch (e) { /* the page keeps what it had */ }
   ucLoading = false;
   ucRedraw();
   ucSchedule();
@@ -1165,46 +1266,80 @@ function ucSchedule() {
   ucTimer = setTimeout(() => { if (!document.hidden) ucLoad(); else ucSchedule(); }, 1500);
 }
 function ucEnsure() { if (!ucInfo && !ucLoading) ucLoad(); }
-function ucWhy(id, code, name) {          // the short reason after "Update failed: "
-  const b = (ucDev(id) || {}).build;
+function ucWhy(id, code, name) {          // the whole line for a failed update: a short lead-in, then the details (`values` are chips)
+  const b = (ucDev(id) || {}).build, n = '`' + name + '`';
   const m = {
-    bad_signature: "The update file isn't trusted.",
-    bad_package: 'the update file is damaged.',
-    not_newer: name + ' is already up to date.',
-    no_space: 'not enough disk space on ' + name + '.',
-    runtime_changed: name + ' needs a manual update this time.',
-    rolled_back: name + " didn't answer and was put back to " + (b == null ? 'the old version' : '1.' + b) + '.',
-    no_package: 'No update file here.',
-    update_failed: "The update didn't go through."
+    bad_signature: "Update file not trusted · Update stopped because the update file isn't trusted.",
+    bad_package: 'Update file damaged · Update stopped because the update file is damaged.',
+    not_newer: 'Already up to date · ' + n + ' is already on the newest version.',
+    no_space: 'Not enough disk space · Update failed: not enough free space on ' + n + '.',
+    runtime_changed: 'Manual update needed · ' + n + ' needs to be updated on that device this time.',
+    rolled_back: 'Update rolled back · ' + n + " didn't answer after updating and was restored to " + (b == null ? 'the old version' : '`1.' + b + '`') + '.',
+    no_package: "No update file found · There isn't an update file here.",
+    update_failed: "Update didn't go through · The update couldn't be completed."
   };
   return m[code] || m.update_failed;
 }
-// The whole failure line for a job: a device that never came back says so in its own words, every other reason follows "Update failed: ".
+// The whole failure line for a job (plain words with a lead-in, drawn by mpWarn): a device that never came back says so in its own words.
 function ucFailText(id, job, name) {
-  if (job.code === 'unreachable') return esc(name) + " didn't come back after the update. Check it is turned on and Courier is running.";
-  return 'Update failed: ' + esc(ucWhy(id, job.code, name));
+  if (job.code === 'unreachable') return name + " didn't come back · Didn't reconnect after updating. Check that `" + name + '` is on and Courier is running.';
+  return ucWhy(id, job.code, name);
 }
 function ucOldText(d) {
-  return (d.build == null ? 'This Courier' : '1.' + d.build) + ' is too old to update from here. Update it on that device once.';
+  return 'Manual update needed · ' + (d.build == null ? 'This Courier' : '`1.' + d.build + '`') + ' is too old to update from here. Update it on that device once.';
 }
+// A failure line that is a plain status, not a warning (Gemini, 2026-12-04): "already up to date".
+function ucIsStatus(job) { return !!job && job.code === 'not_newer'; }
 async function ucStart(id, anyway) {
   delete ucErr[id];
-  try { await lmPost('/config/other-pcs/courier/update', { id, anyway: !!anyway }); } catch (e) { ucErr[id] = e.message; }
+  const held = !anyway;          // (Update anyway sits on the busy line, whose own words already say what happens)
+  const was = (ucDev(id) || {}).job;
+  if (held) { ucPend[id] = { at: Date.now(), seq: Infinity, label: was && was.state === 'failed' ? 'Try again' : 'Update Courier' }; ucRedraw(); }          // the button says Updating... right away
+  try { await lmPost('/config/other-pcs/courier/update', { id, anyway: !!anyway }); if (ucPend[id]) ucPend[id].seq = ucSeq; }
+  catch (e) { ucErr[id] = e.message; delete ucPend[id]; }          // refused: the button comes back with the reason, as before
   if (ucPaneShown('paneOther') && typeof opRefresh === 'function') { await opRefresh(false); opSchedule(); } else await ucLoad();     // (the tab's own timer, now faster)
   ucSchedule();
 }
 async function ucAll() {
-  try { await lmPost('/config/other-pcs/courier/update/all', {}); } catch (e) { if (typeof opShowError === 'function') { opErrOwner = { kind: 'courier', id: '*' }; opShowError(e.message); } }
+  ucAllPend = { at: Date.now(), seq: Infinity }; ucRedraw();
+  try { await lmPost('/config/other-pcs/courier/update/all', {}); if (ucAllPend) ucAllPend.seq = ucSeq; }
+  catch (e) { ucAllPend = null; if (typeof opShowError === 'function') { opErrOwner = { kind: 'courier', id: '*' }; opShowError(e.message); } }
   if (ucPaneShown('paneOther') && typeof opRefresh === 'function') { await opRefresh(false); opSchedule(); } else await ucLoad();
   ucSchedule();
+}
+// Does this device's button still read "Updating..."? From the press until the update shows as begun on the page: while it is sent (no other status says so yet), and while
+// it installs until the device's Status says "Updating Courier" (`statusShows`: the Overview passes its row's own word; elsewhere unknown). Busy, a failure, a refusal, or
+// the update gone (done or cancelled) let go at once; a press that never shows up lets go after UC_PEND_MS.
+function ucHeld(id, job, statusShows) {
+  const p = ucPend[id], st = job && job.state;
+  if (st === 'sending') return true;
+  if (st === 'installing') { if (statusShows === false) return true; delete ucPend[id]; return false; }
+  if (!p) return false;
+  const news = ucSeq > p.seq;          // (a picture from before the start was answered may still show an old failure: only newer news settles it; no update at all then means it already ended)
+  if (news || ucErr[id] || Date.now() - p.at > UC_PEND_MS) { delete ucPend[id]; return false; }
+  return true;
+}
+function ucHeldLabel(id) { return (ucPend[id] && ucPend[id].label) || 'Update Courier'; }          // (the word it had, so its width is kept)
+// The button, off, in the same place and size, while it is held.
+function ucBusyBtn(label, cls) {
+  return '<button class="' + (cls ? cls + ' ' : '') + 'uc-btn" data-alt="' + esc(label) + '" disabled><span>' + UC_BUSY_WORD + '</span></button>';
+}
+// Update all (shown from two devices behind): it reads "Updating..." from the press until the run shows as begun (then it goes, as before, and each device's own row takes over).
+function ucAllBtn(n) {
+  const a = ucAllPend;
+  if (a && ((ucSeq > a.seq) || Date.now() - a.at > UC_PEND_MS)) ucAllPend = null;          // (news after the press: running, or already over)
+  const label = 'Update all (' + n + ')';
+  if (ucAllPend) return ucBusyBtn(label, 'primary');
+  return n >= 2 ? '<button class="primary uc-btn" data-alt="' + UC_BUSY_WORD + '" onclick="ucAll()"><span>' + esc(label) + '</span></button>' : '';
 }
 async function ucCancel(id) {
   try { await lmPost('/config/other-pcs/courier/update/cancel', { id }); } catch (e) { /* it finished first */ }
   if (typeof opRefresh === 'function') await opRefresh(false);
 }
+const UC_BUSY_WAIT = name => 'Device busy, waiting · ' + name + " is busy and will update as soon as it's free.";          // (a plain status: MultiProxy asks it again every few seconds and updates it then, no second click)
 const UC_ANYWAY_HELP = 'Update anyway stops what the device is doing. A model download can be started again later, and a voice line is made again.';
 function ucBtn(id, label, anyway, cls) {
-  return '<button' + (cls ? ' class="' + cls + '"' : '') + (anyway ? ' title="' + esc(UC_ANYWAY_HELP) + '"' : '') + ' onclick="event.stopPropagation(); ucStart(\'' + jsq(id) + '\'' + (anyway ? ', true' : '') + ')">' + esc(label) + '</button>';
+  return '<button class="' + (cls ? cls + ' ' : '') + 'uc-btn" data-alt="' + UC_BUSY_WORD + '"' + (anyway ? ' title="' + esc(UC_ANYWAY_HELP) + '"' : '') + ' onclick="event.stopPropagation(); ucStart(\'' + jsq(id) + '\'' + (anyway ? ', true' : '') + ')"><span>' + esc(label) + '</span></button>';
 }
 // The whole line under a device's name on the Other devices tab (empty when there is nothing to say: no "up to date" line).
 function ucRow(r) {
@@ -1212,47 +1347,80 @@ function ucRow(r) {
   const d = ucDev(r.id), pkg = ucPkgBuild();
   if (!d) return '';
   const name = opName(r), job = d.job, id = r.id;
+  const rs = ucRestartWords(d.restart);
   if (job && (job.state === 'sending' || job.state === 'installing')) {
     const sending = job.state === 'sending';
-    return '<div class="uc-line"><span class="uc-note">Updating to 1.' + job.to + '</span><div class="lm-bar' + (sending ? '' : ' uc-indet') + '"><i' + (sending ? ' style="width:' + job.percent + '%"' : '') + '></i></div>' +
+    return '<div class="uc-line"><span class="uc-note">Updating to 1.' + job.to + (rs ? ' · ' + esc(rs) : '') + '</span><div class="lm-bar' + (sending ? '' : ' uc-indet') + '"><i' + (sending ? ' style="width:' + job.percent + '%"' : '') + '></i></div>' +
       (sending ? '<button onclick="event.stopPropagation(); ucCancel(\'' + jsq(id) + '\')">Cancel</button>' : '') + '</div>';
   }
+  if (rs && d.restart.phase === 'restarting') return '<div class="uc-line"><span class="uc-note">Updated · ' + esc(rs) + '</span><div class="lm-bar uc-indet"><i></i></div></div>';          // (the same line and bar until they run: then it goes, as the update line always did)
+  if (ucHeld(id, job)) return '<div class="uc-line"><span class="uc-note uc-r">1.' + pkg + ' available</span>' + ucBusyBtn(ucHeldLabel(id), 'primary') + '</div>';          // pressed, not begun yet: the same line, the button off
   if (job && job.state === 'busy') {
-    return '<div class="uc-line"><span class="uc-note uc-r">' + esc(name) + ' is busy. Update when it finishes.</span>' + ucBtn(id, 'Update anyway', true) + '</div>';
+    return '<div class="uc-line"><span class="uc-note uc-r">' + esc(UC_BUSY_WAIT(name)) + '</span>' + ucBtn(id, 'Update anyway', true) + '</div>';
   }
-  const failed = job && job.state === 'failed';
-  const failLine = failed ? '<div class="vc-warn uc-fail">' + opDot('warn') + '<span>' + ucFailText(id, job, name) + '</span></div>'
-    : (ucErr[id] ? '<div class="vc-warn uc-fail">' + opDot('warn') + '<span>' + esc(ucErr[id]) + '</span></div>' : '');
+  const upToDate = r.online === true && d.reported !== false && !ucBehind(d) && !ucLastSeenOld(d);          // answering and not behind: an old failure or refusal no longer applies
+  if (upToDate) delete ucErr[id];
+  const failed = job && job.state === 'failed' && !upToDate;
+  const failLine = failed ? (ucIsStatus(job) ? '<div class="lm-muted uc-fail">' + esc(mpWarnPlain(ucFailText(id, job, name))) + '</div>' : mpWarn(ucFailText(id, job, name), { cls: 'vc-warn uc-fail' }))
+    : (ucErr[id] && !upToDate ? mpWarn(opLead("Couldn't start update", ucErr[id]), { cls: 'vc-warn uc-fail' }) : '');
+  if (ucLastSeenOld(d)) return '<div class="uc-line"><span class="uc-note">Last seen on 1.' + d.build + '</span>' + failLine + '</div>';
   if (!ucBehind(d)) return failLine ? '<div class="uc-line">' + failLine + '</div>' : '';
-  if (r.online === false) return '<div class="uc-line"><span class="uc-note">1.' + pkg + ' available</span>' + failLine + '</div>';
-  if (r.online !== true) return '';
-  if (!d.canUpdate) return '<div class="uc-line"><span class="uc-note">' + esc(ucOldText(d)) + '</span></div>';
+  if (r.online !== true || d.reported === false) return '';          // (a device that has not sent its report yet: nothing to say, never "too old")
+  if (!d.canUpdate) return '<div class="uc-line">' + mpWarn(ucOldText(d), { tag: 'span', cls: 'uc-note' }) + '</div>';
   return '<div class="uc-line"><span class="uc-note uc-r">1.' + pkg + ' available</span>' + failLine + ucBtn(id, failed ? 'Try again' : 'Update Courier', false, 'primary') + '</div>';
 }
+// What starts again after a device's Courier update (the same words as courier_restarts.note_text): "voice and decisions restart after", then "voice and decisions restarting".
+function ucRestartWords(r) {
+  if (!r || !r.words) return '';
+  return r.phase === 'before' ? r.words + (r.many ? ' restart after' : ' restarts after') : r.words + ' restarting';
+}
 // For the Decisions and Voice rows: the same help in a few words (text) and the button, so a row that says a Courier is too old can fix it.
-function ucInline(id, name) {
+// `statusShows`: whether the device's own Status already says "Updating Courier" (the Overview knows; elsewhere leave it out).
+function ucInline(id, name, statusShows) {
   ucEnsure();
   const d = ucDev(id), pkg = ucPkgBuild();
-  if (!d || pkg === null || !ucBehind(d) || d.online !== true) return { text: '', btn: '' };
+  if (!d || pkg === null || !ucBehind(d) || d.online !== true || d.reported === false) { delete ucPend[id]; return { text: '', btn: '' }; }
   const job = d.job;
+  if (ucHeld(id, job, statusShows)) return { text: '', btn: ucBusyBtn(ucHeldLabel(id), 'primary') };          // pressed, not begun on the page yet: the button stays, off
   if (job && (job.state === 'sending' || job.state === 'installing')) return { text: 'Updating to 1.' + job.to, btn: '' };
-  if (job && job.state === 'busy') return { text: esc(name) + ' is busy. Update when it finishes.', btn: ucBtn(id, 'Update anyway', true) };
+  if (job && job.state === 'busy') return { text: esc(UC_BUSY_WAIT(name)), btn: ucBtn(id, 'Update anyway', true), notice: true };
   const failed = job && job.state === 'failed';
-  const text = failed ? ucFailText(id, job, name) : (ucErr[id] ? esc(ucErr[id]) : '');
-  if (!d.canUpdate) return { text: esc(ucOldText(d)), btn: '' };
-  return { text, btn: ucBtn(id, failed ? 'Try again' : 'Update Courier', false, 'primary') };
+  const text = esc(mpWarnPlain(failed ? ucFailText(id, job, name) : (ucErr[id] ? opLead("Couldn't start update", ucErr[id]) : '')));          // (plain words here: the other tabs draw them in their own line)
+  if (!d.canUpdate) return { text: esc(mpWarnPlain(ucOldText(d))), btn: '', notice: true };
+  return { text, btn: ucBtn(id, failed ? 'Try again' : 'Update Courier', false, 'primary'), notice: !!text };
 }
 // The Overview's line under a device (the same words and the same button as above; empty when the device is up to date): "1.8 available" right beside Update Courier.
-function ucOverviewLine(id, name) {
-  const u = ucInline(id, name);
-  if (!u.text && !u.btn) return '';
-  const d = ucDev(id), job = d && d.job, bad = !!(job && job.state === 'failed') || !!ucErr[id];
+// It comes in two parts so a notice is never squashed: `cell` is the short thing for the narrow action cell ("1.8 available" or "Updating to 1.8", and the button); `notice` is any sentence (a failure, busy, too old, a refusal), drawn full width in its own row under the machine in the page's one amber warning line.
+function ucOverviewParts(id, name, statusShows) {
+  const u = ucInline(id, name, statusShows);
+  if (!u.text && !u.btn) return { cell: '', notice: '' };
+  if (u.notice) return { cell: u.btn ? '<div class="uc-line">' + u.btn + '</div>' : '', notice: '<div class="vc-warn uc-fail">' + opDot('warn') + '<span>' + u.text + '</span></div>', warn: u.text };          // (`warn`: the sentence alone, already made safe, for the Overview's device line)
   const text = u.text || '1.' + ucPkgBuild() + ' available';
-  return '<div class="uc-line">' + (bad ? '<div class="vc-warn uc-fail' + (u.btn ? ' uc-r' : '') + '">' + opDot('warn') + '<span>' + text + '</span></div>' : '<span class="uc-note' + (u.btn ? ' uc-r' : '') + '">' + text + '</span>') + u.btn + '</div>';
+  return { cell: '<div class="uc-line"><span class="uc-note' + (u.btn ? ' uc-r' : '') + '">' + text + '</span>' + u.btn + '</div>', notice: '' };
 }
+function ucOverviewLine(id, name) { const p = ucOverviewParts(id, name); return p.cell + p.notice; }
 // How many devices are behind and can take the update right now (Update all shows from two).
 function ucBehindCount() { return ucInfo && !ucInfo.allRunning ? (ucInfo.eligible || []).length : 0; }
 
+// The services running (or ready) on a device, for the stacked-layers count in its header: a stopped or not installed one is not counted.
+function opRunningOn(r) {
+  const rep = r.report;
+  if (!rep || r.kind !== 'courier') return [];
+  const out = [];
+  (rep.programs || []).forEach(p => {
+    const on = p.id === 'llamacpp' ? !!p.installed : (p.installed !== false && !!p.state && p.state !== 'stopped' && p.state !== 'error');
+    if (on) out.push(p.id === 'llamacpp' ? 'Model engine (llama.cpp)' : p.name);
+  });
+  if (rep.voice && rep.voice.installed && rep.voice.state === 'ready') out.push(typeof vcPcVoiceName === 'function' ? vcPcVoiceName(rep.voice) : 'Voice');
+  if (rep.decisions && rep.decisions.installed && rep.decisions.state === 'ready') out.push('Local decision model');
+  if (rep.claude && rep.claude.state === 'ready') out.push('Claude');
+  if (rep.copilot && rep.copilot.state === 'ready') out.push('Copilot');
+  return out;
+}
+function opLayersPill(r) {          // (the one shared popover: layers_pop_ui.py)
+  const items = opRunningOn(r);
+  return lpLayers('Running on ' + opName(r) + ' (' + items.length + ')', items);
+}
 function opServerRow(r) {
   const llp = r.kind === 'courier' && r.online === true ? ((r.report || {}).programs || []).find(x => x.id === 'llamacpp') : null;
   if (llp && llp.installed) opEngEnsure(r.id, true, llp.version);          // (asked without opening the card)
@@ -1271,20 +1439,24 @@ function opServerRow(r) {
   else right = r.models.length + (r.models.length === 1 ? ' model' : ' models');
   if (r.kind === 'courier' && r.courierBuild != null) right += ' · Courier 1.' + r.courierBuild;
   let h = '<div class="op-server"><div class="op-head' + (online || needsCode ? '' : ' op-off') + '" onclick="opTogglePc(\'' + jsq(r.id) + '\')">' +
-    '<span class="op-arrow">' + (open ? '▼' : '▶') + '</span><span class="lm-name">' + (needsCode ? opDot('warn', 'Needs the new pairing code') : opDot(online ? 'on' : 'off', online ? 'Online' : 'Offline')) + esc(opName(r)) + '</span>' +
-    (r.program ? '<span class="op-app" title="' + esc(opProgramTip(r)) + '">' + esc(r.program) + '</span>' : '') +
-    (r.kind === 'courier' ? opPower(rep) : '') +
-    (updWords ? '<span class="lm-warn op-upd" onclick="event.stopPropagation(); opOpenAt(\'' + jsq(r.id) + '\')">⚠️ ' + esc(updWords) + '</span>' : '') +
+    '<span class="op-arrow">' + (open ? '▼' : '▶') + '</span><span class="lm-name">' + (needsCode ? opDot(r.unused ? 'idle' : 'warn', 'Needs pairing code') : opDot(online ? 'on' : r.unused ? 'idle' : 'off', online ? 'Online' : 'Offline')) + esc(opName(r)) + '</span>' +
+    (r.kind !== 'courier' && r.program ? '<span class="op-app" title="' + esc(opProgramTip(r)) + '">' + esc(r.program) + '</span>' : '') +          // (an address-added device has no Courier: the app it runs is all there is to say)
+    opLayersPill(r) +
+    (updWords ? (updWords === 'Courier needs manual update' ? mpWarn(updWords, { tag: 'span', cls: 'lm-warn op-upd', attrs: 'onclick="event.stopPropagation(); opOpenAt(\'' + jsq(r.id) + '\')"' })
+      : '<span class="lm-muted op-upd" onclick="event.stopPropagation(); opOpenAt(\'' + jsq(r.id) + '\')">' + esc(updWords) + '</span>') : '') +          // (an update on offer is a plain status; only a manual update is a warning)
     '<span class="op-grow"></span><span class="lm-muted">' + esc(right) + '</span>' +
-    '<button class="ghost" onclick="event.stopPropagation(); opRemove(\'' + jsq(r.id) + '\', \'' + jsq(opName(r)) + '\')">Remove</button></div>';
-  if (r.problem) h += '<div class="lm-muted op-problem"' + (r.problem.agoSeconds == null ? '' : ' title="' + esc(opAgo(r.problem.agoSeconds)) + '"') + '>' + opThen(r.problem.message, 'Try restarting it on that device.') + '</div>';
+    '<button class="ghost lc-del" onclick="event.stopPropagation(); opRemove(\'' + jsq(r.id) + '\', \'' + jsq(opName(r)) + '\')">Remove</button></div>';
+  if (r.problem) {
+    const pw = opLead('Device needs a look', opThen(r.problem.message, 'Try restarting it on that device.'));
+    h += mpWarn(pw, { cls: 'op-problem', title: mpWarnPlain(pw) + (r.problem.agoSeconds == null ? '' : ' (' + opAgo(r.problem.agoSeconds) + ')') });
+  }
   h += ucRow(r);
-  if (r.courierOlder && online && ucPkgBuild() === null) h += '<div class="vc-warn">' + opDot('warn') + '<span>' + 'Courier on ' + esc(opName(r)) + ' needs an update. <span class="lm-link" onclick="opGoAdd()">Jump to Add a device</span></span></div>';
+  if (r.courierOlder && online && ucPkgBuild() === null) h += mpWarn('Courier needs update · Courier on `' + opName(r) + '` needs an update.', { cls: 'vc-warn', after: '<span class="lm-link" onclick="opGoAdd()">Jump to Add a device</span>' });
   if (r.coveredBy) h += '<div class="lm-muted op-covered">Covered by ' + esc(r.coveredBy) + ' until it\'s back</div>';
   if (open) {
     h += '<div class="op-body">';
-    if (needsCode) h += '<div class="vc-warn">' + opDot('warn') + '<span>This device\'s pairing code has changed. Type the new code shown in its Courier window.</span></div>' + opCodeForm(r);
-    else if (r.online === false && !updating) h += '<div class="lm-err">That device isn\'t answering. Make sure it\'s turned on, on your home network or VPN, and running MultiProxy Courier.</div>';
+    if (needsCode) h += mpWarn('Pairing code changed · Type the new pairing code shown in this device\'s Courier window.', { cls: 'vc-warn' }) + opCodeForm(r);
+    else if (r.online === false && !updating) h += opErrLine('Can\'t reach device · Make sure it\'s on, on your home network or VPN, and running MultiProxy Courier.');
     else if (!updating) h += r.kind === 'courier' ? opCourierBody(r) : opReadOnlyBody(r);
     h += '</div>';
   }
@@ -1313,7 +1485,7 @@ function opRender() {
   const ae = document.activeElement;
   if (ae && ae.closest && ae.closest('#opBody') && (ae.tagName === 'INPUT') && ae.type !== 'checkbox') return;   // don't rebuild under someone typing
   const keep = document.getElementById('opTopError');
-  const errText = keep && keep.style.display !== 'none' ? keep.textContent : '';
+  const errText = keep && keep.style.display !== 'none' ? opTopMsg : '';
   let h = '<div id="opTopError" class="lm-err" style="display:none;margin:0 0 10px"></div>';
   if (opNote) h += '<div class="lm-muted" style="margin:0 0 10px">' + esc(opNote) + '</div>';
 
@@ -1324,28 +1496,29 @@ function opRender() {
       'Press Load next to a model to use it, or Remove to delete the device from the list.',
       'If a device has a red dot, make sure it is turned on and MultiProxy Courier is running on it.']) + '</div>';
     const upN = ucInfo && !ucInfo.allRunning ? (ucInfo.eligible || []).length : 0;
-    h += '<div class="card" id="opDevicesCard"><div class="uc-head"><h3>Other devices</h3>' + (upN >= 2 ? '<button class="primary" onclick="ucAll()">Update all (' + upN + ')</button>' : '') + '</div>';
-    if (ucInfo && ucPkgBuild() === null && s.servers.some(x => x.kind === 'courier' && x.courierOlder && x.online === true)) h += '<div class="vc-warn">' + opDot('warn') + '<span>No update file here.</span></div>';
+    h += '<div class="sk-card" id="opDevicesCard"><div class="sk-ch"><h3 class="sk-ct">Other devices</h3><span class="sk-count">' + s.servers.length + '</span><span class="lc-grow"></span>' + ucAllBtn(upN) + '</div><div class="lc-body">';
+    if (ucInfo && ucPkgBuild() === null && s.servers.some(x => x.kind === 'courier' && x.courierOlder && x.online === true)) h += mpWarn('No update file found', { cls: 'vc-warn' });
     if (!s.servers.length) h += '<p class="lm-muted" style="margin-top:8px">None yet. Scroll down to Add a device.</p>';
     s.servers.forEach(r => { h += opServerRow(r); });
-    h += '</div>';
+    h += '</div></div>';
 
     // ---- When a device doesn't answer ----
     const bk = s.backup || { enabled: false, model: '' };
     const opts = opBackupOptions || [];
     const known = opts.some(o => o.id === bk.model);
-    const optHtml = (bk.model && !known ? '<option value="' + esc(bk.model) + '" selected>' + esc(bk.model) + ' (not ready right now)</option>' : '') +
+    const optHtml = (bk.model && !known ? '<option value="' + esc(bk.model) + '" selected>' + esc(bk.model) + ' not ready</option>' : '') +
       (opts.length ? '' : (bk.model ? '' : '<option value="">Nothing ready to pick yet</option>')) +
       opts.map(o => '<option value="' + esc(o.id) + '"' + (o.id === bk.model ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
-    h += '<div class="card" id="opBackupCard"><h3>When a device doesn\'t answer</h3>' +
-      '<p class="lm-hint" style="margin-top:8px">If one of your other devices goes quiet mid-game, MultiProxy answers with your backup instead, so NPCs keep talking.</p>' +
-      '<div class="op-toggle"><button class="op-sw' + (bk.enabled ? ' on' : '') + '" onclick="opToggleBackup()" aria-label="Use a backup"></button><span><b>Use a backup</b></span></div>' +
-      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="lm-muted">Backup:</span>' +
-      '<select onchange="opPickBackup(this.value)">' + optHtml + '</select></div></div>';
+    h += '<div class="sk-card" id="opBackupCard"><div class="sk-ch"><h3 class="sk-ct">When a device doesn\'t answer</h3><span class="lc-grow"></span>' +
+      '<span class="op-card-sw"><button class="op-sw' + (bk.enabled ? ' on' : '') + '" onclick="opToggleBackup()" aria-label="Use a backup" role="switch" aria-checked="' + (bk.enabled ? 'true' : 'false') + '"></button><b>Use a backup</b></span></div><div class="lc-body">' +
+      '<p class="lm-hint" style="margin-top:2px">If a model on another device doesn\'t answer, this backup model answers that request instead. Chat and decisions only; voice isn\'t covered.</p>' +
+      '<div class="' + (bk.enabled ? '' : 'op-dim') + '" id="opBackupList" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="lm-muted">Backup:</span>' +
+      '<select onchange="opPickBackup(this.value)">' + optHtml + '</select></div></div></div>';
 
     // ---- Add a device ----
-    h += '<div class="card" id="opAddCard"><h3 style="margin:0 0 6px">Add a device</h3>' + opAddPc(s.addAPc) +
-      '<p class="lm-muted" style="margin:14px 0 6px"><span class="lm-link" onclick="opToggleForm(\'code\')">' + esc(opOpen.code ? OP_ADD_TEXT.codeBack : OP_ADD_TEXT.codeLink) + '</span></p>';
+    h += '<div class="sk-card" id="opAddCard"><div class="sk-ch"><h3 class="sk-ct">Add a device</h3></div><div class="lc-body">' + opAddPc(s.addAPc) +
+      '<div class="op-adds"><button class="ghost" onclick="opToggleForm(\'code\')">' + esc(opOpen.code ? OP_ADD_TEXT.codeBack : OP_ADD_TEXT.codeLink) + '</button>' +
+      '<button class="ghost" onclick="opToggleForm(\'own\')">' + (opOpen.own ? 'Cancel' : 'Add a model running elsewhere (Advanced)') + '</button></div>';
     if (opOpen.code) {
     h += '<p class="lm-hint" style="margin:0 0 10px">Download Courier for the other device.</p>' +
       '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:6px">' +
@@ -1354,7 +1527,7 @@ function opRender() {
       opSteps(['On the other device, download MultiProxy Courier and double-click Set up this PC.', 'Back here, wait for the device to appear under "Found on your network".',
         'Type the pairing code shown on the other device\'s window and press Pair.',
         'If it doesn\'t appear, check that both devices are on the same network and press scan again, or add it manually below.',
-        '(Optional) Turn on "Use a backup" so NPCs keep talking if a device goes offline mid-game.']);
+        '(Optional) Turn on "Use a backup" so chat and decisions still get an answer if a device goes offline mid-game.']);
     h += '<div class="lm-muted" style="margin:14px 0 6px">Found on your network</div>';
     if (opScanning) h += '<div class="lm-muted">Looking…</div>';
     else if (opFound && opFound.length) {
@@ -1365,7 +1538,7 @@ function opRender() {
            '<div><input type="text" style="width:100%" placeholder="Code" value="' + esc(opCodes[key] || '') + '" oninput="opCodeInput(\'' + jsq(key) + '\', this.value)"></div>' +
            '<div><button class="primary" onclick="opPair(\'' + jsq(f.address) + '\', \'' + jsq(f.instance || '') + '\')">Pair</button></div>') + '</div>';
       }
-    } else h += '<div class="lm-muted">Nothing found yet. Make sure the other device is running MultiProxy Courier on the same network.</div>';
+    } else h += '<div class="lm-muted">No devices found yet · Make sure the other device is running MultiProxy Courier on the same network.</div>';
     h += '<div class="op-row"><button class="ghost" onclick="opScan()">Scan again</button>' +
       '<button class="ghost" onclick="opToggleForm(\'address\')">' + (opOpen.address ? 'Cancel' : 'Add manually') + '</button></div>';
     if (opOpen.address) {
@@ -1375,7 +1548,6 @@ function opRender() {
         '<div class="lm-actions"><button onclick="opAddByAddress()">Add</button></div></div>';
     }
     }
-    h += '<p class="lm-muted" style="margin-top:12px"><span class="lm-link" onclick="opToggleForm(\'own\')">' + (opOpen.own ? 'Cancel' : 'Add a model running elsewhere (Advanced)') + '</span></p>';
     if (opOpen.own) {
       h += '<div class="lm-form"><label>Network address (like http://192.168.1.60:8080)</label><input type="text" id="opOwnAddr" placeholder="http://192.168.1.60:8080" value="' + esc(opForm.ownAddress) + '">' +
         '<label>Nickname</label><input type="text" id="opOwnNick" placeholder="Like den-llama" value="' + esc(opForm.ownNick) + '">' +
@@ -1383,10 +1555,10 @@ function opRender() {
         '<div class="lm-muted" style="margin-top:8px">Add a connection to an AI provider already running on your network. <span class="hp-how" style="margin-left:0">' + "<a onclick=\"openHelp('remote')\">More in Help.</a>" + '</span></div>' +
         '<div class="lm-actions"><button onclick="opAddOwn()">Add</button></div></div>';
     }
-    h += '</div>';
+    h += '</div></div>';
   }
 
   document.getElementById('opBody').innerHTML = h;
-  if (errText) opShowError(errText);
+  if (errText) opShowError(errText, true);
 }
 """

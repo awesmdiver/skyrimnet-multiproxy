@@ -71,20 +71,20 @@ UNKNOWN_FLAG_RE = re.compile(r"unknown (option|argument|flag)|unrecognized (opti
 
 # The one short line for each thing that can go wrong (the design side runs the wording through Gemini; `docs` quote them).
 # A backquoted word is a command: the dashboard shows it in code style. `<PC>` is the other device's name: the dashboard fills it in when it shows the line (copilot_ui, through claude_ui.ccWarn).
-LINE_NOT_INSTALLED = "Copilot isn't installed on <PC> yet."
-LINE_NEEDS_SIGN_IN = "Copilot on <PC> needs a sign-in."
-LINE_EXPIRED = "The Copilot sign-in expired. Press Sign in to start a new one."
-LINE_DOWNLOAD = "Couldn't download Copilot. Check that <PC> is online, then try again."
-LINE_CHECKSUM = "The download failed a security check, so it was deleted. Try again."
-LINE_WONT_START = "Copilot was downloaded but won't start on <PC>."          # (the reason comes from `explain_start_failure`: what the program printed; antivirus is only named on Windows when it printed nothing)
-LINE_NO_PROGRAM = "The Copilot download was missing the actual program. Try again."
-LINE_BUSY = "Copilot is busy on <PC> right now. Try again in a moment."
-LINE_UNREACHABLE = "Copilot on <PC> couldn't reach GitHub."
-LINE_NO_CODE = "Couldn't get a sign-in code from Copilot. Try again."
-LINE_CODE_RAN_OUT = "The sign-in code ran out of time. Press Sign in to get a new one."
-LINE_LOGIN_FAILED = "The sign-in didn't finish. Press Sign in to try again."
-LINE_NO_PLAN = "That GitHub account doesn't have Copilot."
-LINE_NO_ANSWER = "Copilot didn't answer."
+LINE_NOT_INSTALLED = "Copilot not installed · Copilot isn't installed on `<PC>` yet."
+LINE_NEEDS_SIGN_IN = "Sign-in needed · Copilot on `<PC>` needs a sign-in."
+LINE_EXPIRED = "Copilot sign-in expired · Press **Sign in** to start a new sign-in."
+LINE_DOWNLOAD = "Couldn't download Copilot · Check that `<PC>` is online, then try again."
+LINE_CHECKSUM = "Download failed safety check · The download didn't pass its security check, so it was removed. Try again."
+LINE_WONT_START = "Copilot won't start · Downloaded, but Copilot won't start on `<PC>`."          # (the reason comes from `explain_start_failure`: what the program printed; antivirus is only named on Windows when it printed nothing)
+LINE_NO_PROGRAM = "Incomplete Copilot download · The download was missing the program file. Try again."
+LINE_BUSY = "Copilot is busy · Copilot is busy on `<PC>` right now. Try again in a moment."
+LINE_UNREACHABLE = "Can't reach GitHub · Copilot on `<PC>` couldn't reach GitHub."
+LINE_NO_CODE = "Couldn't get sign-in code · Couldn't get a sign-in code from Copilot. Try again."
+LINE_CODE_RAN_OUT = "Sign-in code expired · Press **Sign in** to get a new code."
+LINE_LOGIN_FAILED = "Sign-in didn't finish · Press **Sign in** to try again."
+LINE_NO_PLAN = "No Copilot on account · That GitHub account doesn't include Copilot."
+LINE_NO_ANSWER = "Copilot didn't answer"
 
 _STRIP_PREFIXES = ("COPILOT_", "GH_", "GITHUB_")
 _NOT_SIGNED_IN_RE = re.compile(r"not (logged|signed) in|not authenticated|no authentication|authentication (is )?required|please (log ?in|sign ?in)|run .{0,20}login|/login|"
@@ -381,7 +381,7 @@ class CopilotHost:
     # ---- install / update -----------------------------------------------------------------------------------------------
     def start_install(self, updating: bool = False) -> Install:
         if self.install_job and self.install_job.state == "running":
-            raise CopilotError(409, "Copilot is already installing on <PC>.")
+            raise CopilotError(409, "Already installing · Copilot is already installing on `<PC>`.")
         if updating and not self.installed():
             raise CopilotError(409, LINE_NOT_INSTALLED)
         job = Install(updating)
@@ -733,7 +733,7 @@ class CopilotHost:
         if _NO_PLAN_RE.search(text or ""):
             return CopilotError(403, LINE_NO_PLAN, "no_plan")
         if _LIMIT_RE.search(text or ""):
-            return CopilotError(429, line or "You reached Copilot's limit.", "limit")
+            return CopilotError(429, line or "Copilot limit reached · You've reached Copilot's usage limit.", "limit")
         if re.search(r"ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network|could not resolve|unable to connect|connect (timeout|error)", text or "", re.I):
             return CopilotError(502, LINE_UNREACHABLE, "unreachable")
         return CopilotError(status or 502, line or LINE_NO_ANSWER, "upstream")
@@ -761,7 +761,7 @@ class CopilotHost:
         model = model[len(MODEL_PREFIX):] if model.lower().startswith(MODEL_PREFIX) else model
         messages = [m for m in (body.get("messages") or []) if isinstance(m, dict)]
         if not any(m.get("role") != "system" for m in messages):
-            raise CopilotError(400, "That request has no message to answer.")
+            raise CopilotError(400, "Message needed · That request has no message to answer.")
         if claude_courier.has_picture(messages):                   # the program takes one text prompt: a picture is refused, never dropped
             raise CopilotError(400, claude_courier.no_pictures_line("Copilot"), "no_pictures")
         if not self.installed():

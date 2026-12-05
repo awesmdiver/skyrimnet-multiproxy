@@ -14,19 +14,48 @@ the "Claude CLI present" branch it was already written against. `test_claude_ava
 specifically exercises the "no Claude CLI at all" and "Claude present but broken" paths, including
 a real (not faked) fresh import with `shutil.which` returning None for everything.
 """
-import copy
-import hashlib
 import os
 import sys
-from unittest.mock import patch
+
+# FIRST, before anything makes a temp file: every test's temp files go to one folder per run, on the checkout's own drive
+# (MULTIPROXY_TEST_TMP, or .test-tmp\ in the checkout), never Windows' temp folder on C: (scratch_space.py has the why).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scratch_space  # noqa: E402
+
+scratch_space.set_up()
+scratch_space.start_tracking_programs()
+
+import contextlib  # noqa: E402
+import copy  # noqa: E402
+import hashlib  # noqa: E402
+from unittest.mock import patch  # noqa: E402
 
 import pytest
 
 # Importing multiproxy must never write into the real folder (it copies an old proxy.ini to multiproxy.ini once, for real players).
 os.environ["MULTIPROXY_NO_INI_MIGRATION"] = "1"
+os.environ["MULTIPROXY_NO_SETTINGS_BACKUP"] = "1"          # ...nor make a backups folder or a version_seen note there (tests of settings_backup call it directly)
 
 # Ensure proxy is importable from the project root regardless of where pytest is invoked from.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _node_steps_prelude():
+    """Every tab draws its steps through steps_ui.py's helper (mpSteps, mpCard, ...), which the real page defines once for all of its scripts. The tests that run one tab's script
+    under Node get the same helper this way: a tiny file Node loads first (NODE_OPTIONS --require) that defines it globally, so no harness has to repeat it."""
+    import json
+    import tempfile
+    import steps_ui
+    folder = os.path.join(tempfile.gettempdir(), "multiproxy-test-node")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "steps_prelude.js")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("require('vm').runInThisContext(" + json.dumps(steps_ui.JS) + ");\n")
+    return path
+
+
+if "steps_prelude.js" not in os.environ.get("NODE_OPTIONS", ""):          # (once: a test that imports tests.conftest loads this file again, and two preloads declare every helper twice)
+    os.environ["NODE_OPTIONS"] = (os.environ.get("NODE_OPTIONS", "") + ' --require "' + _node_steps_prelude().replace("\\", "/") + '"').strip()
 import speed_store  # noqa: E402
 
 
@@ -34,10 +63,28 @@ def _fake_which(name, mode=None, path=None):
     return "/fake/path/claude" if name == "claude" else None
 
 
+_real_isfile = os.path.isfile
+
+
+def _no_grok_install_folder(p):
+    """Grok is also found in its installer's own folder (~/.grok/bin), not only on PATH: a faked PATH alone let the
+    suite's start-up find the director's real Grok (security re-check 2026-12-03, Noted N5). Anything there is "not a file"."""
+    parts = os.path.normcase(os.path.normpath(os.fspath(p))).split(os.sep)
+    return False if ".grok" in parts else _real_isfile(p)
+
+
+@contextlib.contextmanager
+def hide_real_ai_programs(which=_fake_which):
+    """Claude, Codex, Antigravity and Grok: none of the real programs can be found while this is open (PATH, Windows' saved
+    PATH and Grok's own install folder). Use it around any import or start of multiproxy in a test."""
+    with patch("shutil.which", side_effect=which), patch("os.path.isfile", side_effect=_no_grok_install_folder):
+        yield
+
+
 # Import proxy at COLLECTION time (module level), before any fixture runs -- mirrors the reference
 # project's own comment: some test modules could import proxy indirectly before a fixture ever
 # executes, so the mock has to be in place before the very first `import proxy` anywhere.
-with patch("shutil.which", side_effect=_fake_which):
+with hide_real_ai_programs():
     import multiproxy as proxy  # noqa: F401,E402
 
 # Captured once, before the autouse _mock_ollama_tags fixture below ever replaces
@@ -73,6 +120,38 @@ _REAL_SPEED_HISTORY_DB = proxy.SPEED_HISTORY_DB
 _REAL_SPEED_HISTORY_HASH_AT_START = _hash_file(_REAL_SPEED_HISTORY_DB)
 
 
+_RUN_FAILED = [False]
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config):
+    """pytest's own temp folders (tmp_path) go inside this run's folder too, unless the command line named one."""
+    if not config.option.basetemp:
+        config.option.basetemp = str(scratch_space.RUN / "pytest")
+
+
+def pytest_unconfigure(config):
+    """The very end: stop any program a test started that is still running, then remove this run's temp folder (kept if the run failed)."""
+    stopped = scratch_space.stop_leftover_programs()
+    if stopped:
+        sys.stderr.write(f"\nStopped {len(stopped)} program(s) the tests started and left running: {stopped}\n")
+    try:
+        speed_store.stop(5)          # (its open history files would keep Windows from removing the folder)
+    except Exception:
+        pass
+    import gc
+    gc.collect()                     # (and any database or file a test left open and no longer holds)
+    scratch_space.finish(_RUN_FAILED[0])
+
+
+@pytest.fixture
+def small_fake_models(monkeypatch):
+    """For tests that write stand-in model files: they count in scratch_space.FAKE_MB (1 KB), so a model is anything over 50 of those,
+    not 50 real MB. Used with `pytestmark` in the test files that make model files."""
+    import courier_models
+    monkeypatch.setattr(courier_models, "MIN_MODEL_BYTES", 50 * scratch_space.FAKE_MB)
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Belt-and-braces: fail loudly if the real config.json or speed_history.db changed at all
     during this run, on top of the autouse isolation fixtures below that are supposed to prevent
@@ -97,6 +176,7 @@ def pytest_sessionfinish(session, exitstatus):
             "never happen. Do not run pytest again until the cause is fixed.\n"
         ))
         session.exitstatus = 1
+    _RUN_FAILED[0] = session.exitstatus not in (0, 5)          # (5: nothing was collected, not a failure)
 
 
 @pytest.fixture(autouse=True)
@@ -131,6 +211,8 @@ def _no_engine_probes(monkeypatch):
     monkeypatch.setattr(proxy, "ENGINE_PROBES", False)
     monkeypatch.setattr(proxy, "CODEX_MODEL_REFRESH", False)          # a test never starts the real Codex
     proxy._probing.clear()
+    proxy._checking.clear()
+    proxy._check_loaded.clear()
     proxy._trouble._by.clear()
     yield
     proxy._trouble._by.clear()
@@ -152,6 +234,17 @@ def _isolate_config_file(monkeypatch, tmp_path):
     monkeypatch.setattr(proxy, "CONFIG_FILE", str(tmp_path / "config.json"))
     monkeypatch.setattr(proxy._last_sent, "path", str(tmp_path / "routing-last-sent.json"))      # what SkyrimNet last sent for a job is saved to a file: never the real one
     monkeypatch.setattr(proxy._last_sent, "_by", {})
+    monkeypatch.setattr(proxy, "_TASK_UNDO_FILE", str(tmp_path / "task-choices-undo.json"))           # the Quick Switch undo log: never the real one
+    monkeypatch.setattr(proxy._preset_book, "path", str(tmp_path / "task-presets.json"))                   # the saved presets: never the real file
+    monkeypatch.setattr(proxy, "_ROUTING_PRESETS_FILE", str(tmp_path / "routing-presets.json"))             # Routing presets: never the real file
+    monkeypatch.setattr(proxy._routing_undo, "path", str(tmp_path / "routing-undo.json"))                     # the Routing Undo step: never the real file
+    monkeypatch.setattr(proxy, "_routing_move_result", {"state": "none", "line": ""})
+    monkeypatch.setattr(proxy, "_WELCOME_RESTORE_FILE", str(tmp_path / "welcome-restore.json"))               # the welcome restore point and the SkyrimNet Preset folder: scratch only
+    monkeypatch.setattr(proxy, "_WELCOME_OUT_DIR", str(tmp_path))
+    import task_choices
+    monkeypatch.setattr(task_choices.SEEN, "path", str(tmp_path / "task-choices-seen.json"))      # what each task sends: a scratch file, and a fresh book
+    monkeypatch.setattr(task_choices.SEEN, "_by", {})
+    monkeypatch.setattr(task_choices.SEEN, "_loaded", False)
 
 
 @pytest.fixture(autouse=True)
@@ -196,10 +289,21 @@ def _forget_learned_extra_fields():
 
 
 @pytest.fixture(autouse=True)
-def _forget_named_jobs():
+def _forget_request_lines():
+    """Each provider has one waiting line for the whole run (multiproxy._request_lines): never from one test (or its event loop) into the next."""
+    proxy._request_lines.clear()
+    proxy._routing_counts_cache.clear()
+    yield
+    proxy._request_lines.clear()
+
+
+@pytest.fixture(autouse=True)
+def _forget_named_jobs(monkeypatch, tmp_path):
     """Jobs seen asked for by their exact name are remembered for the run (proxy._named_seen): never from one test into the next."""
     proxy._named_seen.clear()
     proxy._seen_how.clear()
+    monkeypatch.setattr(proxy._NEW_TASKS, "path", str(tmp_path / "new-tasks-isolated.json"))          # the new-task memory (a preset's tasks count as named): never the real file
+    monkeypatch.setattr(proxy._NEW_TASKS, "_preset", None)
     yield
     proxy._named_seen.clear()
     proxy._seen_how.clear()
@@ -277,6 +381,8 @@ def proxy_module(monkeypatch, tmp_path):
     runs afterward in the same session, since monkeypatch reverts per-test but this fixture would
     otherwise need to reset it every time).
     """
+    monkeypatch.setattr(proxy, "_pml_cache", proxy.provider_model_lists.ListCache(lambda: str(tmp_path / "provider-model-lists.json")))     # (no test reads or writes the real kept lists)
+    proxy._pml_failure.clear()
     monkeypatch.setattr(proxy, "glm_api_key", None)
     monkeypatch.setattr(proxy, "nano_api_key", None)
     monkeypatch.setattr(proxy, "openai_api_key", None)
@@ -287,7 +393,7 @@ def proxy_module(monkeypatch, tmp_path):
     monkeypatch.setattr(proxy, "gemini_api_key", None)
     monkeypatch.setattr(proxy, "xai_api_key", None)
     monkeypatch.setattr(proxy, "continuum_api_key", None)
-    monkeypatch.setattr(proxy, "_ks_keys", {s.id: None for s in proxy.key_sources.SOURCES})        # Cloudflare, Mistral, Groq
+    monkeypatch.setattr(proxy, "_ks_keys", {s.id: None for s in proxy.key_sources.SOURCES})        # Cloudflare, Mistral, Groq, Inworld
     monkeypatch.setattr(proxy, "ollama_api_key", None)
     # Local models (2026-09-30): a fresh service per test, with its pid file under tmp_path, so no
     # test can see the dev machine's real models folder, start a real llama-server, or write a pid

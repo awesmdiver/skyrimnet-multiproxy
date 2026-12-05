@@ -1,0 +1,71 @@
+# A masked copy of the shape of a real SkyrimNet config\OpenRouter.yaml (no keys, nothing real): made for the Welcome tests.
+openrouter:
+  model_name: deepseek/deepseek-flash
+  endpoint: https://openrouter.ai/api/v1/chat/completions
+  api_key: MASKED
+  timeout: 30
+  connect_timeout: 10
+  event_history_count_dialogue: 50
+  use_structured_outputs: false
+  reasoning_effort: off
+  rotation_mode: sequential
+  default_params:
+    temperature: 0.7
+    max_tokens: 1000
+    top_p: ~
+    stop_sequences: ~
+  provider_settings:
+    cache: true
+  model_params:
+    - provider_id: custom
+      temperature: 1
+  variants:
+    AgentDefault:
+      model_name: claude-haiku-5-5   # the assistant
+      timeout: 120
+      default_params:
+        temperature: 0.7
+        max_tokens: 2000
+      model_params:
+        - provider_id: custom
+          temperature: 0.7
+    memory:
+      model_name: nano/qwen/qwen3.8-27b-uncensored
+      timeout: 120
+      future_field: kept   # a field this version of MultiProxy has never heard of
+      model_params:
+        - provider_id: custom
+          temperature: 0.8
+    action_evaluation:
+      model_name: gemini/gemini-3.8-flash, deepseek/deepseek-flash
+      default_params:
+        temperature: 0.7
+      model_params:
+        - provider_id: custom
+          temperature: 1
+        - provider_id: custom
+          temperature: 0.7
+    combat:
+      model_name: deepseek/deepseek-flash, gemini/gemini-3.8-flash
+      rotation_mode: random
+      model_params:
+        - provider_id: custom
+        - provider_id: custom
+    meta:
+      model_name: some-model
+      model_params:
+        - provider_id: direct
+    vision:
+      model_name: claude-haiku-5-5
+      model_params:
+        - provider_id: custom
+    mod_new_task:
+      model_name: deepseek/deepseek-flash
+      model_params:
+        - provider_id: custom
+    decisions:
+      model_name: typesafe/jev-1.13
+      timeout: 10
+      model_params:
+        - provider_id: multiproxy-decisions
+          max_retries: 0

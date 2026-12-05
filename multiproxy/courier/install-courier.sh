@@ -250,7 +250,7 @@ for _ in $(seq 1 60); do
     if (cd "$INSTALL_DIR" && .venv/bin/python courier.py status 2>/dev/null | grep -q 'is running'); then UP=yes; break; fi
     sleep 0.5
 done
-[ "$UP" = yes ] || die "Courier didn't start. Check the logs in $INSTALL_DIR or try setup again."
+[ "$UP" = yes ] || die "Courier didn't start. Check courier.log in the logs folder, $INSTALL_DIR/logs, or try setup again."
 
 # The built-in AI engine needs the OpenMP library; a minimal Linux install may not have it.
 if command -v ldconfig >/dev/null 2>&1 && ! ldconfig -p 2>/dev/null | grep -q 'libgomp.so.1'; then

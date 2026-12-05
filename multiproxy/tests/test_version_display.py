@@ -38,27 +38,30 @@ class TestVersionMismatchNote:
         # from "just defined in the stylesheet".
         with patch.object(proxy_module, "PLUGIN_VERSION", None):
             html = test_client.get("/").text
-        assert 'class="version-mismatch"' not in html
+        assert 'version-mismatch"' not in html
 
     def test_no_mismatch_note_when_versions_match(self, proxy_module, test_client):
         with patch.object(proxy_module, "PLUGIN_VERSION", proxy_module.PROXY_VERSION):
             html = test_client.get("/").text
-        assert 'class="version-mismatch"' not in html
+        assert 'version-mismatch"' not in html
 
     def test_mismatch_note_appears_when_both_known_and_different(self, proxy_module, test_client):
         with patch.object(proxy_module, "PLUGIN_VERSION", "2.5.0"), \
              patch.object(proxy_module, "PROXY_VERSION", "3.0.0"):
             html = test_client.get("/").text
-        assert 'class="version-mismatch"' in html
+        assert 'class="mp-wl version-mismatch"' in html
         assert "don" in html.lower() and "match" in html.lower()  # the plain-language note itself
 
 
 class TestPluginVersionArgParsing:
-    def test_a_beta_tail_does_not_count_as_a_mismatch_with_the_mod(self, proxy_module, test_client):
-        """The mod's version is a plain number (4.0.0); MultiProxy's is 4.0.0-beta.1: the same release, so no warning."""
-        with patch.object(proxy_module, "PLUGIN_VERSION", "4.0.0"), patch.object(proxy_module, "PROXY_VERSION", "4.0.0-beta.1"):
+    def test_the_full_version_is_compared_test_suffix_included(self, proxy_module, test_client):
+        """The mod carries MultiProxy's full version since 2026-12-04: a 5.0.0-test37 mod under 5.0.0-test38 is a mismatch, the same test build is not."""
+        with patch.object(proxy_module, "PLUGIN_VERSION", "5.0.0-test37"), patch.object(proxy_module, "PROXY_VERSION", "5.0.0-test38"):
             html = test_client.get("/").text
-        assert 'class="version-mismatch"' not in html
+        assert 'class="mp-wl version-mismatch"' in html
+        with patch.object(proxy_module, "PLUGIN_VERSION", "5.0.0-test38"), patch.object(proxy_module, "PROXY_VERSION", "5.0.0-test38"):
+            html = test_client.get("/").text
+        assert 'version-mismatch"' not in html
 
     def test_plugin_version_arg_is_parsed_from_argv(self, monkeypatch):
         """Exercises the real argparse call at the top of multiproxy.py, not just the resulting

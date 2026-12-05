@@ -16,7 +16,7 @@ STALE_SECONDS = 1800.0             # a request that never said it finished is fo
 
 # The kinds of job the page shows, in the order it shows them. A job's SkyrimNet key says which; Speeds groups the same keys (dialogue, vision, everything else is background).
 KINDS = ("Dialogue", "Decisions", "Memories", "Background", "Vision")
-_JOB_KIND = {"dialogue": "Dialogue", "decisions": "Decisions", "memory": "Memories", "vision": "Vision"}
+_JOB_KIND = {"dialogue": "Dialogue", "decisions": "Decisions", "memory": "Memories", "vision": "Vision", "vision_quality": "Vision"}
 
 
 def kind_of(job: Optional[str], roles_json: Optional[str] = None, provider: Optional[str] = None) -> Optional[str]:

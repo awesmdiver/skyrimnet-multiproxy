@@ -12,8 +12,9 @@ from pathlib import Path
 DRIVE_FIXED = 3                       # Windows: GetDriveTypeW's answer for a hard drive inside the device (2 = removable, 4 = network, 5 = disc, 6 = RAM disk)
 
 # Said where a folder is refused. `NOT_LOCAL_SENTENCE` is for the screens on the main device; the fragment goes into a sentence of its own ("Couldn't use that folder on X: ...").
-NOT_LOCAL_SENTENCE = "That folder is on a network or removable drive. Pick a folder on a drive inside this device."
-NOT_LOCAL_FRAGMENT = "that folder is on a network share or a removable drive; pick one on a hard drive inside the device"
+NOT_LOCAL_SENTENCE = "Folder must be local · That folder is on a network or removable drive. Pick one on a drive inside this device."
+NOT_LOCAL_FRAGMENT = "it's on a network share or removable drive. Pick a local drive"
+NOT_LOCAL_LEAD = "Folder must be local"          # (the lead-in of the warning line the fragment goes into)
 
 
 def _drive_type(drive: str) -> int:

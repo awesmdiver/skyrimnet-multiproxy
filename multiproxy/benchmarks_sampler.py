@@ -55,7 +55,7 @@ SMI_THERMAL = ["nvidia-smi", "-q", "-d", "TEMPERATURE"]
 REASON_NOT_REPORTED = "not reported by this card"
 REASON_NEEDS_NVIDIA = "needs an NVIDIA card"
 REASON_UNREADABLE = "could not be read"
-REASON_GAVE_UP = f"the card reader failed {MAX_FAILURES_IN_A_ROW} times in a row"
+REASON_GAVE_UP = f"Card reader failed {MAX_FAILURES_IN_A_ROW} times"
 PHASE_START = "start"
 
 Runner = Callable[[list, float], tuple]                   # (command, time limit in seconds) -> (status, text); status: ok | missing | timeout | error
@@ -208,11 +208,11 @@ def spill_evidence(layers_on_card: Optional[int] = None, layers_requested: Optio
     could have shown it: all layers on the card, or a shared-memory counter that did not rise."""
     notes = []
     if layers_on_card is not None and layers_requested is not None and layers_requested > 0 and layers_on_card < layers_requested:
-        notes.append(f"The engine reports {layers_on_card} of {layers_requested} layers on the card.")
+        notes.append(f"Partial GPU offload · Engine reports {layers_on_card} of {layers_requested} layers on the graphics card.")
     shared = [v for v in (shared_mb_readings or []) if v is not None]
     rise = (shared[-1] - shared[0]) if len(shared) >= 2 else None
     if rise is not None and rise >= SHARED_RISE_MB:
-        notes.append(f"Shared GPU memory used by the engine rose by {int(round(rise))} MB.")
+        notes.append(f"Shared GPU memory rose · Shared GPU memory used by the engine rose by {int(round(rise))} MB.")
     if notes:
         return {"spill": "detected", "evidence": " ".join(notes), "observation": None}
     layers_full = layers_on_card is not None and layers_requested is not None and layers_requested > 0 and layers_on_card >= layers_requested
@@ -222,7 +222,7 @@ def spill_evidence(layers_on_card: Optional[int] = None, layers_requested: Optio
         return {"spill": "not_detected", "evidence": ("; ".join(what)[:1].upper() + "; ".join(what)[1:]) + ".", "observation": None}
     obs = None
     if ram_rose_mb is not None and ram_rose_mb >= RAM_RISE_NOTE_MB:
-        obs = f"System RAM rose by {int(round(ram_rose_mb))} MB during the run."
+        obs = f"System RAM rose · System RAM rose by {int(round(ram_rose_mb))} MB during the run."
     return {"spill": "unknown", "evidence": "", "observation": obs}
 
 

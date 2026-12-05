@@ -190,7 +190,7 @@ async def test_no_room_is_refused_before_a_byte_moves_with_the_numbers(env, allo
     spec = {"kind": "model", "model": "huge", "file": "huge.gguf", "sha256": "a" * 64, "size": 7_400_000_000, "role": "model"}
     with pytest.raises(ft.TransferError) as e:
         await r.client.transfer_begin(spec)
-    assert e.value.status == 507 and e.value.message == "{pc} doesn't have room for this. It needs 7.4 GB more, but only has 0.5 GB free."
+    assert e.value.status == 507 and e.value.message == "Not enough disk space · `{pc}` needs 7.4 GB more room, and only has 0.5 GB free."
     assert not list((courier_models_dir(env) / "huge").glob("*")), "nothing was created"
 
 
@@ -200,7 +200,7 @@ async def test_the_senders_error_names_the_pc_by_its_nickname(env, allow_hosts, 
     monkeypatch.setattr(ft.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10_000_000_000, 9_999_000_000, 1_000))
     sender.start("s2", "big-one")
     job = await finished(sender, "s2", "big-one")
-    assert job.state == "error" and job.message.startswith("s2 doesn't have room for this. It needs")
+    assert job.state == "error" and job.message.startswith("Not enough disk space · `s2` needs")
 
 
 async def test_cancel_stops_the_copy_and_deletes_the_partial_file(env, allow_hosts, gaming):
@@ -393,7 +393,7 @@ async def test_a_copy_that_never_gets_through_gives_up_with_a_plain_reason(env, 
     spec = {"kind": "model", "model": "gives-up", "file": "gives-up-Q4.gguf", "sha256": "e" * 64, "role": "model"}
     with pytest.raises(ft.TransferError) as e:
         await ft.send_file(r.client, spec, gaming.models[0].path, lambda *a: None, lambda: False, retry_for=0.3, pause=0.05)
-    assert e.value.message == "The copy stopped because the other device didn't answer. Start it again when it's back."
+    assert e.value.message == "Copy stopped · The other device stopped answering. Start the copy again once it's back."
 
 
 async def test_nothing_big_is_held_in_memory_the_sender_reads_one_chunk_at_a_time(env, allow_hosts, gaming):

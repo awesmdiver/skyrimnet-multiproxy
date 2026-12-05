@@ -13,13 +13,13 @@ import tab_desc_ui
 BENCHMARKS_TAB_HTML = """<div class="tab" id="tabBenchmarks" onclick="showMainTab('benchmarks')">Benchmarks</div>"""
 
 BENCHMARKS_PANE_HTML = """
-  <div id="paneBenchmarks" style="display:none">
-    """ + tab_desc_ui.html("benchmarks") + """<p class="lm-hint"><span class="hp-how"><a onclick="openHelp('benchmarks')">How does this test work?</a></span></p>
-    <div class="card"><h3 class="bm-h bm-foldhead" id="bmPickHead" onclick="bmFoldToggle('pick')"><span class="bm-arrow">▼</span>Pick the models to test</h3><div id="bmModels"><div class="lm-muted">Looking at your models…</div></div></div>
-    <div class="card"><h3 class="bm-h bm-foldhead" id="bmSetupHead" onclick="bmFoldToggle('setup')"><span class="bm-arrow">▼</span>Set up the test</h3><div id="bmEngine"></div><div id="bmSetup"></div></div>
-    <div id="bmRun"></div>
-    <div class="card"><div id="bmResults"></div></div>
-    <div class="card" id="bmPastCard" style="display:none"><div id="bmPast"></div></div>
+  <div id="paneBenchmarks" class="bm-pane" style="display:none">
+    """ + tab_desc_ui.html("benchmarks") + """<button type="button" class="ghost bm-how" onclick="openHelp('benchmarks')">How this test works</button>
+    <div class="cd-card"><div class="cd-head bm-foldhead" id="bmPickHead" onclick="bmFoldToggle('pick')"><div class="cd-hl"><span class="bm-arrow">▼</span><h3 class="cd-title">Pick the models to test</h3><span class="cd-count" id="bmPickCount"></span></div><span class="cd-act" id="bmPickAct" onclick="event.stopPropagation()"></span></div><div id="bmModels"><div class="lm-muted cd-body">Looking at your models…</div></div></div>
+    <div class="cd-card"><div class="cd-head bm-foldhead" id="bmSetupHead" onclick="bmFoldToggle('setup')"><div class="cd-hl"><span class="bm-arrow">▼</span><h3 class="cd-title">Set up the test</h3></div></div><div id="bmEngine"></div><div id="bmSetup" class="cd-body"></div></div>
+    <div id="bmRun" class="bm-runbox"></div>
+    <div class="cd-card"><div id="bmResults"></div></div>
+    <div class="cd-card" id="bmPastCard" style="display:none"><div id="bmPast"></div></div>
   </div>
 """
 
@@ -99,31 +99,113 @@ BENCHMARKS_CSS = r"""
     .bm-models td:nth-child(6) { grid-column:2 / -1; padding-top:0 }
     .bm-models .bm-slots { justify-content:flex-start; flex-wrap:wrap } .bm-models .bm-slot { width:auto } .bm-models .bm-slot:empty { display:none }
   }
+  .bm-res td.bm-nm { min-width:12rem; white-space:normal } .bm-res .bm-name { white-space:normal; overflow:visible; text-overflow:clip; margin-bottom:2px }
   .bm-custom { font-size:0.8rem; color:var(--muted); margin-left:8px }
+
+  /* Benchmarks page (2026-11-24, design/mockup-benchmarks-page.html): cards with a header strip, a tinted table header, right-aligned tabular numbers. The cd-* classes are the shared card family
+     (the Speeds page uses the same look); everything is a theme variable, so light and dark both work. */
+  .bm-pane { position:relative }
+  .bm-pane > .tab-desc{ margin-right:12rem }          /* (the description stays the first thing in the page; the quiet button sits at the right of its line) */
+  .bm-how { position:absolute; top:0; right:0 }
+  .cd-card { background:var(--panel); border:1px solid var(--line); border-radius:10px; margin:0 0 14px; overflow:hidden }
+  .cd-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap }
+  .cd-hl { display:flex; align-items:center; gap:10px; min-width:0 }
+  .cd-title { margin:0; color:var(--accent-text); font-size:0.76rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase }
+  .cd-count { font-size:0.72rem; padding:0 8px; border-radius:99px; border:1px solid var(--line); color:var(--muted) }
+  .cd-count:empty { display:none }
+  .cd-act { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-left:auto }
+  .cd-body { padding:14px 16px }
+  .cd-card .bm-note { padding:10px 16px 0; margin:0 }
+  .cd-card .bm-msg, .cd-card .bm-foot { padding:0 16px }
+  .bm-pane .bm-table { background:transparent; border:0; border-radius:0; font-variant-numeric:tabular-nums }
+  .bm-pane .bm-table th { background:color-mix(in srgb, var(--text) 5%, var(--panel)); color:var(--muted); font-size:0.71rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; padding:8px 14px; border-bottom:1px solid var(--line) }
+  .bm-pane .bm-table td { padding:10px 14px; border-bottom:1px solid var(--line); vertical-align:middle }
+  .bm-pane .bm-table tr:last-child td { border-bottom:0 }
+  .bm-pane .bm-table tr:hover td { background:color-mix(in srgb, var(--text) 4%, transparent) }
+  .bm-pane .bm-table th.r, .bm-pane .bm-table td.r, .bm-pane .bm-table th.n, .bm-pane .bm-table td.n { text-align:right }
+  .bm-pane .bm-res th, .bm-pane .bm-res td { padding:8px 10px }
+  .bm-wrap { margin:0 }
+  tr.bm-pickrow { cursor:pointer }
+  .bm-mt { display:block; font-weight:600; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .bm-mt a.bm-hflink { color:var(--text) } .bm-mt a.bm-hflink:hover { color:var(--accent-text) }
+  .bm-tag { display:inline-block; margin-left:8px; padding:0 8px; border-radius:99px; border:1px solid var(--warn); color:var(--warn-text); font-size:0.72rem; font-weight:600; cursor:help; vertical-align:baseline }
+  .bm-tag.bad { border-color:var(--err); color:var(--err-text) }
+  .bm-tag.mute { border-color:var(--line); color:var(--muted); cursor:default }
+  button.bm-del { color:var(--muted) } button.bm-del:hover { color:var(--err-text); border-color:var(--err) }
+  code.bm-tech { font-size:0.74rem; color:var(--muted); background:transparent; padding:0; word-break:break-all }
+  /* Test on: side-by-side device cards */
+  .bm-lab { font-size:0.68rem; letter-spacing:0.12em; text-transform:uppercase; font-weight:700; color:var(--muted); margin:0 0 6px }
+  .bm-devs { display:grid; grid-template-columns:repeat(auto-fit, minmax(20rem, 1fr)); gap:10px }
+  label.bm-dev { position:relative; display:flex; justify-content:space-between; gap:12px; padding:12px 14px 40px; border-radius:9px; border:1px solid var(--line); background:color-mix(in srgb, var(--text) 4%, var(--panel)); cursor:pointer; min-width:0 }
+  label.bm-dev.sel { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, var(--panel)) }
+  label.bm-dev.off { opacity:0.6; cursor:default }
+  label.bm-dev:focus-within { outline:2px solid var(--accent); outline-offset:2px }
+  label.bm-dev input { position:absolute; opacity:0; pointer-events:none }
+  .bm-dev-main { min-width:0 } .bm-dev-main b { display:block } .bm-dev-meta { display:block; color:var(--muted); font-size:0.8rem; overflow-wrap:anywhere }
+  .bm-dev-st { flex:0 0 auto; text-align:right; white-space:nowrap }
+  .bm-dev-st button { margin-top:8px; font-size:0.78rem }
+  .bm-svc { position:absolute; right:12px; bottom:10px; display:inline-flex }
+  /* On this card right now: its own recessed panel */
+  .bm-mem { background:color-mix(in srgb, var(--text) 4%, var(--panel)); border:1px solid var(--line); border-radius:9px; padding:12px 14px; margin:14px 0 0 }
+  .bm-mem-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap }
+  .bm-mem-head .bm-q { margin:0 } .bm-mem-free { display:flex; align-items:center; gap:10px } .bm-mem-free b { font-size:1.05rem }
+  .bm-mem .bm-cbar { margin:10px 0 }
+  .bm-leg { display:flex; flex-wrap:wrap; gap:4px 14px; color:var(--muted); font-size:0.8rem }
+  button.bm-ref { display:inline-flex; align-items:center; gap:6px; font-size:0.8rem } button.bm-ref svg { width:14px; height:14px }
+  /* the settings in two columns */
+  .bm-two { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px }
+  @media (max-width:900px) { .bm-two { grid-template-columns:1fr } }
+  .bm-sub { background:color-mix(in srgb, var(--text) 4%, var(--panel)); border:1px solid var(--line); border-radius:9px; padding:14px 16px; min-width:0 }
+  .bm-sub h5 { margin:0 0 6px; font-size:0.68rem; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted) }
+  .bm-sub .bm-q { font-size:0.88rem; margin:12px 0 4px }
+  .bm-chips { display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 }
+  label.bm-chip { padding:4px 12px; border-radius:7px; border:1px solid var(--line); color:var(--muted); font-size:0.83rem; cursor:pointer; position:relative }
+  label.bm-chip input { position:absolute; opacity:0; pointer-events:none }
+  label.bm-chip:has(input:checked) { border-color:var(--accent); color:var(--text); background:color-mix(in srgb, var(--accent) 12%, transparent) }
+  label.bm-chip:focus-within { outline:2px solid var(--accent); outline-offset:2px }
+  .bm-foot2 { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; margin-top:14px; padding-top:14px; border-top:1px solid var(--line) }
+  .bm-foot2 .bm-r { display:flex; gap:12px; align-items:center; margin-left:auto }
+  .bm-hintoff { color:var(--muted); font-size:0.82rem }
+  .bm-hintoff:empty { display:none }
+  .bm-empty { padding:22px; text-align:center; color:var(--muted) }
+  .bm-resact { padding:0 16px 14px }
+  .bm-tot { color:var(--muted); font-size:0.8rem }
+
+  /* the running cards (this PC, another PC) are the same card: a header strip with the model and Stop, then the body */
+  .bm-runbox > .card { padding:0; overflow:hidden; border-radius:10px; background:var(--panel); border:1px solid var(--line); margin:0 0 14px }
+  .bm-runbox > .card > * { margin-left:16px; margin-right:16px }
+  .bm-runbox > .card > .bm-head:first-child { margin:0 0 12px; padding:12px 16px; border-bottom:1px solid var(--line); align-items:center }
+  .bm-runbox > .card > :last-child { margin-bottom:14px }
+  .bm-runbox > .card > .bm-head:first-child .bm-h { color:var(--accent-text); font-size:0.76rem; letter-spacing:0.07em; text-transform:uppercase }
+  .bm-runbox > .card > h3.bm-h:first-child { margin:0 0 12px; padding:12px 16px; border-bottom:1px solid var(--line); color:var(--accent-text); font-size:0.76rem; letter-spacing:0.07em; text-transform:uppercase }
+  .bm-runbox > .card > .lm-warn { margin-top:12px }
 """
 
 BENCHMARKS_JS = r"""// ---------------- Benchmarks tab (test models on this PC, measured, never scored) ----------------
 const BM_WORDS = {
   vramTip: 'VRAM: your graphics memory',
-  models: { model: 'Model', size: 'Size', from: 'Where it comes from', status: 'Status', note: 'These starter models come from the AI site Hugging Face. Select which models you would like to benchmark.', local: 'Local file', downloaded: 'Downloaded', notDownloaded: 'Not downloaded',
+  models: { model: 'Model', size: 'Size', from: 'Source', status: 'Status', note: 'These starter models come from the AI site Hugging Face. Select which models you would like to benchmark.', local: 'Local file', downloaded: 'Downloaded', notDownloaded: 'Not downloaded',
     onThisPc: 'On this PC', missing: 'File not found', addFile: 'Add an LLM model (.gguf)', download: 'Download', remove: 'Remove', pause: 'Pause', resume: 'Resume', cancel: 'Cancel',
     none: 'No models in the list yet.', selectAll: 'Select all', downloadTicked: 'Download ticked', willDownload: 'Will download first',
-    fitLegend: 'Too big or a tight fit (hover to see why)',
-    fitBigNum: (n, x, y) => 'Too big for this card at ' + n + ' at once: about ' + x + ' GB needed, ' + y + ' GB free.', fitTightNum: (n, x, y) => 'About ' + x + ' GB needed at ' + n + ' at once, ' + y + ' GB free.',
+    tightTag: 'Tight fit', bigTag: 'Too big',
+    fitBigLead: 'Too big for card', fitNum: (n, x, y) => 'Needs about ' + x + ' GB at ' + n + ' at once, with ' + y + ' GB free.',
     fitRough: 'The size is a rough estimate for this model.',
-    fitAskSentence: (name, x, n, y, where) => name + ' needs about ' + x + ' GB of graphics memory at ' + n + ' requests at once, but only ' + y + ' GB is free ' + where + ". It will spill into the computer's main memory, which can make the PC very slow or unresponsive.",
-    fitAskNow: (name, x, n, y, where, m, c, names, used) => name + ' needs about ' + x + ' GB of graphics memory at ' + n + ' requests at once, but only ' + y + ' GB is free ' + where + '.' +
-      (m != null && c != null ? ' That is an estimate: about ' + m + ' GB for the model and ' + c + ' GB for the cache, plus some working space.' : '') +
-      (names.length ? ' Right now ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + (names.length > 1 ? ' are' : ' is') + ' using ' + used + ' GB of the card.' : '') +
-      " It will spill into the computer's main memory, which can make the PC very slow or unresponsive.",
-    fitHoverNow: (x, n, f) => 'Needs about ' + x + ' GB at ' + n + ' at once. ' + f + ' GB are free right now.',
+    fitAskLead: 'Not enough graphics memory',
+    fitAskSentence: (name, x, n, y, where) => '`' + name + '` needs about ' + x + ' GB at ' + n + ' at once, with ' + y + ' GB free ' + where + '. Spilling into main memory may make the PC unresponsive.',
+    fitAskNow: (name, x, n, y, where, m, c, names, used) => '`' + name + '` needs about ' + x + ' GB at ' + n + ' at once, with ' + y + ' GB free' +
+      (m != null && c != null ? ' (about ' + m + ' GB model, ' + c + ' GB cache)' : '') + '.' +
+      (names.length ? ' ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + (names.length > 1 ? ' use ' : ' uses ') + used + ' GB.' : '') +
+      ' Spilling into main memory may make the PC unresponsive.',
+    fitHoverLead: 'Graphics memory check', fitHoverNow: (x, n, f) => 'Needs about ' + x + ' GB at ' + n + ' at once; ' + f + ' GB free right now.',
     fitAskHere: 'here', fitAskThere: 'on that PC', fitAskCancel: 'Cancel', fitAskLeave: 'Leave it out', fitAskRun: 'Run anyway',
-    fitTight: 'Tight fit alongside Skyrim.', fitBig: 'Too big to run alongside Skyrim.', fitTightCard: 'A tight fit on this device.', fitBigCard: 'Too big for this device.',
+    fitTight: 'Tight fit alongside Skyrim.', fitBig: 'Too big alongside Skyrim · Too big to run alongside Skyrim.', fitTightCard: 'Tight fit on this device.', fitBigCard: 'Too big for device · Too big for this device.',
     needDl: (n, size) => n === 1 ? '1 ticked needs downloading (' + size + '). Start benchmark downloads it first.' : n + ' ticked need downloading (' + size + '). Start benchmark downloads them first.',
-    paused: 'Paused', downloading: 'Downloading', removeLocal: 'Remove from the list', removeAsk: n => 'Remove ' + n + ' from the list? The file stays where it is.' },
+    paused: 'Paused', downloading: 'Downloading', removeLocal: 'Remove from the list', removeAsk: n => 'Remove model from list? · Remove `' + n + '` from the list? The file stays where it is.' },
   setup: { concurrency: 'Concurrency', concurrencyHint: 'We test each level separately by sending that many concurrent requests. SkyrimNet often asks for several things at once, so this shows how the model handles overlapping work.',
-    rpl: 'Requests per level', rplHint: n => 'The test runs ' + n + ' measured requests per concurrency level. The two warm-up requests we send first are saved but kept out of the final stats.',
-    prompt: 'Prompt length', promptHint: 'We use fixed prompts at three lengths, modelled on SkyrimNet requests.', short: 'Short', medium: 'Medium', long: 'Long',
+    rpl: 'Requests per level', rplPlus: '(plus 2 warm-up)', rplHint: n => 'The test runs ' + n + ' measured requests per concurrency level. The two warm-up requests we send first are saved but kept out of the final stats.',
+    prompt: 'Prompt length', promptHint: 'We use fixed prompts at three lengths, modelled on SkyrimNet requests.',
+    testSet: 'Test set', testSetV1: 'Standard (version 1)', testSetV2: 'Behaviour (version 2)',
+    testSetHint: 'Version 2 also counts refusals, repeating, speaking for the player and bad action JSON. A version 2 run is kept apart from standard runs.', short: 'Short', medium: 'Medium', long: 'Long',
     skyrim: 'Skyrim and ', history: 'Use Skyrim play history', closed: 'Game closed (assumes Skyrim isn\'t using VRAM)', typed: 'Enter available VRAM:', typedLabel: 'VRAM available to the model (GB)',
     historyLine: (gb, day) => 'Skyrim VRAM: peaked at ' + gb + ' GB' + (day ? ' (' + day + ')' : '') + '. The fit estimate uses your recorded peak.',
     noHistory: ['Leave MultiProxy running.', 'Play Skyrim for a few minutes.', 'Come back here to fill in your history.'], noHistoryOr: 'Or pick Game closed, or enter your available VRAM, to test right now.',
@@ -139,39 +221,41 @@ const BM_WORDS = {
     usual: 'Usual', auto: 'Automatic', all: 'All', none: 'None', number: 'A number', on: 'On', off: 'Off',
     saved: 'All your settings are saved with the results. Runs only compare fairly if the model, workload and these settings match.', resetDefaults: 'Reset to defaults',
     custom: 'Custom', customLine: 'Custom run: changed settings mean this will not be compared to standard runs.',
-    heavy: 'Benchmarking puts a heavy load on your GPU. Expect about 6 minutes per model. Don\'t play Skyrim during a game-closed test. The test may stop models MultiProxy started on this device.',
-    start: 'Start benchmark', stop: 'Stop benchmark', pickModel: 'Tick at least one downloaded model first.', pickLevel: 'Tick at least one concurrency level.', pickPrompt: 'Tick at least one prompt length.',
-    stopIt: 'Stop and run', needModel: 'Pick the models to test.', noEngine: "Benchmarks need the local engine (llama.cpp). Install it from the Local device tab.", openLocal: 'Open Local device',
-    modelsOff: 'Local models are turned off on this device, and Benchmarks need them.', setUpLocal: 'Set up local models' },
-  card: { title: 'On this card right now', refresh: 'Refresh', free: 'Free for the test', more: n => n + ' more' },
-  amd: { before: 'AMD cards are new in MultiProxy and not fully tested. If something looks wrong, please tell us on the project\'s ', link: 'Issues page', after: '.', url: 'https://github.com/awesmdiver/skyrimnet-multiproxy/issues' },
+    heavy: t => 'Heavy GPU load · ' + t + ' Don\'t play Skyrim during a game-closed test; running local models may stop.',
+    timeLast: n => 'Last run took ' + n + (n === 1 ? ' minute' : ' minutes') + ' per model.',
+    timeFirst: 'This takes a little while per model. Loading, running the steady test, and letting your PC cool down all add to the wait.',
+    start: 'Start benchmark', pickAtLeast: 'Model needed · Pick at least one model.', stop: 'Stop benchmark', pickModel: 'Model needed · Tick at least one downloaded model first.', pickLevel: 'Concurrency level needed · Tick at least one concurrency level.', pickPrompt: 'Prompt length needed · Tick at least one prompt length.',
+    stopIt: 'Stop and run', needModel: 'Pick the models to test.', noEngine: 'Engine not installed · Benchmarks need the local engine (`llama.cpp`). Install it from the **Local device** tab.', openLocal: 'Open Local device',
+    modelsOff: 'Local models turned off · Benchmarks need local models turned on for this device.', setUpLocal: 'Set up local models' },
+  card: { title: 'On this card right now', refresh: 'Refresh', free: 'Free for the test', freeAfter: 'free for the test', more: n => n + ' more' },
+  amd: { before: 'AMD support is experimental: not fully tested yet. If something looks wrong, tell us on the project\'s ', link: 'Issues page', after: '.', url: 'https://github.com/awesmdiver/skyrimnet-multiproxy/issues' },          // (W337: the Local device tab's same line)
   facts: { layers: n => n + ' layers', maxCtx: c => 'up to ' + c + ' context', factsTip: 'Read from the model file.',
     cacheLine: parts => 'Cache: ' + parts.join(', '), cachePart: (ctx, size) => ctx + ' context = ' + size,
     cacheTip: 'About how much memory the conversation cache takes for one request at that size. Our estimate from the model file.',
     engine: (name, build, backend) => 'Engine: ' + [name, build].filter(Boolean).join(' ') + (backend ? ' (' + backend + ')' : ''), queue: (b, n) => 'Queue: ' + b + ' of ' + n + ' requests busy now',
     archLabel: 'Architecture', sizeLabel: 'Size', cacheEstLabel: 'Cache Est', specsHead: 'Model specs', statusHead: 'Live status',
-    engineTip: 'Read from the engine itself.', spill: size => 'VRAM spill: ' + size,
-    spillTip: 'Memory that belongs to the card but is held in regular memory right now. It slows the model down.' },
+    engineTip: 'Read from the engine itself.', spill: size => 'VRAM spill detected · Spilled ' + size + ' into system memory.',
+    spillTip: 'VRAM spill detected · Graphics memory spilled into regular RAM, which slows the model down.' },
   run: { modelTitle: 'The model', cacheAt: n => 'The cache (' + n + ' at once)', workSpace: 'Working space', measuredWord: 'measured', elseTitle: 'Everything else',
     model: (k, n, name) => 'Model ' + k + ' of ' + n + ': ' + name, step: (k, n, what) => 'Step ' + k + ' of ' + n + ': ' + what, vram: 'VRAM', util: 'GPU utilization', temp: 'GPU temperature', power: 'GPU power draw', clock: 'GPU clock',
     cpu: 'CPU utilization', ram: 'System RAM used', notMeasured: 'Not measured', highestSoFar: 'Highest so far', highest: 'Highest',
     starting: 'Getting ready', hashing: p => 'Checking the model file' + (p != null ? ' (' + p + '%)' : ''), load: 'Loading the model', warmup: 'Warming up', restart: n => 'Restarting the model for ' + n + ' concurrent requests',
     level: n => 'Generation, ' + n + ' concurrent request' + (n === 1 ? '' : 's'), sustained: '5-minute sustained run', unload: 'Unloading', cooldown: 'Cooling', finished: 'Finishing',
-    readings: 'Readings are sampled once a second.', elapsed: 'Elapsed', thisModel: 'This model', stoppedLive: 'This model was stopped to protect your PC. Moving to the next.', partCpu: 'Part of this model runs on the processor. This may make responses slower.', waitingMemory: "Waiting" },
+    readings: 'Readings are sampled once a second.', elapsed: 'Elapsed', thisModel: 'This model', stoppedLive: 'Model stopped for safety · Stopped to protect your PC. Moving to the next model.', partCpu: 'Partly running on processor · Part of this model runs on the processor, which may make replies slower.', waitingMemory: "Waiting" },
   res: { total: 'Total', title: 'Results', model: 'Model', size: 'Size', peakVram: 'Peak VRAM used', memBreakdown: 'Memory breakdown', estBefore: v => 'estimated before the run: ' + v, headroom: 'Est. VRAM headroom', load: 'Load time', prompt: 'Prompt processing (tok/s)', gen: 'Generation (tok/s)',
-    ttft: n => 'TTFT at ' + n + ' concurrent', temp: 'Peak GPU temp', sustained: '5-minute sustained run', checks: 'Automated checks', status: 'Run status', none: 'No results yet. Select a model above and click Start benchmark.',
+    ttft: n => 'TTFT at ' + n + ' concurrent', temp: 'Peak GPU temp', sustained: '5-minute sustained run', checks: 'Automated checks', status: 'Run status', none: 'No results yet. Pick one or more models above and press Start benchmark.',
     peakTip: n => 'The most VRAM the model used. This is the card\'s peak use minus what was used before the model loaded.', sustainedTip: 'Runs the model for five minutes straight, like a long play session, to see if it slows down as the card heats up. "Not run" means this part was skipped or stopped.', headroomTip: 'Our best guess at the VRAM left after subtracting Skyrim\'s recorded peak and the model\'s peak. Skyrim can spike higher in new areas, and other apps can still use VRAM.',
-    legendLabel: 'Est. VRAM headroom:', legend: [['ok', '4 GB or more'], ['warn', 'under 4 GB'], ['bad', 'Not enough free space'], ['off', 'not enough data']],
+    legendLabel: 'Est. VRAM headroom:', legend: [['ok', '4 GB or more'], ['warn', 'Under 4 GB'], ['bad', 'Not enough free space'], ['off', 'not enough data']],
     notEnough: 'Not enough data', testAgain: 'Test again', add: 'Add to MultiProxy', view: 'View settings', exportAll: 'Export results', notMeasured: 'Not measured', notReported: 'Not reported',
     of: n => 'of ' + n, slowest: (v, n) => v + ' (95th slowest of ' + n + ')', min: 'shortest', max: 'longest',
     completed: 'Completed', failed: 'Failed', interrupted: 'Interrupted', cancelled: 'Cancelled', invalidated: 'Invalidated', running: 'Running',
-    stoppedMemory: 'Stopped to protect your PC: memory was running low', stoppedMemoryAt: n => 'Memory ran low at ' + n + ' at once', stoppedMemoryEarly: 'Memory ran low while loading',
-    stoppedTime: 'Stopped: it took too long', stoppedTimeAt: min => 'Over ' + min + ' minutes', partial: 'Partial result: test stopped', stopsSummary: n => (n === 1 ? '1 model was' : n + ' models were') + ' stopped to protect your PC.', newer: 'Saved by a newer version of MultiProxy',
-    stepsDone: (a, b) => a + ' of ' + b + ' steps done', spill: 'VRAM spill detected', spillTip: 'The model had to use system RAM, so speeds will be well below a run that fits entirely in VRAM.',
+    stoppedMemory: 'Stopped to protect PC · Memory was running low.', stoppedMemoryAt: n => 'Memory ran low at ' + n, stoppedMemoryEarly: 'Memory ran low loading',
+    stoppedTime: 'Stopped: took too long', stoppedTimeAt: min => 'Over ' + min + ' minutes', partial: 'Partial result: test stopped', stopsSummary: n => 'Models stopped for safety · ' + (n === 1 ? '1 model was' : n + ' models were') + ' stopped to protect your PC.', newer: 'Saved by newer version · Saved by a newer version of MultiProxy.', unreadable: 'Unreadable',
+    stepsDone: (a, b) => a + ' of ' + b + ' done', spill: 'VRAM spill detected', spillTip: 'Used system RAM, so speeds are well below a run that fits in VRAM.',
     sustCompleted: 'Held its speed', sustSlow: n => 'Slowed down after ' + n + ' min', sustLowHeld: n => 'lowest minute at ' + n + '% of the start', sustLowSlow: n => 'down to ' + n + '% of the start',
     sustTip: (a, b) => 'Speed in the first minute: ' + a + ' tok/s. Lowest later minute: ' + b + ' tok/s.', sustFailed: 'Failed', sustInterrupted: 'Interrupted', sustNotRun: 'Not run',
-    reason: { thermal_stop: 'The GPU reached its temperature limit.', program_stopped: 'MultiProxy was closed', stopped: 'it was stopped', memory_emergency: 'memory was almost gone', memory_low: 'memory ran low',
-      memory_repeated: 'memory ran low a second time', memory_held: 'memory stayed low', commit_pressure: 'the PC was running out of memory to hand out', memory_spill: 'the model spilled out of the card into system memory', too_long: 'it took too long' }, added: 'Added to the Models tab.', addedAlready: 'That model is already on the Models tab.',
+    reason: { thermal_stop: 'GPU temperature limit reached · The graphics card reached its temperature limit.', program_stopped: 'MultiProxy was closed', stopped: 'Test was stopped', memory_emergency: 'Memory almost gone', memory_low: 'Memory ran low',
+      memory_repeated: 'Memory ran low again · Memory ran low a second time.', memory_held: 'Memory stayed low', commit_pressure: 'Out of system memory · The PC was running out of memory to hand out.', memory_spill: 'VRAM spill detected · The model spilled out of the graphics card into system memory.', too_long: 'Took too long' }, added: 'Added to the Models tab.', addedAlready: 'That model is already in the Models tab.',
     tickFirst: 'Tick a model first.', custom: 'Custom' },
   det: { back: 'Return', concurrency: 'Concurrency', atOnce: 'At once', requests: 'Requests', ttftAvg: 'TTFT avg', ttftP: 'TTFT p50 / p95', ttftRange: 'TTFT shortest – longest', genAvg: 'Generation (tok/s) avg',
     genRange: 'Generation (tok/s) shortest – longest', promptAvg: 'Prompt processing (tok/s) avg', together: 'All requests together /s', failed: 'Failed',
@@ -183,16 +267,16 @@ const BM_WORDS = {
     skyrimHistory: mb => 'peak ' + mb, skyrimClosed: 'Game closed (assumes Skyrim isn\'t using VRAM)', skyrimTyped: 'VRAM available to the model: typed in', skyrimNone: 'No Skyrim history',
     cardHighest: g => 'Highest on the whole card: ' + g, vramChart: 'VRAM in use on the card',
     modelMem: (b, l, h, n) => 'before ' + b + ' · loaded ' + l + ' · highest' + (n ? ' at ' + n + ' concurrent' : '') + ' ' + h, headroomAt: v => v + ' at the peak',
-    telemetry: 'GPU and system telemetry', lowest: 'Lowest', average: 'Average', highestWord: 'Highest', checks: 'Automated checks', check: 'Check', passed: 'Passed', of: 'Of',
+    telemetry: 'GPU and system telemetry', lowest: 'Lowest', average: 'Average', highestWord: 'Highest', checks: 'Automated checks', checksPlain: 'Other automated checks', check: 'Check', passed: 'Passed', of: 'Of',
     genChart: n => 'Generation (tok/s), request by request (' + n + ')', request: n => 'request 1 → ' + n, wholeTest: 'whole test', exportCsv: 'Export requests (CSV)', exportJson: 'Export full results (JSON)', copy: 'Copy summary', again: 'Repeat this test',
-    fingerprint: 'file fingerprint', setup: 'test setup', run: 'test run', testSet: 'test set', engine: 'engine', driver: 'driver', ended: 'ended', testTime: 'Test time', noHeatLimit: 'This card reports no heat limit, so the automatic heat stop is off.',
-    heatStopped: 'The test stopped because the GPU reached its own temperature limit.', spillObs: o => o, readings: { temp_c: 'GPU temperature', gpu_util_pct: 'GPU utilization', clock_mhz: 'GPU clock', power_w: 'GPU power draw', fan_pct: 'Fan speed', cpu_util_pct: 'CPU utilization' },
-    gpu: n => 'GPU ' + n, computer: 'This PC', saveFailed: 'Couldn\'t save the file.', copied: 'Copied' },
-  past: { title: 'Past runs', open: 'Open', del: 'Delete', delN: n => 'Delete (' + n + ')', selectAll: 'Select all', invert: 'Invert', clear: 'Clear', askMany: 'Are you sure?', ask: n => 'Delete the test of ' + n + '? Its saved results are removed from this PC.', go: 'Delete' },
+    fingerprint: 'file fingerprint', setup: 'test setup', run: 'test run', testSet: 'test set', engine: 'engine', driver: 'driver', ended: 'ended', testTime: 'Test time', noHeatLimit: 'Auto heat stop off · This card reports no heat limit, so automatic heat stop is off.',
+    heatStopped: 'GPU temperature limit reached · The test stopped because the GPU reached its own temperature limit.', spillObs: o => o, readings: { temp_c: 'GPU temperature', gpu_util_pct: 'GPU utilization', clock_mhz: 'GPU clock', power_w: 'GPU power draw', fan_pct: 'Fan speed', cpu_util_pct: 'CPU utilization' },
+    gpu: n => 'GPU ' + n, computer: 'This PC', saveFailed: 'Couldn\'t save file', copied: 'Copied' },
+  past: { title: 'Past runs', open: 'Open', del: 'Delete', delN: n => 'Delete (' + n + ')', selectAll: 'Select all', invert: 'Invert', clear: 'Clear', askMany: 'Are you sure?', ask: n => 'Delete saved test? · Delete the test of `' + n + '`? Its saved results are removed from this PC.', go: 'Delete' },
 };
 let bmCard = null, bmTab = null, bmStatus = null, bmResults = null, bmDetail = null, bmView = 'list', bmBusy = false, bmTimer = null, bmErr = '', bmMsg = '', bmTicks = {}, bmPastTicks = {}, bmPastIds = [], bmSetupBuilt = '';
 let bmPoll = null, bmWasRunning = false, bmSaveTimer = null, bmLastStep = '';
-const BM_DEFAULT_SET = { levels: [1, 4, 8], rpl: 25, prompts: ['short', 'medium', 'long'], skyrim: 'history', typed: '', cool: true, coolC: 55, heat: true, mem: true, gpu: '',
+const BM_DEFAULT_SET = { levels: [1, 4, 8], rpl: 25, testSet: 'v1', prompts: ['short', 'medium', 'long'], skyrim: 'history', typed: '', cool: true, coolC: 55, heat: true, mem: true, gpu: '',
   adv: { ctx: '', layers: '', layersN: '', flash: '', batch: '', threads: '', temp: '0', cache: '', sustained: '' } };
 let bmSet = JSON.parse(JSON.stringify(BM_DEFAULT_SET));
 
@@ -242,9 +326,9 @@ function bmLevel(dot) { return dot === 'green' ? 'ok' : (dot === 'amber' ? 'warn
 function bmDate(epoch) { if (!epoch) return ''; const d = new Date(epoch * 1000); return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }
 function bmBtn(label, onclick, o) {
   o = o || {};
-  return '<button' + (o.primary ? '' : ' class="ghost"') + (o.off ? ' disabled' : '') + (o.title ? ' title="' + esc(o.title) + '"' : '') + ' onclick="' + onclick + '">' + esc(label) + '</button>';
+  return '<button' + (o.primary ? '' : ' class="ghost' + (o.cls ? ' ' + o.cls : '') + '"') + (o.off ? ' disabled' : '') + (o.title ? ' title="' + esc(o.title) + '"' : '') + ' onclick="' + onclick + '">' + esc(label) + '</button>';
 }
-function bmWarn(text) { return '<div class="lm-warn" style="margin:8px 0">⚠️ ' + esc(text) + '</div>'; }
+function bmWarn(text) { return mpWarn(text, { cls: 'lm-warn', attrs: 'style="margin:8px 0"' }); }
 
 // ---- 1. the models ----
 function bmPendingOf(rows) {
@@ -252,19 +336,24 @@ function bmPendingOf(rows) {
   return { ids: need.map(r => r.id), count: need.length, bytes: need.reduce((n, r) => n + (r.sizeBytes || 0), 0) };
 }
 function bmModelsHtml(st) {
-  const W = BM_WORDS.models, rows = (st && st.models) || [], need = bmPendingOf(rows), q = (st && st.queue) || {};
+  const W = BM_WORDS.models, rows = (st && st.models) || [], need = bmPendingOf(rows);
   let h = '<div class="bm-hint bm-note">' + esc(W.note) + '</div>';
-  const btns = '<div class="bm-right bm-addrow">' + (need.count && !q.active ? bmBtn(W.downloadTicked, 'bmDownloadTicked()') : '') + bmBtn(W.addFile, 'bmAddFile()', { primary: true }) + '</div>';
-  if (!rows.length) return h + '<div class="lm-muted">' + esc(W.none) + '</div>' + btns;
+  if (!rows.length) return h + '<div class="lm-muted cd-body">' + esc(W.none) + '</div>';
   const tickable = rows.filter(r => r.state !== 'missing'), all = tickable.length > 0 && tickable.every(r => r.ticked);
   h += '<div class="bm-wrap"><table class="ov-table bm-table bm-models"><colgroup><col style="width:3rem"><col><col style="width:8rem"><col style="width:10rem"><col style="width:13rem"><col style="width:14rem">' + (bmRemote.dev ? '<col style="width:9rem"><col style="width:14rem">' : '') + '</colgroup>' +
-    '<tr><th class="bm-tickcell"><input type="checkbox" title="' + esc(W.selectAll) + '" aria-label="' + esc(W.selectAll) + '" ' + (all ? 'checked ' : '') + 'onchange="bmTickAll(this.checked)"></th><th>' + esc(W.model) + '</th><th>' + esc(W.size) + '</th><th>' + esc(W.from) + '</th><th>' + esc(W.status) + '</th>' + bmRemoteHeadHtml() + '<th></th></tr>';
+    '<tr><th class="bm-tickcell"><input type="checkbox" title="' + esc(W.selectAll) + '" aria-label="' + esc(W.selectAll) + '" ' + (all ? 'checked ' : '') + 'onchange="bmTickAll(this.checked)"></th><th>' + esc(W.model) + '</th><th class="n">' + esc(W.size) + '</th><th>' + esc(W.from) + '</th><th>' + esc(W.status) + '</th>' + bmRemoteHeadHtml() + '<th></th></tr>';
   for (const r of rows) h += bmModelRow(r);
   h += '</table></div>' + bmRemoteSummaryHtml(rows);
-  if (rows.some(r => r.fit === 'tight' || r.fit === 'too_big')) h += '<div class="bm-hint bm-note"><span class="lm-dot" style="margin:0 4px 0 0;cursor:default">●</span>' + esc(W.fitLegend) + '</div>';
   if (bmListMsg) h += '<div class="bm-msg">' + bmWarn(bmListMsg) + '</div>';
   if (need.count) h += '<div class="bm-foot">' + esc(W.needDl(need.count, bmBytes(need.bytes))) + '</div>';
-  return h + btns;
+  return h;
+}
+// The card's header: the count of models, and the buttons (Add an LLM model, and Download ticked while some ticked model still needs downloading).
+function bmPickHeadBits() {
+  const W = BM_WORDS.models, st = bmTab, rows = (st && st.models) || [], need = bmPendingOf(rows), q = (st && st.queue) || {};
+  const cnt = document.getElementById('bmPickCount'), act = document.getElementById('bmPickAct');
+  if (cnt) cnt.textContent = st ? String(rows.length) : '';
+  if (act && st) { const h = (need.count && !q.active ? bmBtn(W.downloadTicked, 'bmDownloadTicked()') : '') + bmBtn(W.addFile, 'bmAddFile()', { primary: true }); if (act.innerHTML !== h) act.innerHTML = h; }
 }
 // "On this card right now" (screen A): the card's total, the biggest users and what is free for the test. Always drawn when the card could be read; a reading that could not be taken is not drawn.
 // The strength of each segment of the "On this card right now" bar (the first three programs, then the rest). The row markers read the same list, so a marker is always its segment's colour.
@@ -275,14 +364,13 @@ function bmCardHtml() {
   const progs = c.programs || [], shown = progs.slice(0, 3), rest = progs.slice(3), op = BM_SEG_OP;
   const seg = (mb, i) => '<i style="width:' + Math.min(100, Math.max(0.5, 100 * mb / c.totalMb)).toFixed(1) + '%;opacity:' + op[i] + '"></i>';
   const restMb = rest.reduce((a, p) => a + p.mb, 0);
-  const mk = i => progs.length ? '<span class="bm-key" style="opacity:' + op[i] + '"></span>' : '';          // the segment's colour; no bar, no markers
-  const gap = progs.length ? '<span class="bm-key" style="visibility:hidden"></span>' : '';                   // "Free for the test" is the empty track: no colour, but the text starts in the same place
-  let h = '<div class="bm-card"><div class="bm-q">' + esc(W.title) + ' <a class="lm-link" href="#" style="font-weight:400" onclick="bmCardRefresh();return false">' + esc(W.refresh) + '</a></div>';
-  if (progs.length) h += '<div class="bm-cbar">' + shown.map((p, i) => seg(p.mb, i)).join('') + (rest.length ? seg(restMb, 3) : '') + '</div>';
-  h += '<table class="ov-table bm-table"><colgroup><col><col style="width:7rem"></colgroup>' + shown.map((p, i) => '<tr><td title="' + esc(p.name) + '">' + mk(i) + esc(p.name) + '</td><td class="r">' + esc(bmGb(p.mb)) + '</td></tr>').join('') +
-    (rest.length ? '<tr><td class="lm-muted">' + mk(3) + esc(W.more(rest.length)) + '</td><td class="r lm-muted">' + esc(bmGb(restMb)) + '</td></tr>' : '') +
-    (c.freeMb != null ? '<tr><td>' + gap + '<b>' + esc(W.free) + '</b></td><td class="r"><b>' + esc(bmGb(c.freeMb)) + '</b></td></tr>' : '') + '</table></div>';
-  return h;
+  const mk = i => '<span class="bm-key" style="opacity:' + op[i] + '"></span>';          // the segment's colour
+  const free = c.freeMb != null ? '<span><b>' + esc(bmGb(c.freeMb)) + '</b> ' + esc(W.freeAfter) + '</span>' : '';
+  const refresh = '<button type="button" class="ghost bm-ref" onclick="bmCardRefresh()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>' + esc(W.refresh) + '</button>';
+  let h = '<div class="bm-mem"><div class="bm-mem-head"><span class="bm-q">' + esc(W.title) + '</span><span class="bm-mem-free">' + free + refresh + '</span></div>';
+  if (progs.length) h += '<div class="bm-cbar">' + shown.map((p, i) => seg(p.mb, i)).join('') + (rest.length ? seg(restMb, 3) : '') + '</div>' +
+    '<div class="bm-leg">' + shown.map((p, i) => '<span title="' + esc(p.name) + '">' + mk(i) + esc(p.name) + ' ' + esc(bmGb(p.mb)) + '</span>').join('') + (rest.length ? '<span>' + mk(3) + esc(W.more(rest.length)) + ' ' + esc(bmGb(restMb)) + '</span>' : '') + '</div>';
+  return h + '</div>';
 }
 function bmDrawCard() { const el = document.getElementById('bmCard'); if (el) el.innerHTML = bmCardHtml(); }
 async function bmLoadCard(fresh) {
@@ -296,10 +384,10 @@ function bmFitDot(r) {
   const W = BM_WORDS.models, big = r.fit === 'too_big', al = r.fitAlongside !== false;
   const gb = mb => bmNum(mb / 1024, 1), n = r.fitSlots || 8, known = r.fitNeedMb != null && r.fitFreeMb != null;
   let tip;
-  if (known && bmCard && bmCard.available && bmCard.freeMb != null) tip = BM_WORDS.models.fitHoverNow(gb(r.fitNeedMb), n, gb(r.fitFreeMb)) + (!big && r.fitConfidence === 'weak' ? ' ' + W.fitRough : '');
-  else if (big) tip = known ? W.fitBigNum(n, gb(r.fitNeedMb), gb(r.fitFreeMb)) : (al ? W.fitBig : W.fitBigCard);
-  else tip = (al ? W.fitTight : W.fitTightCard) + (known ? ' ' + W.fitTightNum(n, gb(r.fitNeedMb), gb(r.fitFreeMb)) : '') + (r.fitConfidence === 'weak' ? ' ' + W.fitRough : '');
-  return '<span class="lm-dot' + (big ? ' bm-fit-big' : '') + '" title="' + esc(tip) + '">●</span>';
+  if (known && bmCard && bmCard.available && bmCard.freeMb != null) tip = W.fitHoverLead + ' · ' + W.fitHoverNow(gb(r.fitNeedMb), n, gb(r.fitFreeMb)) + (!big && r.fitConfidence === 'weak' ? ' ' + W.fitRough : '');
+  else if (big) tip = known ? W.fitBigLead + ' · ' + W.fitNum(n, gb(r.fitNeedMb), gb(r.fitFreeMb)) : (al ? W.fitBig : W.fitBigCard);
+  else tip = W.tightTag + ' · ' + (al ? W.fitTight : W.fitTightCard) + (known ? ' ' + W.fitNum(n, gb(r.fitNeedMb), gb(r.fitFreeMb)) : '') + (r.fitConfidence === 'weak' ? ' ' + W.fitRough : '');
+  return '<span class="bm-tag' + (big ? ' bad' : '') + '" title="' + esc(mpWarnPlain(tip)) + '">' + esc(big ? W.bigTag : W.tightTag) + '</span>';
 }
 // the list file can be edited by hand: only an https link on exactly huggingface.co becomes a link
 function bmHfUrl(s) {
@@ -335,24 +423,24 @@ function bmModelRow(r) {
   else if (d && d.state === 'running') { st = bmDlBox('warn', W.downloading + ' ' + d.percent + '%', d.percent, bmDlLine(d)); }
   else if (d && d.state === 'paused') { st = bmDlBox('off', W.paused + ' ' + d.percent + '%', d.percent, bmDlLine(d)); }
   else if (r.ticked && !(d && d.error)) { st = bmDlBox('off', W.willDownload, null, ''); }
-  else { st = ovDot('off') + esc(r.ticked ? W.willDownload : W.notDownloaded) + (d && d.error ? '<span class="lm-meta lm-bad" title="' + esc(d.error) + '">' + esc(d.error) + '</span>' : ''); }
-  if (r.failure && r.state !== 'downloaded') st += '<span class="lm-meta lm-bad" title="' + esc(r.failure) + '">' + esc(r.failure) + '</span>';
+  else { st = ovDot('off') + esc(r.ticked ? W.willDownload : W.notDownloaded) + (d && d.error ? bmErrSpan(d.error) : ''); }
+  if (r.failure && r.state !== 'downloaded') st += bmErrSpan(r.failure);
   if (r.source === 'community') {
     if (r.state === 'not_downloaded' && !(d && d.state === 'paused')) a1 = bmBtn(W.download, 'bmDownload(\'' + jsq(r.id) + '\')', { primary: true });
     if (d && d.state === 'running') a1 = bmBtn(W.pause, 'lmPause(\'model:' + jsq(r.id) + '\');bmSoon()');
     if (d && d.state === 'paused') a1 = bmBtn(W.resume, 'bmResume(\'' + jsq(r.id) + '\')', { primary: true });
     if (d && (d.state === 'running' || d.state === 'paused')) a2 = bmBtn(W.cancel, 'bmCancelDl(\'' + jsq(r.id) + '\')');
-    else a2 = bmBtn(W.remove, 'bmRemove(\'' + k + '\')');
+    else a2 = bmBtn(W.remove, 'bmRemove(\'' + k + '\')', { cls: 'bm-del' });
   } else if (!r.fromLocalTab) {
-    a2 = bmBtn(W.remove, 'bmRemove(\'' + k + '\')');
+    a2 = bmBtn(W.remove, 'bmRemove(\'' + k + '\')', { cls: 'bm-del' });
   }
   const from = r.source === 'community' ? (r.publisher || '') : W.local;
   const title = r.title + (r.quantisation ? ' ' + r.quantisation : '');
   const url = r.source === 'community' ? bmHfUrl(r.link) : '';
   const rfit = bmRemoteFitDot(r);
   const nameHtml = (url ? '<a class="lm-link bm-hflink" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(title) + '</a>' : esc(title)) + (rfit == null ? bmFitDot(r) : rfit);
-  return '<tr><td class="bm-tickcell"><input type="checkbox" ' + (r.ticked ? 'checked ' : '') + (can ? '' : 'disabled ') + 'onchange="bmTick(\'' + k + '\', this.checked)"></td>' +
-    '<td title="' + esc(title) + '"><b>' + nameHtml + '</b>' + bmFactsHtml(r, 'bm-small') + '</td><td>' + (r.sizeBytes ? esc(bmBytes(r.sizeBytes)) : bmNM('')) + '</td><td>' + esc(from) + '</td>' +
+  return '<tr class="bm-pickrow"' + (can ? ' onclick="bmRowTick(event, \'' + k + '\')"' : '') + '><td class="bm-tickcell"><input type="checkbox" ' + (r.ticked ? 'checked ' : '') + (can ? '' : 'disabled ') + 'onchange="bmTick(\'' + k + '\', this.checked)"></td>' +
+    '<td title="' + esc(title) + '"><span class="bm-mt">' + nameHtml + '</span>' + bmFactsHtml(r, 'bm-small') + '</td><td class="n">' + (r.sizeBytes ? esc(bmBytes(r.sizeBytes)) : bmNM('')) + '</td><td class="lm-muted" title="' + esc(from) + '">' + esc(from) + '</td>' +
     '<td class="bm-st bm-wrapok">' + st + '</td>' + bmRemoteCellsHtml(r) + '<td style="overflow:visible"><div class="bm-slots"><div class="bm-slot">' + a1 + '</div><div class="bm-slot">' + a2 + '</div></div></td></tr>';
 }
 
@@ -419,7 +507,7 @@ function bmStatusHtml(s) {
   let h = '';
   if (e && (e.name || e.build || e.backend)) h += '<div class="bm-small" title="' + esc(W.engineTip) + '">' + esc(W.engine(e.name, e.build, e.backend)) + '</div>';
   if (e && e.slots != null && e.busy != null) h += '<div class="bm-small" title="' + esc(W.engineTip) + '">' + esc(W.queue(e.busy, e.slots)) + '</div>';
-  if (s.paged_mb > 0) h += '<div class="lm-warn bm-small" title="' + esc(W.spillTip) + '">⚠️ ' + esc(W.spill(bmSizeMb(s.paged_mb))) + '</div>';
+  if (s.paged_mb > 0) h += mpWarn(W.spill(bmSizeMb(s.paged_mb)), { cls: 'lm-warn bm-small', title: mpWarnPlain(W.spillTip) });
   return h;
 }
 function bmColumnsHtml(s) {
@@ -439,8 +527,8 @@ function bmRunHtml(s) {
     (s.batch_started_epoch_s ? '<div class="bm-step lm-muted" id="bmClock">' + esc(bmClockText(s)) + '</div>' : '') + '</div>' +
     '<div class="bm-bar"><i style="width:' + pct + '%"></i></div>' + bmColumnsHtml(s) +
     (s.waiting_memory ? '<div class="bm-step lm-muted" id="bmWaitMem">' + esc(W.waitingMemory) + '</div>' : '') +
-    (s.layers && s.layers.on_card != null && s.layers.total != null && s.layers.on_card < s.layers.total ? '<div class="bm-step lm-muted" id="bmPartCpu">' + esc(W.partCpu) + '</div>' : '') +
-    (s.last_stop && s.last_stop.index < (s.model_index || 1) ? '<div class="bm-step lm-muted" id="bmStopped">' + esc(W.stoppedLive) + '</div>' : '') +
+    (s.layers && s.layers.on_card != null && s.layers.total != null && s.layers.on_card < s.layers.total ? '<div class="bm-step lm-muted" id="bmPartCpu">' + mpWarnText(W.partCpu) + '</div>' : '') +
+    (s.last_stop && s.last_stop.index < (s.model_index || 1) ? '<div class="bm-step lm-muted" id="bmStopped">' + mpWarnText(W.stoppedLive) + '</div>' : '') +
     '<div title="' + esc(W.readings) + '">' + bmTilesHtml(s.readings) + '</div>' + bmLiveMemHtml(s) + '</div>';
 }
 // The card's memory the live readings give (the first card, the one the VRAM tile shows): `{total, used}` in MB, either may be null.
@@ -490,26 +578,26 @@ function bmRunTime(r) {
 }
 function bmRunStatus(r) {
   const W = BM_WORDS.res;
-  const why = r.reason ? (W.reason[r.reason] || r.reason) : '';
+  const why = r.reason ? (W.reason[r.reason] || r.reason) : '', whyLead = why ? (mpWarnParts(why).lead || mpWarnPlain(why)) : '';
   if (r.status === 'newer_version') return { dot: 'off', word: W.newer, tip: '', time: '', obs: '', partial: false };
-  if (r.spill === 'detected') return { dot: 'warn', word: W.spill, tip: W.spillTip + (r.spill_evidence ? ' ' + r.spill_evidence : ''), time: bmRunTime(r), obs: '', partial: !!r.partial };
+  if (r.spill === 'detected') return { dot: 'warn', word: W.spill, tip: W.spill + ' · ' + W.spillTip + (r.spill_evidence ? ' ' + r.spill_evidence : ''), time: bmRunTime(r), obs: '', partial: !!r.partial };
   const obs = r.spill === 'unknown' && r.spill_observation ? r.spill_observation : '';
   const sp = r.stop || {};
   let sub = '';
   if (r.status === 'stopped_for_memory') sub = sp.concurrency ? W.stoppedMemoryAt(sp.concurrency) : W.stoppedMemoryEarly;
   if (r.status === 'stopped_too_long') sub = W.stoppedTimeAt(Math.round((sp.limit_s || 0) / 60));
-  const m = { completed: ['ok', W.completed], running: ['warn', W.running], failed: ['bad', W.failed + (why ? ' — ' + why : '')],
+  const m = { completed: ['ok', W.completed], running: ['warn', W.running], failed: ['bad', W.failed + (whyLead ? ' — ' + whyLead : '')],
     stopped_for_memory: ['warn', W.stoppedMemory], stopped_too_long: ['warn', W.stoppedTime],
     interrupted: ['warn', W.interrupted + ' — ' + W.stepsDone(r.steps_done || 0, r.steps_total || 0)], cancelled: ['off', W.cancelled],
-    invalidated: ['warn', W.invalidated + (why ? ' — ' + why : '')] }[r.status] || ['off', String(r.status || '')];
-  return { dot: m[0], word: m[1], tip: why || obs, obs: sub || obs, time: bmRunTime(r), partial: !!r.partial };
+    invalidated: ['warn', W.invalidated + (whyLead ? ' — ' + whyLead : '')], unreadable: ['off', W.unreadable] }[r.status] || ['off', String(r.status || '')];
+  return { dot: m[0], word: m[1], tip: why ? mpWarnPlain(why) : mpWarnPlain(obs), obs: sub || obs, time: bmRunTime(r), partial: !!r.partial };
 }
 function bmSustained(s) {
   const W = BM_WORDS.res;
   if (!s || !s.status) return bmNM('');
   const pct = typeof s.lowest_pct === 'number' ? s.lowest_pct : null;
   const tip = typeof s.baseline_tok_s === 'number' && typeof s.lowest_tok_s === 'number' ? ' title="' + esc(W.sustTip(bmNum(s.baseline_tok_s), bmNum(s.lowest_tok_s))) + '"' : '';
-  const two = (main, sub) => '<span class="bm-big"' + tip + '>' + esc(main) + '</span>' + (sub ? '<span class="bm-small">' + esc(sub) + '</span>' : '');
+  const two = (main, sub) => '<span class="bm-big"' + tip + '>' + esc(main) + '</span>' + (sub ? '<span class="bm-small">' + mpWarnSoft(sub) + '</span>' : '');
   if (s.status === 'completed') return two(W.sustCompleted, pct == null ? '' : W.sustLowHeld(pct));
   if (s.status === 'slowdown_detected') return two(W.sustSlow(s.after_minutes), pct == null ? '' : W.sustLowSlow(pct));
   if (s.status === 'failed' || s.status === 'interrupted') return two(s.status === 'failed' ? W.sustFailed : W.sustInterrupted, s.reason ? (W.reason[s.reason] || s.reason) : '');
@@ -528,22 +616,30 @@ function bmBreakdownCell(mb) {
   const note = [m ? BM_WORDS.run.measuredWord : '', mb.estimated_mb ? W.estBefore(g(mb.estimated_mb) + ' GB') : ''].filter(Boolean).join(' · ');
   return (note ? '<span class="bm-small">' + esc(note) + '</span>' : '') + (m ? esc(g(m.model) + ' + ' + g(m.cache) + ' + ' + g(m.compute) + ' GB') : bmNM(''));
 }
+// The checks cell: the passed-of-total of the standard checks, then each v2 behaviour check on its own line ("Spoke for the player: 1 of 20", a hover saying how it is read). No ranking, no total.
+function bmSignalLine(c) { return '<span class="bm-small bm-tip" title="' + esc(c.tip || '') + '">' + esc(c.title + ': ' + c.count + ' ' + BM_WORDS.res.of(c.total)) + '</span>'; }
+function bmChecksCell(r) {
+  const parts = [];
+  if (r.checks) parts.push(esc(r.checks.passed + ' ' + BM_WORDS.res.of(r.checks.total)));
+  for (const c of (r.signals || [])) parts.push(bmSignalLine(c));
+  return parts.length ? parts.join('') : bmNM('');
+}
 function bmResultRow(r, ticked, hasChecks) {
   const W = BM_WORDS.res, st = bmRunStatus(r), id = jsq(r.run_id);
-  if (r.status === 'newer_version') return '<tr><td></td><td colspan="13">' + ovDot('off') + esc(W.newer) + '</td></tr>';
+  if (r.status === 'newer_version') return '<tr><td></td><td colspan="13">' + ovDot('off') + mpWarnText(W.newer) + '</td></tr>';
   const av = r.availability || {};
   const gen = r.generation_tok_s ? bmStat(r.generation_tok_s, v => bmNum(v)) : (av.generation_tok_s === 'not_reported' ? '<span class="soft">' + esc(W.notReported) + '</span>' : bmNM(''));
   const pr = r.prompt_tok_s ? bmStat(r.prompt_tok_s, v => bmNum(v)) : (av.prompt_tok_s === 'not_reported' ? '<span class="soft">' + esc(W.notReported) + '</span>' : bmNM(''));
   let tt = r.ttft_ms ? bmStat(r.ttft_ms, v => bmSec(v)) : (av.ttft_ms === 'not_reported' ? '<span class="soft">' + esc(W.notReported) + '</span>' : bmNM(''));
   if (r.ttft_ms && typeof r.ttft_ms.p95 === 'number') tt += '<span class="bm-small">' + esc(W.slowest(bmSec(r.ttft_ms.p95), r.ttft_ms.n)) + '</span>';
-  const prof = r.profile === 'custom' ? ' <span class="bm-custom">' + esc(W.custom) + '</span>' : '';
+  const prof = '';
   return '<tr><td class="bm-tickcell"><input type="checkbox" ' + (ticked ? 'checked ' : '') + 'onchange="bmResTick(\'' + id + '\', this.checked)"></td>' +
-    '<td class="bm-nm" title="' + esc(r.model) + '"><button class="bm-name" onclick="bmOpen(\'' + id + '\')">' + esc(String(r.model).replace(/\.gguf$/i, '')) + '</button></td>' +
-    '<td>' + (r.size_bytes ? esc(bmBytes(r.size_bytes)) : bmNM('')) + '</td><td>' + (r.peak_vram_mb != null ? esc(bmGb(r.peak_vram_mb)) : bmNM('')) + '</td>' +
+    '<td class="bm-nm bm-wrapok" title="' + esc(r.model) + '"><button class="bm-name" onclick="bmOpen(\'' + id + '\')">' + esc(String(r.model).replace(/\.gguf$/i, '')) + '</button>' + (r.profile === 'custom' ? '<span class="bm-tag mute" style="margin:0">' + esc(W.custom) + '</span> ' : '') + '<code class="bm-tech">' + esc(r.model) + '</code></td>' +
+    '<td class="n">' + (r.size_bytes ? esc(bmBytes(r.size_bytes)) : bmNM('')) + '</td><td class="n">' + (r.peak_vram_mb != null ? esc(bmGb(r.peak_vram_mb)) : bmNM('')) + '</td>' +
     '<td>' + bmBreakdownCell(r.memory_breakdown) + '</td><td class="bm-st">' + bmHeadroomCell(r.headroom) + '</td><td>' + (r.load_time_s != null ? esc(bmNum(r.load_time_s, r.load_time_s < 10 ? 1 : 0) + ' s') : bmNM('')) + '</td>' +
     '<td class="r">' + pr + '</td><td class="r">' + gen + '</td><td class="r">' + tt + '</td><td>' + (r.peak_temp_c != null ? esc(bmNum(r.peak_temp_c) + ' °C') : bmNM('')) + '</td>' +
-    '<td class="bm-wrapok bm-tip" title="' + esc(W.sustainedTip) + '">' + bmSustained(r.sustained) + '</td>' + (hasChecks ? '<td>' + (r.checks ? esc(r.checks.passed + ' ' + W.of(r.checks.total)) : bmNM('')) + '</td>' : '') +
-    '<td class="bm-st bm-wrapok" title="' + esc(st.tip || '') + '">' + ovDot(st.dot) + esc(st.word) + st.time + (st.obs ? '<span class="bm-small">' + esc(st.obs) + '</span>' : '') + (st.partial ? '<span class="bm-small">' + esc(W.partial) + '</span>' : '') + prof + bmResultFlags(r) + '</td></tr>';
+    '<td class="bm-wrapok bm-tip" title="' + esc(W.sustainedTip) + '">' + bmSustained(r.sustained) + '</td>' + (hasChecks ? '<td class="bm-wrapok">' + bmChecksCell(r) + '</td>' : '') +
+    '<td class="bm-st bm-wrapok" title="' + esc(st.tip || '') + '">' + ovDot(st.dot) + bmWordHtml(st.word) + st.time + (st.obs ? '<span class="bm-small">' + mpWarnSoft(st.obs) + '</span>' : '') + (st.partial ? '<span class="bm-small">' + esc(W.partial) + '</span>' : '') + prof + bmResultFlags(r) + '</td></tr>';
 }
 // the batch total: first start to last end, only when several models of one batch are shown and every one recorded its end
 function bmTotalHtml(rows) {
@@ -554,19 +650,20 @@ function bmTotalHtml(rows) {
 }
 function bmResultsHtml(rows, ticks) {
   const W = BM_WORDS.res;
-  if (!rows || !rows.length) return '<h3 class="bm-h">' + esc(W.title) + '</h3><div class="lm-muted">' + esc(W.none) + '</div>';
+  if (!rows || !rows.length) return '<div class="cd-head"><div class="cd-hl"><h3 class="cd-title">' + esc(W.title) + '</h3></div></div><div class="bm-empty">' + esc(W.none) + '</div>';
   const level = Math.max.apply(null, rows.map(r => r.level || 0).concat([0])) || 8;
-  const hasChecks = rows.some(r => r.checks);
+  const hasChecks = rows.some(r => r.checks || r.signals);
   const legend = '<div class="bm-legend"><span>' + esc(W.legendLabel) + '</span>' + W.legend.map(l => '<span class="bm-legend-item">' + ovDot(l[0]) + esc(l[1]) + '</span>').join('') + '</div>';
   const dev = bmResultsDevice(rows);
-  let h = '<div class="bm-head"><h3 class="bm-h">' + esc(W.title) + (dev ? ' <span class="lm-muted" style="font-weight:400">' + esc(BM_WORDS.remote.resultsFrom(dev)) + '</span>' : '') + '</h3>' + bmTotalHtml(rows) + legend + '</div>' + bmResultsServicesHtml(rows, dev) + '<div class="bm-wrap"><table class="ov-table bm-table bm-res">' + '<tr><th></th><th>' + esc(W.model) + '</th><th>' + esc(W.size) + '</th>' +
-    '<th class="bm-tip" title="' + esc(W.peakTip(level)) + '">' + esc(W.peakVram) + '</th><th>' + esc(W.memBreakdown) + '</th><th class="bm-tip" title="' + esc(W.headroomTip) + '">' + esc(W.headroom) + '</th><th>' + esc(W.load) + '</th>' +
+  const svc = bmResultsServicesHtml(rows, dev);
+  let h = '<div class="cd-head"><div class="cd-hl"><h3 class="cd-title">' + esc(W.title) + '</h3><span class="cd-count">' + rows.filter(r => r.status !== 'newer_version').length + '</span>' + (dev ? '<span class="lm-muted">' + esc(BM_WORDS.remote.resultsFrom(dev)) + '</span>' : '') + '</div><div class="cd-act">' + bmTotalHtml(rows) + legend + '</div></div>' + (svc ? '<div class="cd-body" style="padding-bottom:0">' + svc + '</div>' : '') + '<div class="bm-wrap"><table class="ov-table bm-table bm-res">' + '<tr><th></th><th>' + esc(W.model) + '</th><th class="n">' + esc(W.size) + '</th>' +
+    '<th class="bm-tip n" title="' + esc(W.peakTip(level)) + '">' + esc(W.peakVram) + '</th><th>' + esc(W.memBreakdown) + '</th><th class="bm-tip" title="' + esc(W.headroomTip) + '">' + esc(W.headroom) + '</th><th>' + esc(W.load) + '</th>' +
     '<th class="r">' + esc(W.prompt) + '</th><th class="r">' + esc(W.gen) + '</th><th class="r">' + esc(W.ttft(level)) + '</th><th>' + esc(W.temp) + '</th><th class="bm-tip" title="' + esc(W.sustainedTip) + '">' + esc(W.sustained) + '</th>' + (hasChecks ? '<th>' + esc(W.checks) + '</th>' : '') + '<th>' + esc(W.status) + '</th></tr>';
   for (const r of rows) h += bmResultRow(r, !!(ticks || {})[r.run_id], hasChecks);
   const stops = rows.filter(r => r.partial).length;
-  h += '</table></div>' + (stops ? '<div class="bm-hint bm-note">' + esc(W.stopsSummary(stops)) + '</div>' : '') + '<div class="bm-msg" id="bmResMsg">' + (bmMsg ? '<span class="lm-muted">' + esc(bmMsg) + '</span>' : '') + '</div>';
+  h += '</table></div>' + (stops ? '<div class="bm-hint bm-note">' + mpWarnText(W.stopsSummary(stops)) + '</div>' : '') + '<div class="bm-msg" id="bmResMsg">' + (bmMsg ? '<span class="lm-muted">' + mpWarnSoft(bmMsg) + '</span>' : '') + '</div>';
   const none = !Object.values(ticks || {}).some(v => v);
-  h += '<div class="bm-right">' + bmBtn(W.testAgain, 'bmTestAgain()', { primary: true, off: none, title: none ? W.tickFirst : '' }) + bmBtn(W.add, 'bmAddToMp()', { off: none, title: none ? W.tickFirst : '' }) +
+  h += '<div class="bm-right bm-resact">' + bmBtn(W.testAgain, 'bmTestAgain()', { primary: true, off: none, title: none ? W.tickFirst : '' }) + bmBtn(W.add, 'bmAddToMp()', { off: none, title: none ? W.tickFirst : '' }) +
     bmBtn(W.view, 'bmViewFirst()', { off: none, title: none ? W.tickFirst : '' }) + bmBtn(BM_WORDS.past.del, 'bmDeleteTicked()', { off: none || !!(bmStatus && bmStatus.running), title: none ? W.tickFirst : '' }) + bmBtn(W.exportAll, 'bmExportAll()') + '</div>';
   return h;
 }
@@ -576,7 +673,7 @@ function bmPastHtml(rows) {
   const shownRows = rows.filter(r => r.status !== 'newer_version');
   const n = shownRows.filter(r => bmPastTicks[r.run_id]).length, running = !!(bmStatus && bmStatus.running);
   const act = (label, fn) => '<button class="bm-textact" onclick="' + fn + '">' + esc(label) + '</button>';
-  let h = '<div class="bm-head"><h3 class="bm-h">' + esc(W.title) + '</h3><div class="bm-row" style="margin:0;margin-left:auto">' + act(W.selectAll, 'bmPastSelect(\'all\')') + act(W.invert, 'bmPastSelect(\'invert\')') + act(W.clear, 'bmPastSelect(\'clear\')') +
+  let h = '<div class="cd-head"><div class="cd-hl"><h3 class="cd-title">' + esc(W.title) + '</h3><span class="cd-count">' + shownRows.length + '</span></div><div class="cd-act">' + act(W.selectAll, 'bmPastSelect(\'all\')') + act(W.invert, 'bmPastSelect(\'invert\')') + act(W.clear, 'bmPastSelect(\'clear\')') +
     bmBtn(n ? W.delN(n) : W.del, 'bmPastDeleteTicked()', { off: !n || running }) + '</div></div>' +
     '<div class="bm-wrap"><table class="ov-table bm-table"><colgroup><col style="width:2rem"><col style="width:8rem"><col><col style="width:8rem"><col style="width:16rem"><col style="width:11rem"></colgroup>';
   for (const r of shownRows) {
@@ -603,7 +700,7 @@ function bmChart(title, big, sub, pts, ymin) {
 }
 function bmDetailHtml(d) {
   const W = BM_WORDS.det, H = d.header || {}, row = d.row || {};
-  if (d.status === 'newer_version') return '<div class="bm-right" style="justify-content:flex-start">' + bmBtn(W.back, 'bmBack()') + '</div><p>' + esc(BM_WORDS.res.newer) + '</p>';
+  if (d.status === 'newer_version') return '<div class="bm-right" style="justify-content:flex-start">' + bmBtn(W.back, 'bmBack()') + '</div><p>' + mpWarnText(BM_WORDS.res.newer) + '</p>';
   const gpu = (H.gpus || []).map(g => g.name + (g.vram_total_mb ? ' ' + bmGb(g.vram_total_mb) : '')).join(', ');
   const facts = [String(H.model_file || row.model || '').replace(/\.gguf$/i, ''), H.size_bytes ? bmBytes(H.size_bytes) : null, H.model_id_short ? W.fingerprint + ' ' + H.model_id_short : null,
     H.setup_id ? W.setup + ' S-' + H.setup_id + ' (' + (H.profile === 'custom' ? BM_WORDS.res.custom : 'Standard') + ')' : null, H.run_id ? W.run + ' R-' + String(H.run_id).slice(-4).toUpperCase() : null,
@@ -614,10 +711,10 @@ function bmDetailHtml(d) {
   let h = '<div class="bm-head"><div>' + bmBtn(W.back, 'bmBack()') + '</div><div class="bm-right" style="margin:0">' + bmBtn(W.again, 'bmRepeat(\'' + id + '\')', { primary: true }) + '</div></div>' +
     '<h3 class="bm-h" style="margin-top:12px">' + esc(String(H.model_file || row.model || '').replace(/\.gguf$/i, '')) + '</h3><div class="bm-facts">' + esc(facts.slice(1).join(' · ')) + '</div>';
   const st = bmRunStatus(row);
-  if (st.dot === 'warn' && row.spill === 'detected') h += bmWarn(st.word + '. ' + BM_WORDS.res.spillTip);
-  else if (row.spill === 'unknown' && row.spill_observation) h += '<div class="lm-muted" style="margin:8px 0">' + esc(row.spill_observation) + '</div>';
+  if (st.dot === 'warn' && row.spill === 'detected') h += bmWarn(st.word + ' · ' + BM_WORDS.res.spillTip);
+  else if (row.spill === 'unknown' && row.spill_observation) h += '<div class="lm-muted" style="margin:8px 0">' + mpWarnSoft(row.spill_observation) + '</div>';
   if (d.heat_stop_reading) h += bmWarn(W.heatStopped);
-  if (d.settings && d.settings.layers_on_card != null && d.settings.layers_total != null && d.settings.layers_on_card < d.settings.layers_total) h += '<div class="lm-muted" style="margin:6px 0">' + esc(BM_WORDS.run.partCpu) + '</div>';
+  if (d.settings && d.settings.layers_on_card != null && d.settings.layers_total != null && d.settings.layers_on_card < d.settings.layers_total) h += '<div class="lm-muted" style="margin:6px 0">' + mpWarnText(BM_WORDS.run.partCpu) + '</div>';
   const basis = d.thermal_basis ? Object.values(d.thermal_basis) : [];
   if (basis.length && basis.every(b => b === 'none')) h += '<div class="lm-muted" style="margin:8px 0">' + esc(W.noHeatLimit) + '</div>';
   // concurrency
@@ -683,21 +780,23 @@ function bmDetailHtml(d) {
     bmChart(W.vramChart, vSer ? 'highest ' + bmGb(Math.max.apply(null, vSer.map(p => p[1]))) : '', W.wholeTest, vSer) +
     bmChart(BM_WORDS.det.readings.power_w, pSer ? 'avg ' + bmNum(avg(pSer.map(p => p[1]))) + ' W, highest ' + bmNum(Math.max.apply(null, pSer.map(p => p[1]))) + ' W' : '', W.wholeTest, pSer) + '</div>';
   // checks (only when there are some)
+  const sig = (d.checks || []).filter(c => c.signal), plain = (d.checks || []).filter(c => !c.signal);
+  if (sig.length) h += '<h4 class="bm-h2">' + esc(W.checks) + '</h4><div class="bm-wrap"><table class="ov-table bm-table">' + sig.map(c => '<tr><td class="bm-tip" title="' + esc(c.tip || '') + '">' + esc(c.title) + '</td><td class="r">' + esc(c.count + ' ' + BM_WORDS.res.of(c.total)) + '</td></tr>').join('') + '</table></div>';
   if ((d.checks || []).length) {
-    h += '<h4 class="bm-h2">' + esc(W.checks) + '</h4><div class="bm-wrap"><table class="ov-table bm-table"><tr><th>' + esc(W.check) + '</th><th class="r">' + esc(W.passed) + '</th><th class="r">' + esc(W.of) + '</th></tr>';
-    for (const c of d.checks) h += '<tr><td>' + esc(c.title) + '</td><td class="r">' + esc(c.passed) + '</td><td class="r">' + esc(c.total) + '</td></tr>';
-    h += '</table></div>';
+    if (plain.length) h += '<h4 class="bm-h2">' + esc(sig.length ? W.checksPlain : W.checks) + '</h4><div class="bm-wrap"><table class="ov-table bm-table"><tr><th>' + esc(W.check) + '</th><th class="r">' + esc(W.passed) + '</th><th class="r">' + esc(W.of) + '</th></tr>';
+    if (plain.length) { for (const c of plain) h += '<tr><td>' + esc(c.title) + '</td><td class="r">' + esc(c.passed) + '</td><td class="r">' + esc(c.total) + '</td></tr>';
+    h += '</table></div>'; }
     const bad = d.checks.filter(c => (c.failures || []).length);
     if (bad.length) {
       h += '<details class="bm-fails"><summary>' + esc(W.viewFailed) + '</summary>';
       for (const c of bad) {
-        h += '<div class="bm-q">' + esc(c.title) + '</div><ul class="bm-failist">' + c.failures.slice(0, 20).map(f => '<li><span class="lm-muted">' + esc(f.prompt_id || '') + (f.why ? ' \u2014 ' + esc(f.why) : '') + '</span><div class="bm-line" title="' + esc(f.line || '') + '">' + esc(f.line || '') + '</div></li>').join('') +
+        h += '<div class="bm-q">' + esc(c.title) + '</div><ul class="bm-failist">' + c.failures.slice(0, 20).map(f => '<li><span class="lm-muted">' + esc(f.prompt_id || '') + (f.why ? ' \u2014 ' + mpWarnText(f.why, true) : '') + '</span><div class="bm-line" title="' + esc(f.line || '') + '">' + esc(f.line || '') + '</div></li>').join('') +
           (c.failures.length > 20 ? '<li class="lm-muted">' + esc(W.andMore(c.failures.length - 20)) + '</li>' : '') + '</ul>';
       }
       h += '</details>';
     }
   }
-  h += '<div class="bm-msg" id="bmDetMsg">' + (bmMsg ? '<span class="lm-muted">' + esc(bmMsg) + '</span>' : '') + '</div><div class="bm-right">' + bmBtn(W.exportCsv, 'bmSave(\'' + id + '\', \'csv\')') + bmBtn(W.exportJson, 'bmSave(\'' + id + '\', \'json\')') + bmBtn(W.copy, 'bmCopySummary(this)') + '</div>';
+  h += '<div class="bm-msg" id="bmDetMsg">' + (bmMsg ? '<span class="lm-muted">' + mpWarnSoft(bmMsg) + '</span>' : '') + '</div><div class="bm-right">' + bmBtn(W.exportCsv, 'bmSave(\'' + id + '\', \'csv\')') + bmBtn(W.exportJson, 'bmSave(\'' + id + '\', \'json\')') + bmBtn(W.copy, 'bmCopySummary(this)') + '</div>';
   return h;
 }
 function bmSummaryText(d) {
@@ -718,7 +817,7 @@ function bmSummaryText(d) {
 // ---- the setup form (built once; polling never redraws it) ----
 function bmIsCustom() {
   const a = bmSet.adv, d = BM_DEFAULT_SET;
-  return String(bmSet.levels.slice().sort()) !== String(d.levels) || Number(bmSet.rpl) !== d.rpl || bmSet.prompts.length !== 3 || Number(a.temp || 0) !== 0 ||
+  return String(bmSet.levels.slice().sort()) !== String(d.levels) || Number(bmSet.rpl) !== d.rpl || bmSet.prompts.length !== 3 || (bmSet.testSet || 'v1') !== 'v1' || Number(a.temp || 0) !== 0 ||
     !!(a.ctx || a.layers || a.flash || a.batch || a.threads || a.cache || a.sustained || bmSet.gpu);
 }
 function bmOptSel(id, cur, opts) {
@@ -738,33 +837,40 @@ function bmAmdNoteHtml(gp) {
 }
 function bmSetupHtml(st) {
   const W = BM_WORDS.setup, a = bmSet.adv, sk = (st && st.skyrim) || {}, gp = (st && st.gpus) || {};
+  const chip = (v, label, checked, fn) => '<label class="bm-chip"><input type="checkbox" ' + (checked ? 'checked ' : '') + 'onchange="' + fn + '(\'' + v + '\', this.checked)"><span>' + esc(label) + '</span></label>';
   const chk = (grp, v, label, checked, fn) => '<label class="bm-opt"><input type="checkbox" ' + (checked ? 'checked ' : '') + 'onchange="' + fn + '(\'' + v + '\', this.checked)"> <span>' + esc(label) + '</span></label>';
-  let h = bmRemoteTestOnHtml() + (bmRemote.dev ? '' : bmAmdNoteHtml(gp) + '<div id="bmCard">' + bmCardHtml() + '</div>') + '<div class="bm-q">' + esc(W.concurrency) + '</div><div class="bm-row">' + [1, 4, 8].map(n => chk('lv', n, String(n), bmSet.levels.indexOf(n) >= 0, 'bmLevelTick')).join('') + '</div><div class="bm-hint">' + esc(W.concurrencyHint) + '</div>';
-  h += '<div class="bm-q">' + esc(W.rpl) + '</div><div class="bm-row"><input class="bm-num" type="number" min="1" max="100" id="bmRpl" value="' + esc(bmSet.rpl) + '" oninput="bmSetRpl(this.value)"></div><div class="bm-hint" id="bmRplHint">' + esc(W.rplHint(bmSet.rpl)) + '</div>';
-  h += '<div class="bm-q">' + esc(W.prompt) + '</div><div class="bm-row">' + ['short', 'medium', 'long'].map(c => chk('pr', c, W[c], bmSet.prompts.indexOf(c) >= 0, 'bmPromptTick')).join('') + '</div><div class="bm-hint">' + esc(W.promptHint) + '</div>';
-  if (bmRemote.dev) h += bmRemoteWhileHtml(); else {
-  h += '<div class="bm-q">' + esc(W.skyrim) + bmVram(true) + '</div>';
+  let h = bmRemoteTestOnHtml() + (bmRemote.dev ? '' : bmAmdNoteHtml(gp) + '<div id="bmCard">' + bmCardHtml() + '</div>');
+  // left: Workload and prompts
+  let L = '<h5>Workload and prompts</h5><div class="bm-q">' + esc(W.concurrency) + '</div><div class="bm-chips">' + [1, 4, 8].map(n => chip(n, String(n), bmSet.levels.indexOf(n) >= 0, 'bmLevelTick')).join('') + '</div><div class="bm-hint">' + esc(W.concurrencyHint) + '</div>';
+  L += '<div class="bm-q">' + esc(W.rpl) + '</div><div class="bm-row"><input class="bm-num" type="number" min="1" max="100" id="bmRpl" value="' + esc(bmSet.rpl) + '" oninput="bmSetRpl(this.value)"> <span class="bm-hint">' + esc(W.rplPlus) + '</span></div><div class="bm-hint" id="bmRplHint">' + esc(W.rplHint(bmSet.rpl)) + '</div>';
+  L += '<div class="bm-q">' + esc(W.prompt) + '</div><div class="bm-chips">' + ['short', 'medium', 'long'].map(c => chip(c, W[c], bmSet.prompts.indexOf(c) >= 0, 'bmPromptTick')).join('') + '</div><div class="bm-hint">' + esc(W.promptHint) + '</div>';
+  L += '<div class="bm-q">' + esc(W.testSet) + '</div><div class="bm-row"><select id="bmTestSet" title="' + esc(W.testSetHint) + '" onchange="bmSet.testSet=this.value;bmChanged()">' + [['v1', W.testSetV1], ['v2', W.testSetV2]].map(o => '<option value="' + o[0] + '"' + ((bmSet.testSet || 'v1') === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select></div><div class="bm-hint">' + esc(W.testSetHint) + '</div>';
+  // right: Memory and safety
+  let R = '<h5>Memory and safety</h5>';
+  if (bmRemote.dev) R += bmRemoteWhileHtml(); else {
+  R += '<div class="bm-q">' + esc(W.skyrim) + bmVram(true) + '</div>';
   const havePeak = sk.peakMb != null;
   if (sk.hasGame !== false) {
     if (havePeak) {
-      h += '<label class="bm-opt"><input type="radio" name="bmSky" value="history" ' + (bmSet.skyrim === 'history' ? 'checked ' : '') + 'onchange="bmSky(\'history\')"> <span>' + esc(W.history) + '</span></label>' +
+      R += '<label class="bm-opt"><input type="radio" name="bmSky" value="history" ' + (bmSet.skyrim === 'history' ? 'checked ' : '') + 'onchange="bmSky(\'history\')"> <span>' + esc(W.history) + '</span></label>' +
         '<div class="bm-hint" style="margin-left:1.6rem">' + esc(W.historyLine(bmNum(sk.peakMb / 1024, 1), sk.peakDay ? bmDay(sk.peakDay) : '')) + ' ' + bmBtn(W.reset, 'bmResetTracker()') + '</div>';
     } else {
-      h += '<ol class="su-steps" style="margin:4px 0 4px 1.2rem">' + W.noHistory.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol><div class="bm-hint">' + esc(W.noHistoryOr) + '</div>';
+      R += mpSteps(W.noHistory.map(esc), { style: 'margin:8px 0 4px 1.6rem' }) + '<div class="bm-hint">' + esc(W.noHistoryOr) + '</div>';
     }
   }
-  h += '<label class="bm-opt"><input type="radio" name="bmSky" value="closed" ' + (bmSet.skyrim === 'closed' ? 'checked ' : '') + 'onchange="bmSky(\'closed\')"> <span>' + esc(W.closed) + '</span></label>' +
+  R += '<label class="bm-opt"><input type="radio" name="bmSky" value="closed" ' + (bmSet.skyrim === 'closed' ? 'checked ' : '') + 'onchange="bmSky(\'closed\')"> <span>' + esc(W.closed) + '</span></label>' +
     '<label class="bm-opt"><input type="radio" name="bmSky" value="typed" ' + (bmSet.skyrim === 'typed' ? 'checked ' : '') + 'onchange="bmSky(\'typed\')"> <span>' + esc(W.typed) + '</span>' +
     '<input type="number" min="0" step="0.5" id="bmTyped" value="' + esc(bmSet.typed) + '" oninput="bmSet.typed=this.value;bmSaveSoon();bmRefit()" title="' + esc(W.typedLabel) + '" placeholder="GB"> <span class="lm-muted">' + esc(W.typedLabel) + '</span></label>';
   }
-  h += '<div class="bm-q">' + esc(W.between) + '</div><label class="bm-opt"><input type="checkbox" ' + (bmSet.cool ? 'checked ' : '') + 'onchange="bmSet.cool=this.checked;bmSaveSoon()"> <span>' + esc(W.cool) + ': <span class="lm-muted">' +
+  R += '<div class="bm-q">' + esc(W.between) + '</div><label class="bm-opt"><input type="checkbox" ' + (bmSet.cool ? 'checked ' : '') + 'onchange="bmSet.cool=this.checked;bmSaveSoon()"> <span>' + esc(W.cool) + ': <span class="lm-muted">' +
     esc(W.coolPre) + ' <input class="bm-num" style="width:4.2rem" type="number" min="30" max="90" value="' + esc(bmSet.coolC) + '" oninput="bmSet.coolC=this.value;bmSaveSoon()"> ' + esc(W.coolPost) + '</span></span></label>';
-  h += '<div class="bm-q">' + esc(W.safety) + '</div><label class="bm-opt"><input type="checkbox" ' + (bmSet.heat ? 'checked ' : '') + 'onchange="bmSet.heat=this.checked;bmSaveSoon()"> <span>' + esc(W.heat) + '</span></label>' +
+  R += '<div class="bm-q">' + esc(W.safety) + '</div><label class="bm-opt"><input type="checkbox" ' + (bmSet.heat ? 'checked ' : '') + 'onchange="bmSet.heat=this.checked;bmSaveSoon()"> <span>' + esc(W.heat) + '</span></label>' +
     '<label class="bm-opt"><input type="checkbox" ' + (bmSet.mem !== false ? 'checked ' : '') + 'onchange="bmSet.mem=this.checked;bmSaveSoon()"> <span>' + esc(W.memGuard) + '</span></label><div class="bm-hint" style="margin:0 0 6px 1.6rem">' + esc(W.memGuardNote) + '</div>';
   if (gp.shown && !bmRemote.dev) {
-    h += '<div class="bm-q">' + esc(W.gpus) + '</div><div class="bm-row"><select id="bmGpu" onchange="bmSet.gpu=this.value;bmChanged()"><option value="">' + esc(W.automatic) + '</option>' +
+    R += '<div class="bm-q">' + esc(W.gpus) + '</div><div class="bm-row"><select id="bmGpu" onchange="bmSet.gpu=this.value;bmChanged()"><option value="">' + esc(W.automatic) + '</option>' +
       (gp.cards || []).map(c => '<option value="' + esc(c.id) + '"' + (bmSet.gpu === c.id ? ' selected' : '') + '>' + esc(c.name + (c.memoryGb ? ' (' + bmNum(c.memoryGb, 0) + ' GB)' : '')) + '</option>').join('') + '</select></div><div class="bm-hint">' + esc(W.gpusHint) + '</div>';
   }
+  h += '<div class="bm-two"><div class="bm-sub">' + L + '</div><div class="bm-sub">' + R + '</div></div>';
   const lay = [['', W.auto], ['all', W.all], ['none', W.none], ['number', W.number]], fl = [['', W.auto], ['on', W.on], ['off', W.off]], kv = [['', W.usual], ['f16', 'f16'], ['q8_0', 'q8_0'], ['q4_0', 'q4_0']];
   const inp = (key, ph) => '<input type="number" min="1" id="bmA' + key + '" value="' + esc(a[key]) + '" placeholder="' + esc(ph) + '" oninput="bmAdv(\'' + key + '\', this.value)">';
   h += '<details class="bm-adv"' + (bmIsCustom() && (a.ctx || a.layers || a.flash || a.batch || a.threads || a.cache || a.sustained || Number(a.temp || 0) !== 0) ? ' open' : '') + '><summary>' + esc(W.advanced) + '</summary><div class="bm-wrap"><table class="ov-table bm-table"><tr><th>' + esc(W.setting) + '</th><th>' + esc(W.value) + '</th><th>' + esc(W.why) + '</th></tr>' +
@@ -796,13 +902,13 @@ function bmPlan() {
   const skyrim = bmSet.skyrim === 'closed' ? 'closed' : (bmSet.skyrim === 'typed' ? 'available:' + (parseFloat(bmSet.typed) || 0) : 'history');
   const mins = parseFloat(a.sustained);
   const sus = mins > 0 ? { sustained_s: Math.max(60, Math.min(1800, Math.round(mins * 60))) } : {};
-  return Object.assign(sus, { levels: bmSet.levels.slice().sort((x, y) => x - y), requests_per_level: Math.max(1, Math.min(100, parseInt(bmSet.rpl, 10) || 25)), prompts: bmSet.prompts.slice(), temperature: parseFloat(a.temp) || 0,
+  return Object.assign(sus, bmSet.testSet === 'v2' ? { test_set: 'v2' } : {}, { levels: bmSet.levels.slice().sort((x, y) => x - y), requests_per_level: Math.max(1, Math.min(100, parseInt(bmSet.rpl, 10) || 25)), prompts: bmSet.prompts.slice(), temperature: parseFloat(a.temp) || 0,
     settings: over, skyrim, cooldown: !!bmSet.cool, cooldown_c: parseFloat(bmSet.coolC) || 55, heat_stop: !!bmSet.heat, memory_guard: bmSet.mem !== false });
 }
 function bmTickedKeys() { return ((bmTab && bmTab.models) || []).filter(r => r.ticked).map(r => r.key); }
 
 // ---- loading, polling, actions ----
-async function bmGet(url) { const r = await fetch(url); if (!r.ok) { let d = {}; try { d = await r.json(); } catch (e) {} throw new Error(d.detail || 'Something went wrong (' + r.status + ')'); } return r.json(); }
+async function bmGet(url) { const r = await fetch(url); if (!r.ok) { let d = {}; try { d = await r.json(); } catch (e) {} throw new Error(d.detail || 'Something went wrong · Error `' + r.status + '`.'); } return r.json(); }
 let bmListMsg = '', bmQueueSeen = null;
 function bmOpened() { bmLoadAll(); bmSchedule(); }
 function bmClosed() { if (bmTimer) { clearTimeout(bmTimer); bmTimer = null; } }
@@ -875,7 +981,7 @@ function bmLatestBatch() { const r = (bmResults || []).find(x => x.batch_id && b
 function bmRenderResults() {
   const res = document.getElementById('bmResults'), past = document.getElementById('bmPast'), pc = document.getElementById('bmPastCard');
   if (!res) return;
-  if (bmView === 'detail' && bmDetail) { res.innerHTML = bmDetailHtml(bmDetail); if (pc) pc.style.display = 'none'; return; }
+  if (bmView === 'detail' && bmDetail) { res.innerHTML = '<div class="cd-body">' + bmDetailHtml(bmDetail) + '</div>'; if (pc) pc.style.display = 'none'; return; }
   const latest = bmLatestBatch();
   const shown = r => r.status === 'newer_version' || (bmMeasured(r) && (!latest || r.batch_id === latest));
   const rows = (bmResults || []).filter(shown);
@@ -887,12 +993,7 @@ function bmEngineWhy() {
   const e = bmTab && bmTab.engine, W = BM_WORDS.setup;
   return e === 'local_models_off' ? W.modelsOff : (e === 'not_installed' ? W.noEngine : '');
 }
-function bmEngineHtml() {
-  const why = bmEngineWhy(), W = BM_WORDS.setup;
-  if (!why) return '';
-  const off = bmTab.engine === 'local_models_off';
-  return '<div class="lm-statusline" style="margin:8px 0"><span class="lm-warn">⚠️ ' + esc(why) + '</span><span style="margin-left:auto">' + bmBtn(off ? W.setUpLocal : W.openLocal, off ? 'bmSetUpLocal()' : "showMainTab('local')") + '</span></div>';
-}
+function bmEngineHtml() { return ''; }          // (the missing-engine line is gone: the This PC card says Engine missing, with its button)
 async function bmSetUpLocal() {
   try { await lmPost('/config/local-models/skip', { skip: false }); } catch (e) { bmShowErr(e.message); return; }
   showMainTab('local'); if (typeof lmRefresh === 'function') lmRefresh();
@@ -902,7 +1003,11 @@ function bmUpdateBits() {
   const eng = document.getElementById('bmEngine');
   if (eng) { const h = bmEngineHtml(); if (eng.innerHTML !== h) eng.innerHTML = h; }
   const b = document.getElementById('bmStartBtn');
-  if (b) { const why = bmEngineWhy(); b.disabled = !!(bmStatus && bmStatus.running) || bmRemoteOn() || bmQueueOn() || (bmRemote.dev ? false : !!why); b.title = bmRemote.dev ? '' : why; }
+  const none = !bmTickedKeys().length;
+  if (b) { const why = bmEngineWhy(); b.disabled = !!(bmStatus && bmStatus.running) || bmRemoteOn() || bmQueueOn() || (bmRemote.dev ? false : !!why) || none; b.title = bmRemote.dev ? '' : mpWarnPlain(why); }
+  const hint = document.getElementById('bmStartHint');
+  if (hint) hint.innerHTML = none && !bmIsRunning() ? mpWarnText(BM_WORDS.setup.pickAtLeast) : '';
+  bmPickHeadBits();
   const est = document.getElementById('bmEstimate');
   if (est && bmRemote.dev) est.textContent = bmRemoteEstimate();
   const c = document.getElementById('bmCustomLine');
@@ -953,6 +1058,13 @@ function bmResetDefaults() {
   bmSetupBuilt = ''; bmSaveNow(); bmLoadTab(true);
 }
 function bmRedrawList() { const box = document.getElementById('bmModels'); if (box && bmTab) box.innerHTML = bmModelsHtml(bmTab); bmUpdateBits(); }
+// The whole row toggles its box (a click on a link, a button or the box itself does its own thing).
+function bmRowTick(ev, key) {
+  const t = ev && ev.target, el = t && t.closest ? t.closest('a, button, input, select, label') : null;
+  if (el) return;
+  const m = ((bmTab && bmTab.models) || []).find(r => r.key === key);
+  if (m && m.state !== 'missing') bmTick(key, !m.ticked);
+}
 function bmTick(key, on) { const m = ((bmTab && bmTab.models) || []).find(r => r.key === key); if (m) m.ticked = on; bmSaveNow(); bmRedrawList(); }
 function bmTickAll(on) { ((bmTab && bmTab.models) || []).forEach(r => { if (r.state !== 'missing') r.ticked = on; }); bmSaveNow(); bmRedrawList(); }
 function bmResTick(id, on) { bmTicks[id] = on; bmRenderResults(); }
@@ -985,8 +1097,7 @@ async function bmQueueDone() {
   if (!q.will_start || !r) return;
   if (r.ok) { await bmLoadStatus(); bmShowRun(); return; }
   if (r.needs_takeover) {
-    const names = r.needs_takeover.map(m => m.name).join(', ');
-    if (await ownAsk((r.message || '') + (names ? ' (' + names + ')' : ''), BM_WORDS.setup.stopIt)) await bmSend(q.body, true);
+    if (await ownAsk(r.message || '', BM_WORDS.setup.stopIt, { lead: true })) await bmSend(q.body, true);
     return;
   }
   bmShowErr(r.message || '');
@@ -996,7 +1107,7 @@ async function bmRemove(key) {
   if (!m) return;
   try {
     if (m.source === 'local') {
-      if (!(await ownAsk(BM_WORDS.models.removeAsk(m.title), BM_WORDS.models.remove))) return;
+      if (!(await ownAsk(BM_WORDS.models.removeAsk(m.title), BM_WORDS.models.remove, { lead: true }))) return;
       await lmPost('/config/benchmarks/remove-file', { path: m.path });
     } else if (m.state === 'downloaded') {
       const r = await lmRemoveFlow(m.id, m.title, false, bmBytes(m.sizeBytes) || '', []);
@@ -1007,6 +1118,10 @@ async function bmRemove(key) {
   } catch (e) { bmShowErr(e.message); }
   await bmLoadTab(false);
 }
+// a red small line in the model list: words written "Lead-in · details" (the Local models download words) get the warning shape, anything else stays plain details
+function bmErrSpan(t) { return '<span class="lm-meta lm-bad" title="' + esc(mpWarnPlain(t)) + '">' + (String(t).indexOf(' · ') > 0 ? mpWarnText(t, true) : mpWarnRest(String(t))) + '</span>'; }
+// a status word in a results cell: plain, or the warning shape when it has details (Stopped to protect PC · ...)
+function bmWordHtml(t) { return String(t || '').indexOf(' · ') > 0 ? mpWarnText(t) : esc(t); }
 function bmShowErr(t) { const e = document.getElementById('bmStartMsg'); if (e) e.innerHTML = bmWarn(t); }
 // ---- the question at Start: a model that needs more graphics memory than is free at this many requests at once ----
 // The same numbers as the dots (the server's `benchmarks_estimate`). One pop-up per Start; what the person answered is remembered only for this same plan on this same device, and
@@ -1029,7 +1144,8 @@ function bmAskFit(over, where, usage) {
     wrap.innerHTML = '<div class="op-modal-box" role="alertdialog" aria-modal="true" style="width:min(560px,100%)"><div class="op-confirm" id="bmFitText"></div>' +
       '<div class="op-btns" style="justify-content:flex-end"><button class="ghost" id="bmFitCancel"></button><button id="bmFitLeave"></button><button class="ghost" id="bmFitRun"></button></div></div>';
     const box = wrap.querySelector('#bmFitText');
-    for (const o of over) { const line = document.createElement('div'); line.style.margin = '0 0 8px'; line.textContent = bmAskSentence(W, o, where, usage); box.appendChild(line); }
+    { const lead = document.createElement('div'); lead.style.margin = '0 0 8px'; lead.innerHTML = mpWarnText(W.fitAskLead); box.appendChild(lead); }
+    for (const o of over) { const line = document.createElement('div'); line.style.margin = '0 0 8px'; line.innerHTML = mpWarnRest(bmAskSentence(W, o, where, usage)); box.appendChild(line); }
     wrap.querySelector('#bmFitCancel').textContent = W.fitAskCancel;
     wrap.querySelector('#bmFitLeave').textContent = W.fitAskLeave;
     wrap.querySelector('#bmFitRun').textContent = W.fitAskRun;
@@ -1082,7 +1198,7 @@ async function bmStart() {
   await bmSaveNow();
   let body = bmPlan();
   if (bmTab && bmTab.skyrim && bmTab.skyrim.running && bmTab.skyrim.hasGame !== false) {        // Skyrim is running on THIS PC and the test runs here: ask once
-    if (!(await ownAsk(BM_WORDS.remote.skyrimQ, BM_WORDS.remote.runAnyway))) return;
+    if (!(await ownAsk(BM_WORDS.remote.skyrimQ, BM_WORDS.remote.runAnyway, { lead: true }))) return;
     if (body.skyrim === 'closed') body.skyrim = 'history';                                       // ("Game closed" would refuse; the result records that Skyrim was running)
   }
   body.models = models.map(m => m.path).filter(Boolean);
@@ -1103,11 +1219,10 @@ async function bmSend(body, takeover) {
   try { d = await r.json(); } catch (e) {}
   if (r.ok && d.ok) { bmMsg = ''; await bmLoadStatus(); bmShowRun(); return; }
   if (d.needs_takeover && !takeover) {
-    const names = d.needs_takeover.map(m => m.name).join(', ');
-    if (await ownAsk((d.detail || '') + (names ? ' (' + names + ')' : ''), BM_WORDS.setup.stopIt)) return bmSend(body, true);
+    if (await ownAsk(d.detail || '', BM_WORDS.setup.stopIt, { lead: true })) return bmSend(body, true);
     return;
   }
-  bmShowErr(d.detail || 'Something went wrong (' + r.status + ')');
+  bmShowErr(d.detail || 'Something went wrong · Error `' + r.status + '`.');
 }
 async function bmStop() { if (bmRemoteOn()) return bmRemoteStop(); try { await lmPost('/config/benchmarks/cancel', {}); } catch (e) {} await bmLoadStatus(); await bmLoadResults(); }
 
@@ -1153,7 +1268,7 @@ async function bmSave(id, fmt) {
 }
 function bmCopySummary(btn) { if (bmDetail && typeof copyModel === 'function') copyModel(btn, bmSummaryText(bmDetail)); }
 async function bmDeleteRuns(ids, name) {
-  if (!(await ownAsk(ids.length > 1 ? BM_WORDS.past.askMany : BM_WORDS.past.ask(name), BM_WORDS.past.go))) return;
+  if (!(await ownAsk(ids.length > 1 ? BM_WORDS.past.askMany : BM_WORDS.past.ask(name), BM_WORDS.past.go, { lead: true }))) return;
   for (const id of ids) {
     try { await fetch('/config/benchmarks/runs/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'X-MultiProxy': '1' } }); } catch (e) {}
     delete bmTicks[id]; delete bmPastTicks[id];
@@ -1170,31 +1285,31 @@ function bmDeleteTicked() {
 // ---------------- a test on another PC (design/mockup-benchmarks-remote.html, revision 5: the words below are the mockup's) ----------------
 BM_WORDS.remote = {
   testOn: 'Test on', thisPc: 'This PC', skyrimHere: 'Skyrim runs here', vramWord: 'VRAM', runs: n => 'runs ' + n, voice: 'Voice', decisions: 'Decisions', courier: v => 'Courier ' + v,
-  ready: 'Online, idle', thisReady: 'Ready', offline: 'Offline', needsUpdate: 'Needs an update', lastSeen: ago => 'Last seen ' + ago + ' ago', outOfDate: 'Its Courier is out of date. Update it first from Other devices.',
-  checking: 'Checking', checkFailed: 'Couldn\'t check the models on this device.',
-  onDevice: d => 'On ' + d, alreadyThere: 'Already there', notThere: 'Not there', what: 'What happens', asIs: 'Used as it is', sent: 'Sent from this PC', sentTight: 'Sent from this PC. Tight fit on this card.', tooBig: (d, gb) => 'Too big for ' + d + ' (' + gb + ')',
+  ready: 'Online', thisReady: 'Ready', skyrim: 'Skyrim', runningOn: (d, n) => 'Running on ' + d + ' (' + n + ')', engineMissing: 'Engine missing', modelsOff: 'Local models off', engineMissingHint: 'Engine not installed · Install the local engine (`llama.cpp`) on that device first.', offline: 'Offline', needsUpdate: 'Courier needs update', lastSeen: ago => 'Last seen ' + ago + ' ago', outOfDate: 'Courier needs update · Its Courier is out of date. Update it first from **Other devices**.',
+  checking: 'Checking', checkFailed: 'Couldn\'t check models · MultiProxy couldn\'t check the models on this device.',
+  onDevice: d => 'On ' + d, alreadyThere: 'Already there', notThere: 'Not there', what: 'What happens', asIs: 'Used as it is', sent: 'Sent from this PC', sentTight: 'Tight fit · Sent from this PC; tight fit on this card.', tooBig: (d, gb) => 'Too big for ' + d + ' · Too big for `' + d + '` (' + gb + ').',
   sending: (size, d, t, speed) => 'Sending ' + size + ' to ' + d + (t ? ' (about ' + t + ' at the last speed, ' + speed + ')' : '') + '.', free: (d, free) => d + ' has ' + free + ' free.', deleted: d => 'Each model is deleted from ' + d + ' after its test unless you tick Keep.',
   nothingToSend: d => 'Nothing to send: the ticked models are already on ' + d + '.',
-  keep: d => 'Keep them on ' + d, keepNote: d => 'A model that isn\'t on this PC yet is downloaded here first, then sent. Keep them on ' + d + ' leaves the tested models there as normal models (they show up in its list on Other devices).',
+  keep: d => 'Keep them on ' + d, keepNote: d => 'A model that isn\'t on this PC yet is downloaded here first, then sent. Keep them on ' + d + ' leaves the tested models there as normal models (they show up in its list in Other devices).',
   whileTesting: 'While testing', loadUsual: d => 'Load ' + d + '\'s usual services, then test', loadNote: names => 'Loads ' + names + ', so you see the memory left next to them. They\'re loaded, not busy.', loadNone: d => 'Nothing is set up to load on ' + d + '.',
   leave: 'Leave things as they are', leaveNote: (names, gb) => names + (names.indexOf(' and ') >= 0 ? ' are' : ' is') + ' running now' + (gb ? ' (' + gb + ')' : '') + '.', leaveNone: 'Nothing is running now.',
   stop: d => 'Stop what MultiProxy started on ' + d + ', then test', stopNote: 'Gives the test the whole card.', quickDecision: 'the quick-decision model',
-  battery: d => 'Keep ' + d + ' plugged in, lid open and awake. The test stops if it sleeps, the lid closes or the battery gets low.',
-  estimate: (n, min, send) => 'About ' + min + ' min for ' + n + ' model' + (n === 1 ? '' : 's') + (send ? ', plus ' + send + ' to send the files' : '') + '.', start: d => 'Start benchmark on ' + d,
-  skyrimQ: 'Skyrim is running. Run the test anyway? The game and test will share the graphics card, so speeds will reflect that. The results will note Skyrim was running.', runAnyway: 'Run anyway',
-  takeOverAsk: d => d + ' is answering game chat. Taking over pauses its NPC voices and decisions until the test ends, then starts them again.', takeOver: d => 'Take over ' + d,
-  noSpace: (d, free, need) => d + ' has ' + free + ' free and this test needs about ' + need + '. Untick a model or free up space on ' + d + '.', busyTest: d => 'Another test is already running on ' + d + '. Wait for it to finish.',
-  isOffline: d => d + ' is offline. Turn it on or check its network connection.', oldCourier: d => d + '\'s Courier is out of date. Update it first from Other devices.', downloadFirst: 'Download the ticked models first.',
+  battery: d => 'Keep ' + d + ' awake · Keep `' + d + '` plugged in, lid open, and awake—the test stops if it sleeps, closes, or runs low on battery.',
+  estimate: (n, minutes, send, d) => (minutes ? 'Last run on ' + d + ': ' + minutes + (minutes === 1 ? ' minute' : ' minutes') + ' per model' + (send ? ', plus ' + send + ' to send the files' : '') + '.' : 'This takes a little while per model. Loading, running the steady test, and letting your PC cool down all add to the wait.' + (send ? ' Plus ' + send + ' to send the files.' : '')), start: d => 'Start benchmark on ' + d,
+  skyrimQ: 'Skyrim is running · Run the test anyway? Sharing the card affects speeds, and results will note Skyrim was running.', runAnyway: 'Run anyway',
+  takeOverAsk: d => d + ' busy with game · Taking over pauses NPC voices and decisions on `' + d + '` until the test ends, then starts them again.', takeOver: d => 'Take over ' + d,
+  noSpace: (d, free, need) => 'Not enough disk space · `' + d + '` has ' + free + ' free and needs about ' + need + '. Untick a model or free up space on `' + d + '`.', busyTest: d => 'Benchmark already running · Another test is already running on `' + d + '`. Wait for it to finish.',
+  isOffline: d => d + ' is offline · Turn `' + d + '` on or check its network connection.', oldCourier: d => 'Courier needs update · `' + d + '`\'s Courier is out of date. Update it first from **Other devices**.', downloadFirst: 'Models not downloaded · Download the ticked models first.',
   phases: d => ['Preparing', 'Sending the model to ' + d, 'Testing', 'Bringing the results back'], model: (k, n, name, d) => 'Model ' + k + ' of ' + n + ': ' + name + ' on ' + d,
   sendLine: (sizes, speed, left) => sizes + (speed ? ' · ' + speed : '') + (left ? ' · about ' + left + ' left' : ''), stopHint: d => 'Stopping also unloads the engine and deletes the files sent to ' + d + '.',
   usingVram: (name, gb) => name + ' is using ' + gb,
-  lost: (d, k, n, saved) => 'Lost contact with ' + d + (n ? ' at step ' + k + ' of ' + n : '') + '. It stops the test after 60 seconds without contact, and this PC will confirm when it\'s back.' + (saved ? ' ' + (saved === 1 ? '1 finished result is saved here.' : saved + ' finished results are saved here.') : ''),
-  slept: (d, model) => d + ' went to sleep during ' + model + '. That run was interrupted and the rest were not started.', lostEnded: d => d + ' stopped the test because it lost contact with this PC.',
-  coming: 'Results coming back', saved: 'Saved on this PC', waiting: d => 'Finished on ' + d + ', waiting to collect', waitingWhy: d => '(this PC was offline; it collects them when ' + d + ' is back)', collecting: d => 'Collecting from ' + d,
+  lost: (d, k, n, saved) => 'Can\'t reach ' + d + ' · Lost contact with `' + d + '`' + (n ? ' at step ' + k + ' of ' + n : '') + '. It stops automatically without contact' + (saved ? '; ' + (saved === 1 ? '1 finished result is saved here.' : saved + ' finished results are saved here.') : '.'),
+  slept: (d, model) => d + ' went to sleep · `' + d + '` slept during `' + model + '`. That run was interrupted and the rest weren\'t started.', lostEnded: d => 'Lost contact with PC · `' + d + '` stopped the test because it lost contact with this PC.',
+  coming: 'Results coming back', saved: 'Saved on this PC', waiting: 'Waiting to collect', waitingWhy: d => 'Finished on `' + d + '`; this PC will collect the results once `' + d + '` is back online.', collecting: d => 'Collecting from ' + d,
   failedCollect: 'Failed to collect', notRun: 'Not run',
-  resultsFrom: d => 'from ' + d, services: (names, d) => 'With ' + names + ' loaded on ' + d + ' for every model.', hot: d => d + ' was running hot', onBattery: d => d + ' was on battery.',
+  resultsFrom: d => 'from ' + d, services: (names, d) => 'With ' + names + ' loaded on ' + d + ' for every model.', hot: d => d + ' running hot · `' + d + '` was running hot during the test.', onBattery: d => 'Running on battery · `' + d + '` was on battery.',
   device: 'Device', devFact: (name, card, driver) => 'Device: ' + name + (card ? ' (' + card + (driver ? ', driver ' + driver : '') + ')' : ''), skyrimRunning: 'Skyrim was running',
-  addOnDevice: (m, d) => m + ' is already set up on ' + d + '.', addNotThere: d => 'It isn\'t on ' + d + ' any more. Run it again with Keep them on ' + d + ' ticked to put it there.' };
+  addOnDevice: (m, d) => m + ' is already set up on ' + d + '.', addNotThere: d => 'Model not on ' + d + ' · Run it again with **Keep them on `' + d + '`** ticked to keep it there.' };
 let bmRemote = { devices: [], dev: '', plan: null, loading: false, whileTesting: 'start_normal', keep: false, run: null, runWas: false, err: '' };
 function bmRemDev() { return bmRemote.dev ? (bmRemote.devices.find(d => d.id === bmRemote.dev) || null) : null; }
 function bmRemName() { const d = bmRemDev(); return d ? d.name : ''; }
@@ -1206,21 +1321,30 @@ function bmAgo(s) { if (s == null) return ''; if (s < 3600) return Math.max(1, M
 function bmRemoteTestOnHtml() {
   const W = BM_WORDS.remote, cards = (bmTab && bmTab.gpus && bmTab.gpus.cards) || [], sk = (bmTab && bmTab.skyrim) || {};
   const devs = bmRemote.devices || [];
-  if (!devs.length) return '';
-  const one = (id, name, meta, dot, word, off) => '<label class="bm-opt" style="align-items:center;' + (off ? 'opacity:.6' : '') + '"><input type="radio" name="bmDev" value="' + esc(id) + '" ' + (bmRemote.dev === id ? 'checked ' : '') + (off ? 'disabled ' : '') +
-    'onchange="bmPickDevice(\'' + jsq(id) + '\')"> <span style="flex:1"><b>' + esc(name) + '</b><span class="bm-hint" style="display:block;margin:0">' + esc(meta) + '</span></span><span>' + ovDot(dot) + esc(word) + '</span></label>';
+  const pop = (name, items) => lpLayers(W.runningOn(name, items.length), items);
+  const one = (id, name, meta, dot, word, off, items, btn) => '<label class="bm-dev' + (bmRemote.dev === id ? ' sel' : '') + (off ? ' off' : '') + '"><input type="radio" name="bmDev" value="' + esc(id) + '" ' + (bmRemote.dev === id ? 'checked ' : '') + (off ? 'disabled ' : '') +
+    'onchange="bmPickDevice(\'' + jsq(id) + '\')"><span class="bm-dev-main"><b>' + esc(name) + '</b><span class="bm-dev-meta">' + mpWarnSoft(meta) + '</span></span><span class="bm-dev-st">' + ovDot(dot) + esc(word) + (btn || '') + '</span>' + pop(name, items || []) + '</label>';
   const c0 = cards[0];
-  const here = [c0 ? c0.name : null, c0 && c0.memoryGb ? bmNum(c0.memoryGb, 1) + ' GB ' + W.vramWord : null, sk.hasGame !== false ? W.skyrimHere : null].filter(Boolean).join(' · ');
-  let h = '<div class="bm-q">' + esc(W.testOn) + '</div>' + one('', W.thisPc, here, 'ok', W.thisReady, false);
+  const here = [c0 ? c0.name : null, c0 && c0.memoryGb ? bmNum(c0.memoryGb, 1) + ' GB ' + W.vramWord : null].filter(Boolean).join(' \u00b7 ');
+  const eng = bmTab && bmTab.engine, W2 = BM_WORDS.setup;
+  const fix = eng === 'not_installed' ? '<div><button type="button" class="ghost" onclick="event.preventDefault(); event.stopPropagation(); showMainTab(\'local\')">' + esc(W2.openLocal) + '</button></div>'
+    : (eng === 'local_models_off' ? '<div><button type="button" class="ghost" onclick="event.preventDefault(); event.stopPropagation(); bmSetUpLocal()">' + esc(W2.setUpLocal) + '</button></div>' : '');
+  let h = '<div class="bm-lab">' + esc(W.testOn) + '</div><div class="bm-devs">' + one('', W.thisPc, here, ...bmThisStatus(W), false, sk.hasGame !== false ? [W.skyrim] : [], fix);
   for (const d of devs) {
     if (d.state === 'offline') h += one(d.id, d.name, d.agoS != null ? W.lastSeen(bmAgo(d.agoS)) : '', 'off', W.offline, true);
     else if (d.state === 'needs_update') h += one(d.id, d.name, W.outOfDate, 'warn', W.needsUpdate, true);
+    else if (d.engine === 'not_installed') h += one(d.id, d.name, W.engineMissingHint, 'warn', W.engineMissing, true);
     else {
       const runs = (d.runs || []).map(r => r === 'service:voice' ? W.voice : W.decisions);
-      h += one(d.id, d.name, [d.card, d.vramMb ? bmNum(d.vramMb / 1024, 1) + ' GB ' + W.vramWord : null, runs.length ? W.runs(bmRemJoin(runs)) : null, d.courier ? W.courier(d.courier) : null].filter(Boolean).join(' · '), 'ok', W.ready, false);
+      h += one(d.id, d.name, [d.card, d.vramMb ? bmNum(d.vramMb / 1024, 1) + ' GB ' + W.vramWord : null, d.courier ? W.courier(d.courier) : null].filter(Boolean).join(' \u00b7 '), 'ok', W.ready, false, runs);
     }
   }
-  return h;
+  return h + '</div>';
+}
+// This PC's status in the "Test on" list follows the same facts as the line above Start: ready only when a test could really start.
+function bmThisStatus(W) {
+  const e = bmTab && bmTab.engine;
+  return e === 'not_installed' ? ['warn', W.engineMissing] : (e === 'local_models_off' ? ['off', W.modelsOff] : ['ok', W.thisReady]);
 }
 async function bmRemoteLoadDevices() {
   try { bmRemote.devices = (await bmGet('/config/benchmarks/remote/devices')).devices || []; } catch (e) { bmRemote.devices = []; }
@@ -1251,7 +1375,7 @@ function bmRemoteCellsHtml(r) {
   if (!e) return '<td colspan="2" class="lm-muted">' + esc(bmRemote.loading ? W.checking : '') + '</td>';
   const dot = e.on === 'already_there' ? 'ok' : 'off';
   const what = e.what === 'as_is' ? W.asIs : (e.what === 'too_big' ? W.tooBig(bmRemName(), bmRemote.plan.device.vramMb ? bmNum(bmRemote.plan.device.vramMb / 1024, 1) + ' GB' : '') : (e.fit === 'tight' ? W.sentTight : W.sent));
-  return '<td class="bm-st">' + ovDot(dot) + esc(e.on === 'already_there' ? W.alreadyThere : W.notThere) + '</td><td class="bm-wrapok lm-muted">' + esc(what) + '</td>';
+  return '<td class="bm-st">' + ovDot(dot) + esc(e.on === 'already_there' ? W.alreadyThere : W.notThere) + '</td><td class="bm-wrapok lm-muted">' + (e.what === 'too_big' ? mpWarnText(what, true) : mpWarnSoft(what)) + '</td>';
 }
 function bmRemoteFitDot(r) {
   const e = bmRemote.dev && bmRemote.plan && bmRemote.plan.models && bmRemote.plan.models[r.key];
@@ -1281,18 +1405,23 @@ function bmRemoteWhileHtml() {
     opt('keep', W.leave, running.length ? W.leaveNote(bmRemJoin(running.map(s => s.id === 'service:decision' ? W.quickDecision : s.name)), mb ? bmGb(mb) : '') : W.leaveNone) +
     opt('stop', W.stop(d), W.stopNote);
 }
+function bmLastRunText(W, dev) {          // the player's own time: "Last run on your PC: N minutes per model.", or the words for a first run (no number)
+  const n = ((bmTab || {}).lastRunMinutes || {})[dev];
+  return n ? W.timeLast(n) : W.timeFirst;
+}
 function bmRemoteEstimate() {
   const W = BM_WORDS.remote, rows = (bmTab && bmTab.models || []).filter(r => r.ticked), p = bmRemote.plan;
   if (!p) return '';
   const need = rows.filter(r => (p.models[r.key] || {}).on !== 'already_there').reduce((n, r) => n + (r.sizeBytes || 0), 0);
   const send = need ? (p.speedBps ? bmLeft(Math.round(need / p.speedBps)) : bmBytes(need)) : '';
-  return W.estimate(rows.length, rows.length * 12, send);          // 12 minutes a model: the standard test (warm-up, the levels, the sustained run, cool-down)
+  return W.estimate(rows.length, ((bmTab || {}).lastRunMinutes || {})[bmRemote.dev] || 0, send, bmRemName());          // the minutes are this device's own last finished run (none yet: said in words, no number)
 }
 function bmStartRowHtml(W) {
-  if (!bmRemote.dev) return '<div class="lm-statusline" style="margin:8px 0 0"><span class="lm-warn">⚠️ ' + esc(W.heavy) + '</span><button id="bmStartBtn" style="margin-left:auto" onclick="bmStart()">' + esc(W.start) + '</button></div><div class="bm-note" id="bmStartMsg"></div>';
+  const hint = '<span class="bm-hintoff" id="bmStartHint"></span>';
+  if (!bmRemote.dev) return '<div class="bm-foot2">' + mpWarn(W.heavy(bmLastRunText(W, 'this')), { tag: 'span', cls: 'lm-warn' }) + '<div class="bm-r">' + hint + '<button id="bmStartBtn" class="primary" onclick="bmStart()">' + esc(W.start) + '</button></div></div><div class="bm-note" id="bmStartMsg"></div>';
   const R = BM_WORDS.remote, p = bmRemote.plan;
-  return (p && p.hasBattery ? '<div class="lm-warn" style="margin:8px 0">⚠️ ' + esc(R.battery(bmRemName())) + '</div>' : '') +
-    '<div class="lm-statusline" style="margin:8px 0 0"><span class="lm-muted" id="bmEstimate">' + esc(bmRemoteEstimate()) + '</span><button id="bmStartBtn" style="margin-left:auto" onclick="bmStart()">' + esc(R.start(bmRemName())) + '</button></div><div class="bm-note" id="bmStartMsg"></div>';
+  return (p && p.hasBattery ? mpWarn(R.battery(bmRemName()), { cls: 'lm-warn', attrs: 'style="margin:8px 0"' }) : '') +
+    '<div class="bm-foot2"><span class="lm-muted" id="bmEstimate">' + esc(bmRemoteEstimate()) + '</span><div class="bm-r">' + hint + '<button id="bmStartBtn" class="primary" onclick="bmStart()">' + esc(R.start(bmRemName())) + '</button></div></div><div class="bm-note" id="bmStartMsg"></div>';
 }
 
 // ---- Start ----
@@ -1304,7 +1433,7 @@ function bmRemoteWords(d) {
     case 'busy_benchmark': return W.busyTest(n);
     case 'no_space': case 'no_space_device': return W.noSpace(n, bmBytes(d.have_bytes || 0), bmBytes(d.need_bytes || 0));
     case 'not_downloaded': return W.downloadFirst;
-    default: return d.detail || 'Something went wrong.';
+    default: return d.detail || 'Something went wrong';
   }
 }
 async function bmRemoteStart(takeOver) {
@@ -1338,7 +1467,7 @@ async function bmRemoteStart(takeOver) {
   let d = {};
   try { d = await lmPost('/config/benchmarks/remote/start', body); } catch (e) { bmShowErr(e.message); return; }
   if (d.ok) { bmMsg = ''; await bmRemoteLoadState(); bmShowRun(); return; }
-  if (d.code === 'busy_chat' && !takeOver) { if (await ownAsk(BM_WORDS.remote.takeOverAsk(d.device || bmRemName()), BM_WORDS.remote.takeOver(d.device || bmRemName()))) return bmRemoteStart(true); return; }
+  if (d.code === 'busy_chat' && !takeOver) { if (await ownAsk(BM_WORDS.remote.takeOverAsk(d.device || bmRemName()), BM_WORDS.remote.takeOver(d.device || bmRemName()), { lead: true })) return bmRemoteStart(true); return; }
   bmShowErr(bmRemoteWords(d));
   bmAck = null;
 }
@@ -1383,7 +1512,7 @@ function bmRemoteRunHtml(r) {
       '<div class="bm-step lm-muted" id="bmClock">' + esc(bmClockText({ batch_started_epoch_s: r.batchStartedEpochS, model_started_epoch_s: r.modelStartedEpochS })) + '</div></div>' +
       '<div>' + bmBtn(BM_WORDS.setup.stop, 'bmRemoteStop()', { primary: true }) + '</div></div><div class="bm-bar"><i style="width:' + pct + '%"></i></div>' +
       '<div title="' + esc(R.readings) + '">' + tiles + '</div>' + (vramNote ? '<div class="bm-hint">' + esc(vramNote) + '</div>' : '') + '<div class="bm-hint">' + esc(W.stopHint(d)) + '</div>';
-    if (r.lost) h += '<div class="lm-warn" style="margin:8px 0">⚠️ ' + esc(W.lost(d, Math.min((r.lost.stepsDone || 0) + 1, r.lost.stepsTotal || 0), r.lost.stepsTotal, r.lost.saved)) + '</div>';
+    if (r.lost) h += mpWarn(W.lost(d, Math.min((r.lost.stepsDone || 0) + 1, r.lost.stepsTotal || 0), r.lost.stepsTotal, r.lost.saved), { cls: 'lm-warn', attrs: 'style="margin:8px 0"' });
     h += '</div>';
   } else {
     const msg = r.reason === 'slept' ? W.slept(d, String(r.interruptedModel || r.modelName || '').replace(/\.gguf$/i, '')) : (r.reason === 'lost_contact' ? W.lostEnded(d) : (r.message || (r.error && r.error.detail) || ''));
@@ -1397,12 +1526,12 @@ function bmRemoteRunHtml(r) {
       const x = (r.runs || {})[m.run_id] || {};
       let dot = 'off', word = '', extra = '';
       if (m.state === 'saved') { dot = 'ok'; word = W.saved; }
-      else if (m.state === 'waiting_to_collect') { dot = 'warn'; word = W.waiting(d); extra = W.waitingWhy(d); }
+      else if (m.state === 'waiting_to_collect') { dot = 'warn'; word = W.waiting; extra = W.waitingWhy(d); }
       else if (m.state === 'collecting') { dot = 'warn'; word = W.collecting(d); }
       else if (m.state === 'failed_to_collect') { dot = 'bad'; word = W.failedCollect; extra = x.reason || ''; }
       else if (m.state === 'not_run') { dot = 'off'; word = W.notRun; }
       else return '';
-      return '<div class="bm-row"><span><b>' + esc(nm) + '</b></span><span>' + ovDot(dot) + '<b>' + esc(word) + '</b>' + (extra ? ' <span class="lm-muted">' + esc(extra) + '</span>' : '') + '</span></div>';
+      return '<div class="bm-row"><span><b>' + esc(nm) + '</b></span><span>' + ovDot(dot) + '<b>' + esc(word) + '</b>' + (extra ? ' <span class="lm-muted">' + mpWarnSoft(extra) + '</span>' : '') + '</span></div>';
     }).join('') + '</div>';
   }
   return h;
@@ -1424,7 +1553,7 @@ function bmResultsServicesHtml(rows, dev) {
 function bmResultFlags(r) {
   if (!r.device || r.device.kind !== 'courier') return '';
   const W = BM_WORDS.remote, n = r.device.name || '';
-  return (r.hot ? '<span class="bm-small lm-warn">⚠️ ' + esc(W.hot(n)) + '</span>' : '') + (r.on_battery ? '<span class="bm-small">' + esc(W.onBattery(n)) + '</span>' : '');
+  return (r.hot ? mpWarn(W.hot(n), { tag: 'span', cls: 'bm-small lm-warn' }) : '') + (r.on_battery ? '<span class="bm-small">' + mpWarnText(W.onBattery(n)) + '</span>' : '');
 }
 // "Test again" on a result made on another PC: the same device, the same model, whatever "While testing" is set to now
 async function bmRemoteAgain(rem) {

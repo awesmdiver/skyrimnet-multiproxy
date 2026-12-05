@@ -115,7 +115,7 @@ async def test_direct_raises_clean_error_when_cli_missing(proxy_module):
             system_prompt=None, messages=[{"role": "user", "content": "hi"}], model="gpt-5.5", max_tokens=100,
         )
     assert exc.value.status_code == 500
-    assert "Codex isn't installed. Check Help to see how to install it." in exc.value.detail
+    assert "Codex not installed · Check Help to see how to install it." in exc.value.detail
 
 
 @pytest.mark.asyncio

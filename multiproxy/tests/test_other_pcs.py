@@ -80,7 +80,7 @@ class TestAddressRules:
             assert e.value.message == op.PRIVATE_NETWORK_MESSAGE
 
     def test_the_refusal_says_it_plainly_for_a_tailscale_user_too(self):
-        assert op.PRIVATE_NETWORK_MESSAGE == "That address isn't on a private network or Tailscale link. Check the address and try again."
+        assert op.PRIVATE_NETWORK_MESSAGE == "Address not on private network · Use an address on your home network or Tailscale link, then try again."
 
     def test_the_door_listens_on_a_tailscale_address_only_when_the_device_has_one(self, monkeypatch):
         class NoUdp:
@@ -114,7 +114,7 @@ class TestAddressRules:
         op.check_host_allowed("127.0.0.1", allow_loopback=True)
         with pytest.raises(op.OtherPcsError) as e:
             op.check_host_allowed("127.0.0.1", allow_loopback=False)
-        assert "Add it on the Local device tab instead" in e.value.message
+        assert "Add this computer in the **Local device** tab instead" in e.value.message
 
     def test_a_name_must_resolve_ONLY_to_allowed_addresses(self, monkeypatch):
         monkeypatch.setattr(op.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("192.168.1.9", 0)), (0, 0, 0, "", ("8.8.8.8", 0))])
@@ -129,7 +129,7 @@ class TestAddressRules:
         monkeypatch.setattr(op.socket, "getaddrinfo", boom)
         with pytest.raises(op.OtherPcsError) as e:
             op.check_host_allowed("nope", allow_loopback=False)
-        assert "Couldn't find nope." in e.value.message
+        assert "Couldn't find nope · " in e.value.message
 
 
 class TestParseAddress:
@@ -150,7 +150,7 @@ class TestParseAddress:
     def test_a_port_is_required_when_there_is_no_default(self):
         with pytest.raises(op.OtherPcsError) as e:
             op.parse_address("192.168.1.60", None)
-        assert "Add the exact address" in e.value.message
+        assert "Exact address needed" in e.value.message
 
     @pytest.mark.parametrize("bad", ["", "   ", "ftp://x:1", "http://", "http://host:notaport"])
     def test_garbage_is_a_plain_message(self, bad):
@@ -449,7 +449,7 @@ class TestPairedMultiproxy:
         store = {}
         with pytest.raises(op.OtherPcsError) as e:
             await make_remotes(store).add_multiproxy(f"127.0.0.1:{door.port}", "NOT-RIGHT", "")
-        assert e.value.status == 403 and "code doesn't match" in e.value.message
+        assert e.value.status == 403 and "Code doesn't match" in e.value.message
         assert "remote_servers" not in store
 
     async def test_a_missing_code_is_asked_for(self, door, allow_any_host):
@@ -460,7 +460,7 @@ class TestPairedMultiproxy:
     async def test_a_pc_that_isnt_there_is_a_plain_message(self, allow_any_host):
         with pytest.raises(op.OtherPcsError) as e:
             await make_remotes({}).add_multiproxy(f"127.0.0.1:{free_port()}", "ABC-DEF", "")
-        assert e.value.status == 502 and "Is MultiProxy running there with sharing turned on" in e.value.message and "firewall" in e.value.message
+        assert e.value.status == 502 and e.value.message == "Can't reach device · Check that MultiProxy is running there with sharing on, and allowed through the Windows firewall."          # (W494)
 
     async def test_something_that_isnt_a_multiproxy_is_refused(self, own_server, allow_any_host):
         with pytest.raises(op.OtherPcsError):
@@ -472,7 +472,7 @@ class TestPairedMultiproxy:
         assert e.value.message == op.PRIVATE_NETWORK_MESSAGE
         with pytest.raises(op.OtherPcsError) as e:
             await make_remotes({}).add_multiproxy("127.0.0.1", "ABC-DEF", "")
-        assert "Add it on the Local device tab instead" in e.value.message
+        assert "Add this computer in the **Local device** tab instead" in e.value.message
 
     async def test_nicknames_must_be_unique_and_not_a_built_in_prefix(self, door, allow_any_host):
         remotes = make_remotes({}, reserved=lambda n: "taken by built-in" if n in ("ollama", "local") else None)
@@ -490,7 +490,7 @@ class TestPairedMultiproxy:
         r = await remotes.add_multiproxy(f"127.0.0.1:{door.port}", door.code, "den-pc")
         await door.set_enabled(False)
         await remotes.poll_all()
-        assert r.online is False and "Couldn't reach that device" in r.error and remotes.online_model_names() == []
+        assert r.online is False and "Can't reach device" in r.error and remotes.online_model_names() == []
         await door.set_enabled(True)
         await remotes.poll_all()
         assert r.online is True and r.error == ""
@@ -500,7 +500,7 @@ class TestPairedMultiproxy:
         r = await remotes.add_multiproxy(f"127.0.0.1:{door.port}", door.code, "den-pc")
         door.new_code()
         await remotes.poll_all()
-        assert r.online is False and "code doesn't match" in r.error
+        assert r.online is False and "Code doesn't match" in r.error
 
     async def test_saved_servers_survive_a_restart_and_removal_forgets_them(self, door, allow_any_host):
         store = {}
@@ -546,7 +546,7 @@ class TestOwnAiServer:
     async def test_a_port_is_required(self):
         with pytest.raises(op.OtherPcsError) as e:
             await make_remotes({}).add_openai("192.168.1.60", "x")
-        assert "Add the exact address" in e.value.message
+        assert "Exact address needed" in e.value.message
 
     async def test_public_addresses_are_refused(self):
         with pytest.raises(op.OtherPcsError) as e:
@@ -566,14 +566,14 @@ class TestOwnAiServer:
         try:
             with pytest.raises(op.OtherPcsError) as e:
                 await make_remotes({}).add_openai(f"127.0.0.1:{port}", "needs-key")
-            assert "wants a key" in e.value.message
+            assert "requires a key" in e.value.message
         finally:
             await runner.cleanup()
 
     async def test_nothing_listening_is_a_plain_message(self):
         with pytest.raises(op.OtherPcsError) as e:
             await make_remotes({}).add_openai(f"127.0.0.1:{free_port()}", "x")
-        assert "Is it running, and is the address right" in e.value.message
+        assert e.value.message == "Can't reach AI server · Check that the server is running and the address is right."          # (W495)
 
     async def test_the_nickname_defaults_from_the_address(self, own_server):
         r = await make_remotes({}).add_openai(f"127.0.0.1:{own_server['port']}", "")
@@ -586,7 +586,7 @@ def slugify_host():
 
 def test_image_hint_names_the_fix_for_llama_cpps_picture_error():
     msg = "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj"
-    assert op.image_hint(500, msg) == ("That provider can't read pictures. Check its settings and try again.")
+    assert op.image_hint(500, msg) == ("Vision not supported · That provider can't read pictures. Check its settings and try again.")
     assert op.image_hint(500, "something else") == "something else"
 
 

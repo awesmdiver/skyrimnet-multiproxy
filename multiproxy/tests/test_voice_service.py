@@ -93,7 +93,7 @@ def test_a_long_clip_is_cut_and_stays_under_the_engines_limit():
 def test_a_clip_in_a_format_it_cannot_use_says_so_plainly(junk):
     with pytest.raises(vs.ClipFormatError) as e:
         vs.prepare_reference(junk)
-    assert e.value.message == "That voice clip's format isn't supported."
+    assert e.value.message == "Format not supported · That voice clip's format isn't supported."
 
 
 # ---- reading SkyrimNet's request -----------------------------------------------------------------------------------------------------
@@ -234,7 +234,7 @@ async def test_an_upload_with_no_file_in_it_gets_the_plain_log_line_and_a_clean_
 @pytest.mark.asyncio
 async def test_a_request_it_does_not_recognise_gets_the_plain_log_line_and_a_clean_error(env):
     r = await env.client.post("/gradio_api/call/generate_audio", json={"data": []})
-    assert r.status_code == 400 and r.json()["detail"] == vs.UNRECOGNISED == "SkyrimNet sent a voice request MultiProxy doesn't recognize. Check for a MultiProxy update."
+    assert r.status_code == 400 and r.json()["detail"] == vs.UNRECOGNISED == "Unknown voice request · SkyrimNet sent a voice request MultiProxy doesn't recognize. Check for a MultiProxy update."
     r = await env.client.post("/gradio_api/call/some_new_function", json={"data": ["x"]})
     assert r.status_code == 404 and any(vs.UNRECOGNISED in m for m in env.logs)
     assert env.service.status()["unrecognisedRequests"] == 2
@@ -249,7 +249,7 @@ async def test_when_higgs_is_not_running_skyrimnet_gets_an_immediate_clean_error
     audio, text = await speak(env.client, "", "Hello.", wav())
     assert audio is None and vs.NOT_RUNNING in text and time.time() - t < 1.0
     r = await env.client.post("/gradio_api/call/generate_audio", json={"data": ["Hello."]})
-    assert r.status_code == 503 and r.json()["detail"] == "Higgs voice isn't running. Press **Start** in MultiProxy."
+    assert r.status_code == 503 and r.json()["detail"] == "Voice not running · Higgs voice isn't running. Press **Start** in MultiProxy."
 
 
 @pytest.mark.asyncio
@@ -288,7 +288,7 @@ async def test_a_line_that_waited_too_long_gets_an_immediate_clean_error_not_a_l
     ok = [r for r in results if r[0]]
     stale = [r for r in results if not r[0]]
     assert len(ok) >= 1 and len(stale) >= 2 and len(ok) + len(stale) == 5
-    assert all(vs.STALE in r[1] and r[1].startswith("event: error") for r in stale)
+    assert all(json.dumps(vs.STALE) in r[1] and r[1].startswith("event: error") for r in stale)          # (the event's data is JSON: the lead-in's dot is written as \u00b7)
     assert time.time() - t0 < 4, "the stale lines were refused as soon as their time ran out, not after the whole queue"
 
 

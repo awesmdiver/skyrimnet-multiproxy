@@ -23,9 +23,9 @@ import speed_store
 
 MEMORY_BODY = json.dumps({"error": "llama runner process has terminated: Gemma4Assistant requires ctx_other to be set ... failed to allocate buffer of size 285212672 "
                                     "for C:\\Users\\someone\\.ollama\\models\\blobs\\sha256-abc: unable to allocate CUDA_Host buffer"})
-FRIENDLY_MEMORY = "Ollama couldn't load this model because it ran out of memory."
+FRIENDLY_MEMORY = "Out of memory · `Ollama` couldn't load this model because it ran out of memory."
 CLAUSE_MEMORY = "couldn't load (ran out of memory while starting)"
-SAYS_NOTHING = "It answered with nothing."
+SAYS_NOTHING = "Empty reply"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -159,18 +159,18 @@ def route(client, ais, job="dialogue"):
     (500, MEMORY_BODY, CLAUSE_MEMORY),
     (500, '{"error":"cudaMalloc failed: out of memory"}', CLAUSE_MEMORY),
     (500, '{"error":"model requires more system memory (24.5 GiB) than is available (9.1 GiB)"}', CLAUSE_MEMORY),
-    (500, '{"error":"model failed to load, this may be due to resource limitations or an incompatible model"}', "couldn't load (it may have run out of memory)"),
+    (500, '{"error":"model failed to load, this may be due to resource limitations or an incompatible model"}', "couldn't load (may have run out of memory)"),
     (500, '{"error":"model does not fit in VRAM"}', "couldn't load (too big for the graphics card)"),
-    (500, '{"error":"llama runner process has terminated: exit status 2"}', "couldn't load (it stopped while starting)"),
+    (500, '{"error":"llama runner process has terminated: exit status 2"}', "couldn't load (stopped while starting)"),
     (404, '{"error":"model \'gemma4:26b\' not found, try pulling it first"}', "doesn't have this model"),
     (400, '{"error":"No models loaded. Please load a model in the developer page"}', "has no model loaded"),
     (503, '{"error":"model is still loading"}', "is still loading this model"),
-    (500, '{"error":"something nobody has seen before"}', "couldn't answer (its own log may say why)"),
+    (500, '{"error":"something nobody has seen before"}', "couldn't answer—its own log may say why"),
 ])
 def test_an_engines_failure_becomes_one_plain_clause(status, body, clause):
     t = engine_trouble.explain("Ollama", status, body)
     assert t is not None and t.clause == clause
-    assert t.sentence.startswith("Ollama ")
+    assert "`Ollama` " in t.sentence or t.sentence.startswith("Ollama ")
 
 
 def test_a_plain_sentence_never_carries_a_path_a_size_a_code_or_the_engines_words():
@@ -223,7 +223,7 @@ def test_a_model_that_answers_clears_what_was_wrong_with_it(tracking, test_clien
 def test_a_model_the_engine_does_not_have_says_so(tracking, test_client, engine):
     engine({"nope": "missing"})
     r = chat(test_client, "ollama/nope", False)
-    assert r.status_code == 404 and r.json()["error"]["message"] == "Ollama doesn't have this model."
+    assert r.status_code == 404 and r.json()["error"]["message"] == "Model not found · `Ollama` doesn't have this model."
     assert rows(tracking)[0][3] == "doesn't have this model"
 
 
@@ -332,7 +332,7 @@ def test_an_empty_reply_is_a_failure_and_the_last_choice_returns_a_real_error(tr
 def test_a_model_that_only_thought_says_so(tracking, test_client, engine, stream):
     engine({"thinker": "thinks"})                # wrote its thoughts and no answer (its reply ran out while it was thinking)
     r = chat(test_client, "ollama/thinker", stream)
-    assert r.status_code == 502 and r.json()["error"]["message"] == engine_trouble.THOUGHT_SENTENCE == "It spent the whole time thinking and wrote nothing."
+    assert r.status_code == 502 and r.json()["error"]["message"] == engine_trouble.THOUGHT_SENTENCE == "Only thought, no reply · It spent the whole time thinking and wrote nothing."
     assert rows(tracking) == [("thinker", 0, "empty", engine_trouble.THOUGHT_CLAUSE, "Ollama")]
 
 
@@ -409,8 +409,8 @@ def test_the_routing_page_data_carries_the_note_and_the_page_draws_it(tracking, 
     ai = next(a for a in view["ais"] if a["id"] == "ollama/gemma4:26b")
     assert ai["trouble"] == CLAUSE_MEMORY and ai["state"] == "warn"
     page = test_client.get("/").text
-    assert "function rtTrouble(a, margin)" in page and "a.kind + ' ' + a.name + ': ' + a.trouble" in page
-    assert "(only.trouble || (only.calls >= 4" in page
+    mem = next(t for t in test_client.get("/config/routing/live").json()["tasks"] if t["id"] == "dialogue")
+    assert mem["flow"][0]["trouble"] == CLAUSE_MEMORY and "'Model needs a look · `' + c.m.model + '`: ' + c.m.trouble" in page, "the flow map's card says it"
 
 
 def test_the_speeds_card_names_the_model_and_why(tracking, test_client, engine):
@@ -439,18 +439,18 @@ def _overview(ais_by_route, trouble):
 
 
 def test_the_overview_says_a_route_with_nothing_behind_it_has_a_failing_model():
-    note = "Ollama gemma4:26b: " + CLAUSE_MEMORY
+    note = "`Ollama` `gemma4:26b`: " + CLAUSE_MEMORY          # (the routes' note as the server builds it: names in chips)
     d = _overview([("Dialogue", ["Ollama"])], note)
     line = next(a for a in d["attention"] if a["name"] == "Ollama")
     assert line["level"] == "bad" and line["tab"] == {"to": "routing"}
-    assert line["line"] == "Dialogue has no backup and its model is failing. Ollama gemma4:26b: couldn't load (ran out of memory while starting)."
+    assert line["line"] == "Model failing, no backup · Dialogue has no backup and its model is failing. `Ollama` `gemma4:26b`: couldn't load (ran out of memory while starting)."
 
 
 def test_the_overview_with_a_backup_is_amber_and_names_the_backup_use():
-    note = "Ollama gemma4:26b: " + CLAUSE_MEMORY
+    note = "`Ollama` `gemma4:26b`: " + CLAUSE_MEMORY          # (the routes' note as the server builds it: names in chips)
     d = _overview([("Dialogue", ["Ollama", "Claude"])], note)
     line = next(a for a in d["attention"] if a["name"] == "Ollama")
-    assert line["level"] == "warn" and line["line"] == "Ollama gemma4:26b: couldn't load (ran out of memory while starting). Dialogue uses its backup."
+    assert line["level"] == "warn" and line["line"] == "Backup covering · Dialogue is using its backup. `Ollama` `gemma4:26b`: couldn't load (ran out of memory while starting)."
 
 
 def test_the_overview_adds_nothing_for_a_healthy_route():
@@ -474,14 +474,14 @@ def test_the_test_says_why_it_failed_in_plain_words(tracking, test_client, engin
     route(test_client, ["ollama/gemma4:26b"])
     r = test_client.post("/config/routing/test", json={"job": "dialogue"}).json()
     assert r["ok"] is False
-    assert r["line"] == f"Nothing answered. Ollama gemma4:26b: {CLAUSE_MEMORY}."
+    assert r["line"] == f"Nothing answered · `Ollama` `gemma4:26b`: {CLAUSE_MEMORY}."
 
 
 def test_the_test_names_the_backup_that_answered(tracking, test_client, engine):
     engine({"bad": "memory", "good": "ok"})
     route(test_client, ["ollama/bad", "ollama/good"])
     r = test_client.post("/config/routing/test", json={"job": "dialogue"}).json()
-    assert r["ok"] is True and r["line"].startswith("Answered by Ollama good in ") and f"Ollama bad: {CLAUSE_MEMORY}." in r["line"]
+    assert r["ok"] is True and r["line"].startswith("Answered by Ollama good in ") and f"Model skipped · `Ollama` `bad`: {CLAUSE_MEMORY}." in r["line"]
 
 
 def test_a_cold_model_shows_its_loading_apart_from_its_reply_time(tracking, test_client, engine, monkeypatch):
@@ -508,14 +508,14 @@ def test_a_cold_model_gets_the_long_patience_a_game_never_gives(tracking, test_c
 
 def test_the_test_without_a_route_says_so(tracking, test_client):
     r = test_client.post("/config/routing/test", json={"job": "dialogue"}).json()
-    assert r == {"ok": False, "line": "Set a route for this job first.", "seconds": 0}
+    assert r == {"ok": False, "line": "No route set · Set a route for this job first.", "seconds": 0}
 
 
 def test_the_test_button_is_on_the_page_with_its_words(tracking, test_client):
     page = test_client.get("/").text
-    assert "Test this route" in page and "/config/routing/test" in page
+    assert "Test this flow" in page and "/config/routing/test" in page
     assert "Testing… a model that isn\\'t loaded yet can take a few minutes." in page
-    assert "A model on this device (Ollama or LM Studio) that has not said its first word after about 20 seconds is given up on, so the next model can answer." in page
+    assert "If a model on this device (Ollama or LM Studio) takes too long to say its first word, MultiProxy gives up on it" in page          # (the approved Routing words, #744)
     assert "can\\'t be told from a slow start" not in page
 
 

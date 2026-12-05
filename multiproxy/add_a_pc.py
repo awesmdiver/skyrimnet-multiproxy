@@ -54,8 +54,8 @@ TEXT = {
     "network_only": "This address only works on your home network.",
     "too_many": "Too many tries. Wait a minute and try again.",
     "no_package": "There is nothing to download here. Ask for a new address on the main PC.",
-    "no_ip": "Could not find this PC's home network address. Is it connected to your network?",
-    "bad_choice": "This PC does not recognize that address. Press Add a PC again.",
+    "no_ip": "Home-network address not found · Check that this PC is connected to your network.",
+    "bad_choice": "Address not recognized · This PC doesn't recognize that address. Press **Add a PC** again.",
 }
 WINDOWS_LINK = other_pcs.MODEL_SERVER_DOWNLOAD_URL
 LINUX_LINK = "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/latest/download/install-courier.sh"
@@ -189,7 +189,7 @@ class AddAPc:
             except OSError:
                 if port == 0:
                     await runner.cleanup()
-                    raise other_pcs.OtherPcsError(500, "Couldn't open the address on this PC. Is another program using the port?")
+                    raise other_pcs.OtherPcsError(500, "Couldn't open address · Another program may be using that port on this PC.")
         self._runner = runner
         return runner.addresses[0][1]
 

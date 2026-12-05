@@ -31,7 +31,7 @@ import hidden_process
 import local_engine_flags
 from local_models import GpuInfo, LocalModelError, _free_port, _pid_is_llama_server, engine_words, kill_tree_sync
 from voice_downloads import DownloadStore, FileSpec, InternetSource, Source, link_or_copy
-from voice_engine import Hardware, VoiceEngineError, detect_hardware, gb, _nvidia_query
+from voice_engine import Hardware, VoiceEngineError, detect_hardware, gb, last_output_lines, roll_log, _nvidia_query
 
 GIB = 1024 ** 3
 
@@ -39,6 +39,7 @@ GIB = 1024 ** 3
 # What is installed, and where it comes from
 # ---------------------------------------------------------------------------------------------------------------------------------
 _HF = "https://huggingface.co/ggml-org/{repo}/resolve/{rev}/{file}"
+_HF_OWNER = "https://huggingface.co/{owner}/{repo}/resolve/{rev}/{file}"       # a model whose files are not under ggml-org
 
 
 @dataclass(frozen=True)
@@ -61,21 +62,34 @@ class ModelSpec:
 
 MODELS = {
     "kev-4b": ModelSpec(
-        "kev-4b", "Kev-4B", "Recommended: accurate and fast.",
+        "kev-4b", "Kev-4B", "Accurate and quick.",
         model=FileSpec("Kev-4B-Q4_K_M.gguf", _HF.format(repo="Kev-4B-GGUF", rev="d924f2e2c3872da8b8aaf3eb4453b4126deceb79", file="Kev-4B-Q4_K_M.gguf"),
                        3033489824, "33ae6b18926502b2209a1bf7d3b61a350d65938441515c686bb87d226a19eff9"),
         graphics_bytes=int(4.3 * GIB), memory_bytes=int(7.2 * GIB)),
     "laya": ModelSpec(
-        "laya", "Laya (small)", "For devices with little or no graphics memory. Much smaller and quicker, but it gets noticeably more questions wrong, most of all with long scenes. English only.",
+        "laya", "Laya (small)", "For devices with little graphics memory. Gets more questions wrong.",
         model=FileSpec("Laya-Q8_0.gguf", _HF.format(repo="Laya-GGUF", rev="da4b4753d62197659d8c90103cd4c43bef9afea6", file="Laya-Q8_0.gguf"),
                        449397600, "c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2"),
         graphics_bytes=int(1.3 * GIB), memory_bytes=int(1.5 * GIB),
         extra_args=("-b", "4096", "-ub", "4096"), encoder=True),            # without these a scene longer than about 1,500 characters is refused by the engine (measured)
     "lev": ModelSpec(
-        "lev", "Lev", "An alternative to Kev-4B that is a little lighter on the graphics card.",
+        "lev", "Lev", "A little lighter than Kev-4B.",
         model=FileSpec("lev-Q4_K_M.gguf", _HF.format(repo="lev-GGUF", rev="3e9286a79ae857b4e1de051c92fab6dc574581ce", file="lev-Q4_K_M.gguf"),
                        3011777440, "3f61b27c00a098dbc79ed099cca3985cbe0b63d17ac7fedebf2dca1d84f7f3a8"),
         graphics_bytes=int(3.7 * GIB), memory_bytes=int(7.2 * GIB)),        # graphics: measured on b11361 (docs/plans/2026-10-02-native-decision-models.md); memory: Kev-4B's figure, same size and family, not measured separately
+    # Added 2026-11-24 (docs/plans/2026-11-24-d1-3b-and-d3-nano-gguf-findings.md): both run in the pinned engine with the usual command and answer /v1/systemone.
+    # Graphics and memory figures were measured on b11946 (graphics: the rise of the whole card's use with the model loaded; memory: the process's working set on system memory).
+    "d3-nano": ModelSpec(
+        "d3-nano", "d3-nano", "A little lighter than Lev.",
+        model=FileSpec("vllm-d3-nano-Q8_0.gguf", _HF.format(repo="vllm-d3-nano-GGUF", rev="f2256dfaff5b8337e8bf67ca064aeef18ee14a79", file="vllm-d3-nano-Q8_0.gguf"),
+                       2552358496, "a4d7563d9622a4c34cc7276a3381c3e27a25bbf8d4c0f5ee2f1404fc89ce2ab9"),
+        graphics_bytes=int(3.2 * GIB), memory_bytes=int(3.0 * GIB),
+        extra_args=("-b", "4096", "-ub", "4096"), encoder=True),            # without these a scene longer than about 1,500 characters is refused by the engine (measured: 1,548 tokens refused at the default 512)
+    "d1-3b": ModelSpec(
+        "d1-3b", "d1-3B", "Much lighter than Kev-4B.",
+        model=FileSpec("d1-3B-Q4_K_M.gguf", _HF_OWNER.format(owner="LiquidAI", repo="d1-3B-GGUF", rev="bb1e436ea78eb96a3f1acb6da865f70c2fbeb563", file="d1-3B-Q4_K_M.gguf"),
+                       1674456672, "16aff27ea2eefdc32b9897f43854a5d3170c1dc8dccb9c756905af30a4e22402"),
+        graphics_bytes=int(2.4 * GIB), memory_bytes=int(2.4 * GIB)),        # a scene of 11,500 characters was answered at the default batch size (measured), so no extra flags
 }
 DEFAULT_MODEL = "kev-4b"
 
@@ -106,15 +120,20 @@ ASSUMED_LIMIT_FLOOR = 0.2              # a setting below this is ignored (nothin
 STEP_LABELS = {"engine": "Engine", "model": "Decision model", "warmup": "First warm-up"}
 
 
-DOWNLOAD_FAILED = "Couldn't download the decision model's files. Check your internet connection and try again."
+DOWNLOAD_FAILED = "Download failed · Couldn't download the decision model's files. Check your internet connection and try again."
 
 
 def plain_install_error(message: str) -> str:
     """The reason an install stopped, in words for the player: a download that couldn't be made says so without an address or a folder in it."""
-    message = message.replace("Press Download", "Press Install")
-    if message.startswith("Couldn't download"):
+    # A warning line ("Lead-in · details", `chips`: the Decisions tab draws it with steps_ui.mpWarn, 2026-12-04) keeps its lead-in and chips; only **bold** marks go
+    # (the line can't show them). "Download interrupted" is a download that couldn't be made.
+    if message.startswith("Download interrupted · "):
+        return DOWNLOAD_FAILED
+    message = re.sub(r"\*\*([^*]+)\*\*", r"\1", message).replace("Press Download", "Press Install")
+    body = message.partition(" · ")[2] or message
+    if body.startswith("Couldn't download"):
         return message                    # already the plain reason (download_retry.full_text): never replaced by a guess about the internet
-    if any(h in message for h in ("Couldn't reach the download site", "download site answered", "isn't in ", "was interrupted")):
+    if any(h in body for h in ("Couldn't reach the download site", "download site answered", "isn't in ", "was interrupted")):
         return DOWNLOAD_FAILED
     return message
 
@@ -136,7 +155,7 @@ class DecisionError(Exception):
 
 
 class DecisionNotReady(DecisionError):
-    def __init__(self, message: str = "The local decision model isn't running."):
+    def __init__(self, message: str = "Decision model not running · The local decision model isn't running."):
         super().__init__(503, message)
 
 
@@ -144,7 +163,7 @@ class DecisionTooSlow(DecisionError):
     """Not answered within the waiting limit: abandoned, the next answerer takes it."""
 
     def __init__(self, limit: float):
-        super().__init__(503, f"The local decision model didn't answer within {limit:g} seconds.")
+        super().__init__(503, f"No reply in time · The local decision model didn't answer within {limit:g} seconds.")
         self.limit = limit
 
 
@@ -161,7 +180,7 @@ def choose_run_on(setting: str, hw: Hardware, need_bytes: int, engine_kind: str 
         return "gpu", "You chose the graphics card."
     free = hw.free_vram_bytes
     if free is None:
-        return "cpu", "Running on system memory to leave your graphics card free for the game. You can choose the graphics card manually."
+        return "cpu", "MultiProxy can't read this card's free memory, so it runs on system memory. Choose Graphics card to use the card."
     if free >= need_bytes + margin:
         return "gpu", f"{gb(free)} of graphics memory is free. You have room to spare."
     return "cpu", "Running on system memory (the graphics card is too full)."
@@ -179,7 +198,7 @@ def read_answer(data) -> dict:
     must be an object, and the usage is cut down to the two counts. Anything else is a DecisionError, which counts as "didn't answer"."""
     answers = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(answers, dict):
-        raise DecisionError(502, "The decision engine gave an answer SkyrimNet couldn't read.")
+        raise DecisionError(502, "Unreadable decision reply · The decision engine gave an answer SkyrimNet couldn't read.")
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     return {"answers": answers, "usage": {"input_tokens": int(usage.get("input_tokens") or 0), "output_tokens": int(usage.get("output_tokens") or 0)}}
 
@@ -227,8 +246,8 @@ def batch_floor_problem(cmd: list, spec: "ModelSpec", per_request_tokens: int) -
     have = physical_batch(cmd)
     if have >= per_request_tokens:
         return None
-    return (f"{spec.label} needs its batch size to be at least {per_request_tokens:,}, but this start would use {have:,}. "
-            f"MultiProxy didn't start it because the engine would crash on a long scene.")
+    return (f"Batch size too small · `{spec.label}` needs at least {per_request_tokens:,}, not {have:,}. "
+            f"MultiProxy didn't start it to avoid crashing on long scenes.")
 
 
 def default_launcher(exe: Path, model: Path, port: int, mode: str, slots: int, context: int) -> list:
@@ -299,6 +318,7 @@ class DecisionEngine:
         self.detail = ""
         self.port: Optional[int] = None
         self.proc = None
+        self.loaded_model: Optional[str] = None      # the decision model the running engine was started with (the chosen model is only what the NEXT start uses)
         self.run_on: Optional[str] = None
         self.run_on_reason = ""
         self.started_at = 0.0
@@ -308,6 +328,8 @@ class DecisionEngine:
         self.limit_hits = 0
         self.passed_on = 0                 # decisions this model declined (a question it can't answer honestly)
         self.waiting = 0
+        self.restarting = False
+        self._in_restart = False
         self.gpu_baseline_mb: Optional[int] = None
         self._session: Optional[aiohttp.ClientSession] = None
         self._lock = asyncio.Lock()
@@ -332,6 +354,10 @@ class DecisionEngine:
 
     def model_dir(self, key: str) -> Path:
         return self.folder / key
+
+    def uses_engine(self) -> bool:
+        """llama.cpp's server is running (or starting) for the decision model: the engine's files are in use, so the engine is not removed (local_models.engine_used_by)."""
+        return self.state in ("starting", "getting_ready", "ready")
 
     @property
     def state_file(self) -> Path:
@@ -377,6 +403,7 @@ class DecisionEngine:
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {self.redact(message)}"
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
+            roll_log(self.log_file)
             with open(self.log_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
         except OSError:
@@ -416,6 +443,15 @@ class DecisionEngine:
         card = self.chosen_card() if self._choice() else None
         return gpu_choice.apply_card(hw, card) if card is not None else hw
 
+    def on_card(self) -> list:
+        """This engine, when it holds graphics memory, for LocalModels.others_on_card (the chat engine cannot see it)."""
+        proc = self.proc
+        if proc is None or proc.poll() is not None or self.run_on != "gpu":
+            return []
+        spec = self.spec(self.loaded_model if self.loaded_model in self.models else None)
+        return [{"name": "decision model", "pid": proc.pid, "loading": self.state in ("starting", "getting_ready"), "card": (self._choice() or {}).get("id"),
+                 "estimate": lambda: spec.graphics_bytes // (1024 * 1024)}]
+
     def fit_check(self) -> dict:
         spec = self.spec()
         hw = self.hardware()
@@ -423,14 +459,14 @@ class DecisionEngine:
         need_disk = (0 if self.installed() else self.store.missing_bytes(list(spec.files()))) + (700 * 1024 * 1024 if engine_missing else 0) + 256 * 1024 * 1024
         reasons, warnings = [], []
         if not shutil_supported():
-            reasons.append("The local decision model runs on Windows and Linux devices.")
+            reasons.append("Device not supported · The local decision model runs on Windows and Linux devices.")
         if hw.free_disk_bytes is not None and hw.free_disk_bytes < need_disk and not self.installed():
-            reasons.append(f"There isn't enough room on that drive. The decision model needs about {gb(need_disk)} free, but only {gb(hw.free_disk_bytes)} is free.")
+            reasons.append(f"Not enough disk space · Needs about {gb(need_disk)} free, and only {gb(hw.free_disk_bytes)} is available on that drive.")
         if hw.free_ram_bytes is not None and hw.free_ram_bytes < spec.memory_bytes:
-            warnings.append(f"Only about {gb(hw.free_ram_bytes)} of system memory is free, and the decision model likes about {gb(spec.memory_bytes)}. Close other programs if it won't start.")
+            warnings.append(f"Low system memory · Only about {gb(hw.free_ram_bytes)} free, and it prefers about {gb(spec.memory_bytes)}. Close other programs if it won't start.")
         mode, why = choose_run_on(str(self._settings_fn().get("run_on") or "automatic"), hw, spec.graphics_bytes, self._engine_kind_fn())
         if mode == "cpu" and not hw.gpu:
-            warnings.append("No graphics card was found. It will run on the processor: about a second per question, fine for background decisions.")
+            warnings.append("No graphics card found · Runs on your main processor, which is slower. Click Check to see how it runs on your PC.")
         verdict = "refuse" if reasons else ("warn" if warnings else "ok")
         return {"verdict": verdict, "reasons": reasons, "warnings": warnings, "needDiskBytes": need_disk, "runOn": mode, "runOnReason": why,
                 "graphics": {"name": hw.gpu.name if hw.gpu else None, "totalMb": hw.gpu.memory_mb if hw.gpu else None,
@@ -440,7 +476,7 @@ class DecisionEngine:
     # ---- install ----
     def start_install(self) -> InstallJob:
         if self.job and self.job.state == "running":
-            raise DecisionError(409, "The decision model is already installing.")
+            raise DecisionError(409, "Already installing · The decision model is already installing.")
         fit = self.fit_check()
         if fit["verdict"] == "refuse":
             raise DecisionError(400, " ".join(fit["reasons"]))
@@ -455,11 +491,11 @@ class DecisionEngine:
     def start_runner_install(self) -> InstallJob:
         """Get only the runner software for a model that is already installed. The model's files are not touched and not downloaded again."""
         if self.job and self.job.state == "running":
-            raise DecisionError(409, "The decision model is already installing.")
+            raise DecisionError(409, "Already installing · The decision model is already installing.")
         if not self.installed():
-            raise DecisionError(409, "The decision model isn't installed yet.")
+            raise DecisionError(409, "Model not installed · The decision model isn't installed yet.")
         if self._exe_fn() is not None:
-            raise DecisionError(409, "The engine software is already here.")
+            raise DecisionError(409, "Engine already installed · The engine software is already on this device.")
         job = InstallJob(total=0, runner_only=True)
         self.job = job
         self._set_paused(False)
@@ -490,7 +526,7 @@ class DecisionEngine:
             self.state = "stopped"
             self.log(f"Getting the engine failed: {job.error}")
         except Exception as e:
-            job.state, job.error = "error", "Something went wrong while getting the engine software. Its log has the details."
+            job.state, job.error = "error", "Engine download failed · Something went wrong getting the engine software. Check its log for details."
             self.state = "stopped"
             self.log(f"Getting the engine failed: {e.__class__.__name__}: {e}")
 
@@ -517,18 +553,20 @@ class DecisionEngine:
             if self.state == "ready":
                 job.state = "done"
             else:
-                job.state, job.error = "error", self.detail or "The decision model didn't start."
+                job.state, job.error = "error", self.detail or "Model didn't start · The decision model didn't start."
         except asyncio.CancelledError:
             job.state = "paused" if job.pausing else "cancelled"
             self.state = "stopped" if self.installed() else "not_installed"
-            self.log("Install cancelled (what was downloaded is kept, so it carries on from there)")
+            self.log("Install paused (you pressed Pause; what was downloaded is kept)" if job.pausing else
+                     "Install cancelled (you pressed Cancel; what was downloaded is kept, so it carries on from there)" if getattr(job, "cancel_asked", False) else
+                     "Install stopped (MultiProxy was closing or restarting; what was downloaded is kept, so it carries on from there)")
             raise
         except (LocalModelError, DecisionError) as e:
             job.state, job.error = "error", plain_install_error(getattr(e, "message", str(e)))
             self.state = "stopped" if self.installed() else "not_installed"
             self.log(f"Install failed: {job.error}")
         except Exception as e:
-            job.state, job.error = "error", "Something went wrong while installing the decision model. Its log has the details."
+            job.state, job.error = "error", "Install failed · Something went wrong installing the decision model. Check its log for details."
             self.state = "stopped" if self.installed() else "not_installed"
             self.log(f"Install failed: {e.__class__.__name__}: {e}")
 
@@ -536,6 +574,7 @@ class DecisionEngine:
         paused = self._paused_now()
         self._set_paused(False)
         if self.job and self.job.state == "running" and self.job.task:
+            self.job.cancel_asked = True
             self.job.task.cancel()
             return True
         return paused
@@ -620,7 +659,7 @@ class DecisionEngine:
         if _pid_is_llama_server(pid):
             kill_tree_sync(pid)
             self.log(f"Stopped (leftover from before): a decision engine from an earlier run (process ID {pid})")
-        self.pid_file.unlink(missing_ok=True)
+        self.stop_other_copies()                                        # any older copy on record whose owner is gone too (it writes what is left, or removes the file)
 
     def leftover_running(self) -> bool:
         """Is a decision engine from an earlier run still running while this process holds none? (The pid file names it and that process is alive: cheap, no program started.)
@@ -683,6 +722,70 @@ class DecisionEngine:
         self.log(f"Stopped (a decision engine left running from an earlier run, process ID {pid})")
         return "stopped"
 
+    # ---- every copy this folder's engine ever started and that still runs (a second copy, as on MSI 2026-12-03, is never lost track of) ----
+    def _recorded_copies(self) -> list:
+        """Every engine the pid file names: {"pid", "token" (the engine's own start mark, "" in an older file), "owner", "ownerToken"}. The newest ("engine") is one of them."""
+        try:
+            d = json.loads(self.pid_file.read_text().strip())
+        except (OSError, ValueError):
+            d = None
+        out = []
+        if isinstance(d, dict):
+            for c in d.get("copies") or []:
+                try:
+                    out.append({"pid": int(c.get("pid")), "token": str(c.get("token") or ""), "owner": int(c.get("owner") or 0), "ownerToken": str(c.get("ownerToken") or "")})
+                except (TypeError, ValueError, AttributeError):
+                    continue
+        top = self._read_pid_file()
+        if top.get("engine") and not any(c["pid"] == top["engine"] for c in out):
+            out.append({"pid": top["engine"], "token": "", "owner": top.get("owner", 0), "ownerToken": top.get("token", "")})
+        return out
+
+    @staticmethod
+    def _copy_alive(c: dict) -> bool:
+        now = _process_token(c["pid"])
+        return bool(now) and (not c["token"] or now == c["token"])          # (the same number given to another program later is not ours)
+
+    def _write_copies(self, copies: list, newest: Optional[dict] = None) -> None:
+        """Write the pid file: the newest engine in the old fields (older readers keep working), every copy still running in "copies". No copy left: the file goes."""
+        alive = [c for c in copies if self._copy_alive(c)]
+        if newest is not None and not any(c["pid"] == newest["pid"] for c in alive):
+            alive.append(newest)
+        if not alive:
+            self.pid_file.unlink(missing_ok=True)
+            return
+        top = newest or alive[-1]
+        self.pid_file.write_text(json.dumps({"engine": top["pid"], "owner": top["owner"], "token": top["ownerToken"], "copies": alive}))
+
+    def stop_other_copies(self) -> int:
+        """Stop every recorded copy except the one this manager holds right now, by the ids recorded when they were started (never by name). A copy that a MultiProxy or
+        Courier which is still running started (a test copy on the same folder) is left alone; a number that is no longer a llama-server is dropped from the record, never stopped.
+        Returns how many stopped."""
+        own = self.proc.pid if self.proc is not None and self.proc.poll() is None else None
+        keep, n = [], 0
+        for c in self._recorded_copies():
+            if c["pid"] == own or not self._copy_alive(c):
+                keep.append(c)
+                continue
+            other_owner = c["owner"] and c["owner"] != os.getpid() and c["ownerToken"] and _process_token(c["owner"]) == c["ownerToken"]
+            if other_owner:
+                keep.append(c)
+                continue
+            if not _pid_is_llama_server(c["pid"]):
+                continue                                                # (that number is another program's now: dropped from the record, never stopped)
+            kill_tree_sync(c["pid"])
+            n += 1
+            self.log(f"Stopped another copy of the decision engine (process ID {c['pid']})")
+        top = self._read_pid_file()
+        foreign = top.get("owner", 0) not in (0, os.getpid()) and bool(top.get("token")) and _process_token(top["owner"]) == top["token"]
+        if foreign and not n:
+            return 0                                                    # (another running MultiProxy's pid file is not ours to rewrite)
+        try:
+            self._write_copies(keep)
+        except OSError:
+            pass
+        return n
+
     async def _http(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
             self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=3))
@@ -701,11 +804,12 @@ class DecisionEngine:
                 return
             spec = self.spec()
             if not self.installed():
-                raise DecisionError(409, "The decision model isn't installed yet.")
+                raise DecisionError(409, "Model not installed · The decision model isn't installed yet.")
             exe = self._exe_fn()
             if exe is None:
-                raise DecisionError(409, "The engine software is missing. Press Get the engine.")
+                raise DecisionError(409, "Engine not installed · The engine software is missing. Press Get the engine.")
             await self._stop_quietly(keep_state=True)
+            await asyncio.to_thread(self.stop_other_copies)          # a copy still running from before is ended first: a Start never makes a second one
             hw = await asyncio.to_thread(self.hardware)
             self.run_on, self.run_on_reason = choose_run_on(str(self._settings_fn().get("run_on") or "automatic"), hw, spec.graphics_bytes, self._engine_kind_fn())
             self.port = _free_port(*self._port_range)
@@ -743,12 +847,14 @@ class DecisionEngine:
                 self._stdout = open(self.server_log, "wb")
                 self.proc = hidden_process.popen(cmd, cwd=str(exe.parent), stdin=subprocess.DEVNULL, stdout=self._stdout, stderr=subprocess.STDOUT, **kwargs)
             except OSError as e:
-                self.state, self.detail = "died", f"The model wouldn't start ({e.strerror or e})."
+                self.state, self.detail = "died", f"Model didn't start · Couldn't start the model ({e.strerror or e})."
                 self.log(self.detail)
                 return
+            hidden_process.tie_to_this_process(self.proc)          # (on a Courier: the engine ends when the Courier does, even if it is killed)
             self.started_at = time.time()
-            try:
-                self.pid_file.write_text(json.dumps({"engine": self.proc.pid, "owner": os.getpid(), "token": _process_token(os.getpid())}))
+            self.loaded_model = spec.key
+            try:          # added to the copies still running (a copy that somehow kept running stays on record, so Shut down can still reach it)
+                self._write_copies(self._recorded_copies(), {"pid": self.proc.pid, "token": _process_token(self.proc.pid), "owner": os.getpid(), "ownerToken": _process_token(os.getpid())})
             except OSError:
                 pass
             if not await self._wait_healthy():
@@ -773,7 +879,7 @@ class DecisionEngine:
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 pass
             await asyncio.sleep(0.25)
-        self.state, self.detail = "error", "The decision model took too long to load. Close other programs and press Start again."
+        self.state, self.detail = "error", "Model timed out loading · Took too long to load. Close other programs and press Start again."
         self.log(self.detail)
         kill_tree_sync(self.proc.pid)
         return False
@@ -789,15 +895,21 @@ class DecisionEngine:
         said = [w for w in engine_words(raw) if w]
         self.state = "died"
         if any(h in tail for h in ("out of memory", "cudamalloc failed", "failed to allocate", "unable to allocate", "vk_error_out_of_device_memory")):
-            self.detail = "The decision model ran out of memory. Choose System memory in Run on, or close other programs, then press Start again."
+            self.detail = "Out of memory · Choose System memory in Run on, or close other programs, then press Start again."
         elif said:
-            self.detail = f"The decision model didn't start. The engine said: \u201c{' '.join(said[:2])[:240]}\u201d"
+            self.detail = f"Model didn't start · The engine said: \u201c{' '.join(said[:2])[:240]}\u201d."
         elif alive < 20:
-            self.detail = ("The model stopped immediately. Your antivirus or Windows Smart App Control may have blocked it. "
-                           "Add the models folder to your antivirus allowlist and try again.")
+            self.detail = ("Model may be blocked · Stopped right away—antivirus or Smart App Control may block it. "
+                           "Allow the models folder and try again.")
         else:
-            self.detail = f"The model stopped unexpectedly{f' (code {exit_code})' if exit_code not in (None, 0) else ''}. Check the log."
-        self.log(f"Engine stopped (exit code {exit_code}, {alive:.1f} s after start): {self.detail}")
+            self.detail = f"Stopped unexpectedly · {f'Exited with code `{exit_code}`. ' if exit_code not in (None, 0) else ''}Check the log."
+        last = ""
+        try:
+            with open(self.server_log, "r", encoding="utf-8", errors="replace") as f:
+                last = last_output_lines(self.redact(f.read()[-20000:]))
+        except OSError:
+            pass
+        self.log(f"Engine stopped (exit code {exit_code}, {alive:.1f} s after start): {self.detail}" + (f" Its last output: {last}" if last else ""))
 
     async def _warm_up(self) -> bool:
         """One real question: the engine must answer in System One's shape, or this isn't a decision model and it is not used."""
@@ -812,7 +924,7 @@ class DecisionEngine:
             if self.proc and self.proc.poll() is not None:
                 self._died(self.proc.returncode)
             else:
-                self.state, self.detail = "error", "The decision model started, but its first question failed. Check the log for details."
+                self.state, self.detail = "error", "Model test failed · The decision model started, but its first question failed. Check the log for details."
                 self.log(f"Warm-up failed: {getattr(e, 'reason', None) or getattr(e, 'message', None) or e.__class__.__name__}")
             return False
         self.warm_ms = (time.perf_counter() - t0) * 1000
@@ -832,9 +944,22 @@ class DecisionEngine:
                     detail = str(err.get("message") if isinstance(err, dict) else err or "")
                 except (ValueError, aiohttp.ClientError, AttributeError):
                     pass
-                raise Unanswerable("The decision model couldn't answer this question" + (f" ({detail[:120]})." if detail else "."))
+                raise Unanswerable("Decision model failed · The decision model couldn't answer this question" + (f" (`{detail[:120]}`)." if detail else "."))
             if resp.status != 200:
-                raise DecisionError(502, f"The decision engine returned an error ({resp.status}).")
+                said = ""
+                try:
+                    raw = (await resp.text())[:4000]
+                    try:
+                        err = json.loads(raw).get("error")
+                        said = str(err.get("message") if isinstance(err, dict) else err or "")
+                    except (ValueError, AttributeError):
+                        said = raw
+                except (aiohttp.ClientError, UnicodeDecodeError):
+                    pass
+                said = " ".join(said.split())[:300]
+                self.log(f"The decision engine answered {resp.status} (a scene of {len(json.dumps(state, ensure_ascii=False))} characters, {len(questions)} question"
+                         f"{'s' if len(questions) != 1 else ''}): {said or 'no message'}")
+                raise DecisionError(502, f"Decision engine error · The decision engine returned an error (`{resp.status}`).")
             data = await resp.json()
         return read_answer(data)
 
@@ -854,7 +979,7 @@ class DecisionEngine:
                 self._died(self.proc.returncode)
             raise DecisionNotReady()
         if not isinstance(questions, dict) or not questions:
-            raise Unanswerable("There were no questions.")
+            raise Unanswerable("No questions included · There were no questions.")
         limit = self.limit_seconds() if limit is None else limit
         if limit <= 0:
             self.limit_hits += 1
@@ -874,7 +999,7 @@ class DecisionEngine:
         except (aiohttp.ClientError, OSError) as e:
             if self.proc and self.proc.poll() is not None:
                 self._died(self.proc.returncode)
-            raise DecisionNotReady(f"The local decision model stopped answering ({e.__class__.__name__}).")
+            raise DecisionNotReady(f"Stopped answering · The local decision model stopped answering (`{e.__class__.__name__}`).")
         finally:
             self.waiting -= 1
         self.last_ms = (time.perf_counter() - t0) * 1000
@@ -890,9 +1015,10 @@ class DecisionEngine:
             except Exception:
                 pass
         self.proc = None
+        self.loaded_model = None
         try:
             if self._owns_pid_file():                     # (another process's pid file is not ours to remove)
-                self.pid_file.unlink(missing_ok=True)
+                self._write_copies(self._recorded_copies())     # our own copy is gone; any other copy still running stays on record
         except OSError:
             pass
         if self._stdout:
@@ -910,18 +1036,28 @@ class DecisionEngine:
         `by_button` is True only for the Shut down button on this device: it alone may stop an engine found by its command line."""
         async with self._lock:
             had_own = self.proc is not None and self.proc.poll() is None
+            top = self._read_pid_file().get("engine")
+            stranger = bool(top) and not had_own and not why and bool(_process_token(top)) and not _pid_is_llama_server(top)   # (read first: the next line drops that number from the record)
+            others = await asyncio.to_thread(self.stop_other_copies)          # Shut down and Restart end EVERY copy this engine started, a duplicate too (by the recorded ids)
             if not had_own and not why:                    # nothing of this process's own runs: the engine left from an earlier run, by the id recorded (read before the pid file is cleared)
-                said = await asyncio.to_thread(self.stop_leftover, by_button)
+                said = "unsure" if stranger else await asyncio.to_thread(self.stop_leftover, by_button)
                 if said == "unsure":
-                    raise DecisionError(409, "MultiProxy could not tell which program is the decision model, so nothing was stopped. Close it in Task Manager to remove it.")
-                if said == "none":
+                    raise DecisionError(409, "Couldn't stop model · MultiProxy couldn't identify the decision model process. Close it in Task Manager to remove it.")
+                if said == "none" and not others:
                     return
             await self._stop_quietly()
         self.log(f"Stopped ({why})" if why else "Stopped")
 
     async def restart(self) -> None:
-        await self.stop("restart")
-        await self.start()
+        self.restarting = self._in_restart = True               # the row reads "Restarting..." from the real state, also after a page reload, until it is ready again or has failed
+        try:
+            await self.stop("restart")
+            await self.start()
+        except BaseException:
+            self.restarting = False
+            raise
+        finally:
+            self._in_restart = False
 
     async def uninstall(self) -> int:
         """Stop and delete every decision model on this device (not the kept downloads: clear those separately, not the llama.cpp engine: Local models owns it).
@@ -959,6 +1095,8 @@ class DecisionEngine:
             used = self._gpu_used_mb()
             if used is not None:
                 gpu_mb = max(0, used - self.gpu_baseline_mb)
+        if self.restarting and not self._in_restart and self.state not in ("starting", "getting_ready"):
+            self.restarting = False                         # it is ready again, or it failed: the row goes back to its normal buttons
         label = {"not_installed": "Not installed", "installing": "Installing", "stopped": "Stopped", "starting": "Starting", "getting_ready": "Getting ready",
                  "ready": "Running", "died": "Stopped unexpectedly", "error": "Problem"}.get(self.state, self.state)
         runner_missing = self.state in ("stopped", "died", "error") and self.runner_missing()
@@ -968,14 +1106,14 @@ class DecisionEngine:
             label = f"Busy ({self.waiting} decision{'s' if self.waiting != 1 else ''} waiting)"
         return {
             "state": self.state, "label": label, "detail": self.detail, "ready": self.state == "ready", "installed": self.installed(), "runnerMissing": runner_missing,
-            "model": self.model_key(), "runOn": self.run_on, "runOnLabel": {"gpu": "Graphics card", "cpu": "System memory"}.get(self.run_on or ""),
+            "model": self.model_key(), "runningModel": self.loaded_model if self.state in ("ready", "getting_ready", "starting") and self.proc is not None else None, "runOn": self.run_on, "runOnLabel": {"gpu": "Graphics card", "cpu": "System memory"}.get(self.run_on or ""),
             "runOnReason": self.run_on_reason if self.run_on else "", "gpuMemoryMb": gpu_mb, "gpuNote": self.gpu_note, "gpuCard": self.gpu_card,
             "lastAnswerMs": round(self.last_ms) if self.last_ms else None, "firstAnswerMs": round(self.warm_ms) if self.warm_ms else None,
             "answered": self.answered, "waiting": self.waiting, "limitSeconds": self.limit_seconds(), "limitHits": self.limit_hits, "passedOn": self.passed_on,
             "paused": self.paused_json(),
             "install": self.job.to_json() if self.job else None, "installStep": STEP_LABELS.get(self.job.step) if self.job and self.job.state == "running" else None,
             "downloads": self.store.listing(), "installedModels": [k for k in self.models if self.installed(k)],
-            "leftoverRunning": self.leftover_running(),
+            "leftoverRunning": self.leftover_running(), "restarting": self.restarting,
         }
 
 

@@ -13,6 +13,7 @@
   "cloudflare_api_key": "",
   "mistral_api_key": "",
   "groq_api_key": "",
+  "inworld_api_key": "",
   "codex_providers": [],
   "codex_pinned_models": {},
   "skyrim_install_path": "",

@@ -127,7 +127,7 @@ async def test_status_lists_only_chat_models_from_the_live_list(proxy_module, co
 async def test_status_says_when_continuum_does_not_accept_the_key(proxy_module, continuum_server, monkeypatch):
     monkeypatch.setattr(proxy_module, "continuum_api_key", "wrong")
     s = await proxy_module._continuum_status(force=True)
-    assert s["state"] == "warn" and s["status"] == "Continuum didn't accept this key"
+    assert s["state"] == "warn" and s["status"] == "Key not accepted · Continuum didn't accept this key."
     assert s["models"] == proxy_module.CONTINUUM_STATIC_FALLBACK_MODELS and s["any"] == "continuum/MODEL"
 
 
@@ -137,7 +137,7 @@ async def test_status_says_when_continuum_cannot_be_reached(proxy_module, monkey
     monkeypatch.setattr(proxy_module, "CONTINUUM_BASE_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setattr(proxy_module, "_continuum_models_cache", {})
     s = await proxy_module._continuum_status(force=True)
-    assert s["state"] == "warn" and s["status"] == "Key saved, but couldn't reach Continuum"
+    assert s["state"] == "warn" and s["status"] == "Can't reach Continuum · Key saved, but MultiProxy couldn't reach Continuum."
 
 
 # ---- It is a provider like the others ----
@@ -184,7 +184,7 @@ def test_health_and_models_list_show_continuum(test_client, proxy_module, monkey
 
 def test_the_dashboard_asks_before_saving_a_key_that_does_not_start_right(test_client):
     html = test_client.get("/").text
-    assert "This doesn't look like ${{p.keyKindName}} (they start with ${{p.keyPrefix}}). Save anyway?".replace("{{", "{").replace("}}", "}") in html and "Save anyway" in html
+    assert 'mpWarn("Key format looks unusual · Doesn\'t look like " + p.keyKindName + " (they start with " + p.keyPrefix + "). Save anyway?")' in html and "Save anyway" in html
     # The provider list is grouped by how you pay now ("Choose a provider"); Continuum is a plan key and says so.
     assert "'continuum'" in html and "Continuum (plan key)" in html and "a Continuum key" in html
 

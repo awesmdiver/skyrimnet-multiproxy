@@ -126,35 +126,3 @@ global.fetch = async () => ({ ok: true, json: async () => ({}) });
 global.lmPost = async () => ({});
 global.showMainTab = t => calls.push(t);
 """
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_page_shows_the_new_reason_the_button_and_the_read_only_decisions_card(tmp_path):
-    script = HARNESS + routing_ui.ROUTING_JS + r"""
-rtView = {
-  places: [{ id: 'this', name: 'This device', caption: 'c' }, { id: 'pc:msi', name: 'MSI', caption: 'Courier device' }, { id: 'lost', name: 'Not reachable now', caption: 'x' }],
-  ais: [{ id: 'old', name: 'claude-haiku-4-5', kind: 'Claude', place: 'lost', state: 'none', gone: { provider: 'Claude', words: 'Claude no longer offers this model', use: { id: 'new', name: 'claude-haiku-5-5' } } },
-        { id: 'gone2', name: 'claude-x', kind: 'Claude', place: 'lost', state: 'none', gone: null }],
-  jobs: [{ key: 'decisions', label: 'Decisions', about: '', route: { ais: ['old'], how: 'order' }, onAis: [], routable: false, sharesWith: [], how: null, models: [] }],
-  decisions: { place: 'pc:msi', name: 'Lev', state: 'on', word: 'Running' }, hows: [], groups: [], status: {}, skyrimNetLinked: true,
-};
-const html = rtPicture();
-const onMsi = html.split('<div class="rt-place"').filter(p => p.includes('<b>MSI</b>'))[0];
-const onThis = html.split('<div class="rt-place"').filter(p => p.includes('<b>This device</b>'))[0];
-rtView.decisions = null;
-const chip = rtChips(rtView.ais[0], rtJobColours());
-console.log(JSON.stringify({ chip, html, onMsi, onThis, none: rtPicture().includes('rt-dec'), kind: rtKindLine(rtView.ais[0]), kind2: rtKindLine(rtView.ais[1]) }));
-"""
-    f = tmp_path / "g.js"
-    f.write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    o = json.loads(r.stdout.strip().splitlines()[-1])
-    assert "Claude no longer offers this model" in o["html"] and "Use claude-haiku-5-5 instead" in o["html"]
-    assert o["kind"] == "Claude no longer offers this model" and o["kind2"] == "Claude"
-    assert o["html"].count("Use claude-") == 1, "no button without a clear match"
-    assert 'class="rt-dec"' in o["onMsi"] and "Lev" in o["onMsi"] and "Decisions tab" in o["onMsi"] and "Running" in o["onMsi"]
-    assert "rt-dec" not in o["onThis"] and 'draggable' not in o["onMsi"].split('class="rt-dec"')[1].split("</div></div>")[0]
-    assert "showMainTab(\\'decisions\\')" in o["onMsi"] or "showMainTab('decisions')" in o["onMsi"]
-    assert "Answers decisions" not in o["chip"] and "Decisions" not in o["chip"], "Decisions is no chip on Routing any more"
-    assert o["none"] is False, "nothing new when the local decision model is not installed"

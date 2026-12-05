@@ -39,7 +39,7 @@ LOCAL_SETTINGS_CSS = r"""
   .ls-preset.ls-dim { opacity:.55; cursor:default } .ls-preset.ls-dim:hover { border-color:var(--line) }
   .ls-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px 28px; margin:16px 0 }
   @media (max-width:760px) { .ls-grid { grid-template-columns:1fr } }
-  #lsDeviceCard { max-width:1100px }   /* this card only (director, 2026-10-06): two columns under about 1,100 px; text still fills the width its column has */
+  #lsDeviceCard { max-width:none }   /* full width like the cards around it (director, 2026-11-22; it was capped at 1100 px on 2026-10-06) */
   .ls-grid > .ls-coltitle { grid-column:1 / -1; margin:0; color:var(--muted); font-size:0.72rem; letter-spacing:.08em; text-transform:uppercase; border-bottom:1px solid var(--line); padding-bottom:6px }
   .ls-f label { display:block; font-weight:600; margin:0 0 5px }
   .ls-f .ls-why { color:var(--muted); font-size:0.8rem; margin:5px 0 0 }
@@ -81,8 +81,10 @@ let lsEst = null;            // /estimate for the draft
 let lsModelEst = {};         // model id -> /estimate for that model (its panel's checks)
 let lsOpen = {};             // model id -> {ctx, parallel} while its panel is open
 let lsDirty = false;
+let lsAdvOpen = false;       // the Advanced fold (kept while the card is drawn again)
 let lsNote = '';             // what the last save said
 let lsErr = null;            // a refused save: {text, checks}
+const LS_SAVE_FAILED = 'Couldn\'t save settings · MultiProxy couldn\'t save your changes.';          // (when the server gives no detail)
 let lsChecking = false;      // the engine's own memory check is running
 let lsFails = {};            // model id -> /failure
 let lsTimer = null;
@@ -104,8 +106,8 @@ function lsFitDisabled(S) { return ((S.est && S.est.checks) || (S.state && S.sta
 function lsCalloutHtml(kind, inner) { return '<div class="ls-callout ' + kind + '">' + inner + '</div>'; }
 function lsCheckHtml(c) {
   if (LS_HANDLED.indexOf(c.code) >= 0) return '';
-  if (c.level === 'error') return lsCalloutHtml('err', '🛑 ' + esc(c.text));
-  if (c.level === 'warning') return lsCalloutHtml('warn', '⚠️ ' + (c.strong ? '<b>' + esc(c.text) + '</b>' : esc(c.text)));
+  if (c.level === 'error') return lsCalloutHtml('err', mpWarn(c.text, { err: true }));          // ("Lead-in · details": steps_ui.py's mpWarn, 2026-12-04)
+  if (c.level === 'warning') return lsCalloutHtml('warn', mpWarn(c.text));
   return '<div class="ls-reason">' + esc(c.text) + '</div>';
 }
 function lsChecksHtml(checks) { return (checks || []).map(lsCheckHtml).join(''); }
@@ -145,7 +147,7 @@ function lsFitHelp(S, off) {
   const st = S.state, d = S.draft;
   if (off) return 'Not used while a layer count is picked.';
   if (d.fitTargetMb !== 'auto') return 'Set by you. Needs Automatic layers.';
-  if (st.hasGame && st.skyrimPeakMb) return 'Leaves room for Skyrim (it peaked at ' + lsGb(st.skyrimPeakMb) + ' GB). Needs Automatic layers.';
+  if (st.hasGame && st.skyrimPeakMb) return 'Leaves room for Skyrim. Needs Automatic layers.';          // (Skyrim's highest memory use is said once, on the Graphics memory card)
   if (st.hasGame) return 'Leaves room for Skyrim (a guess until the game has been measured). Needs Automatic layers.';
   return 'No game here, so it keeps 1 GB. Needs Automatic layers.';
 }
@@ -194,7 +196,7 @@ function lsCacheHtml(S) {
 // ---- messages under the boxes ----
 function lsMessagesHtml(S) {
   let h = '';
-  if (S.err) h += lsCalloutHtml('err', '🛑 ' + esc(S.err.text));
+  if (S.err) h += lsCalloutHtml('err', mpWarn(S.err.text, { err: true }));
   const shown = S.err && S.err.checks && S.err.checks.length ? S.err.checks : ((S.est && S.est.checks) || []);
   h += lsChecksHtml(shown.filter(c => !(S.err && c.level === 'error' && c.text === S.err.text)));
   if (S.note) {
@@ -204,8 +206,9 @@ function lsMessagesHtml(S) {
 }
 function lsResetNoteHtml(st) {
   if (!st.reset || !st.reset.length) return '';
-  const items = st.reset.map(r => '<li>' + esc(r.was) + ' (' + esc(String(r.reason || '').replace(/\.$/, '')) + ')</li>').join('');
-  return lsCalloutHtml('warn', '⚠️ The engine was updated, so ' + (st.reset.length === 1 ? '1 of your settings went back to its default' : st.reset.length + ' of your settings went back to their defaults') + ':<ul style="margin:6px 0 0">' + items + '</ul>');
+  const items = st.reset.map(r => '<li>' + (r.line ? mpWarn(r.line, { tag: 'span' }) : esc(r.was) + ' (' + esc(String(r.reason || '').replace(/\.$/, '')) + ')') + '</li>').join('');
+  return lsCalloutHtml('warn', mpWarn('Settings reset after update · Engine updated, so ' + (st.reset.length === 1 ? '1 setting returned to default:' : st.reset.length + ' of your settings returned to their defaults:')) +
+    '<ul style="margin:6px 0 0">' + items + '</ul>');
 }
 
 // ---- This device ----
@@ -216,20 +219,22 @@ function lsDeviceHtml(S) {
   const bad = ((S.est && S.est.checks) || []).some(c => c.level === 'error');
   const dot = bad ? 'err' : (pending || ((S.est && S.est.checks) || []).some(c => c.level === 'warning') ? 'warn' : '');
   const waiting = st.sync && st.sync.needed && !st.sync.sent;
-  let h = '<div class="ls-card" id="lsDeviceCard"><div class="ls-head"><span class="ls-dot ' + dot + '"></span><h3>This device <span class="ls-sub">· ' + esc(st.deviceName || '') + card + '</span></h3>' +
+  let h = '<div class="sk-card" id="lsDeviceCard"><div class="sk-ch"><h3 class="sk-ct">How models run on this device</h3>' +
     (hw.experimental ? '<span class="ls-st" title="Experimental"><span class="ls-dot warn"></span>Experimental</span>' : '') +
     (waiting ? '<span class="ls-st"><span class="ls-dot warn"></span>Waiting to send</span>' : '') +
-    '<span class="ls-grow"></span><button type="button" class="ghost" onclick="lsResetSuggested()">Reset to suggested</button></div>' +
+    '<span class="ls-grow"></span><button type="button" class="ghost" onclick="lsResetSuggested()">Reset to suggested</button></div><div class="lc-body">' +
+    '<div><span class="ls-dot ' + dot + '"></span> <b>This device</b> <span class="ls-sub">' + (st.deviceName ? esc(st.deviceName) : '') + card + '</span></div>' +
     '<div class="ls-note">These settings apply to every local model on this device, unless you change them for a specific model below.</div>';
-  if (waiting) h += '<div class="ls-reason">' + (st.sync.online === false ? 'This device is offline. ' : '') + 'Saved here. It is sent when the device can take it.</div>';
+  if (waiting) h += st.sync.online === false ? mpWarn('Saved, waiting for device · This device is offline. Changes are saved here and sent when it can take them.', { cls: 'ls-reason' })
+    : '<div class="ls-reason">Saved here. It is sent when the device can take it.</div>';
   const exp = (st.checks || []).find(c => c.code === 'experimental-hardware');
-  if (exp) h += lsCalloutHtml('info', esc(exp.text));
+  if (exp) h += lsCalloutHtml('warn', mpWarn(exp.text));
   h += lsResetNoteHtml(st);
   h += '<div class="ls-presets" id="lsPresets">' + lsPresetsHtml(st, S.preset) + '</div>';
   h += '<div class="ls-grid"><div class="ls-coltitle">Fit in graphics memory</div>' + lsLayersHtml(S) + lsParallelHtml(S) + lsFitHtml(S) + lsCtxHtml(S) + lsCacheHtml(S) + lsFlashHtml(S) + '</div>';
   h += '<div class="ls-est" id="lsEst">' + lsEstHtml(S.est, S.checking) + '</div>';
-  h += '<div id="lsMsgs">' + lsMessagesHtml(S) + '</div>';
-  h += '<div class="ls-nav"><span class="ls-left" id="lsApplies">' + (S.note && !S.restartOffer ? 'Saved.' : (S.restartOffer ? 'Saved.' : 'Takes effect the next time a model starts.')) + '</span>' +
+  h += '<div id="lsMsgs">' + lsMessagesHtml(S) + '</div></div>';
+  h += '<div class="ls-nav lc-foot" style="margin:0"><span class="ls-left" id="lsApplies">' + (S.note && !S.restartOffer ? 'Saved.' : (S.restartOffer ? 'Saved.' : 'Takes effect the next time a model starts.')) + '</span>' +
     '<button type="button" class="ghost" id="lsSave" onclick="lsSave(\'save\')"' + (S.dirty ? '' : ' disabled') + '>Save</button>' +
     '<button type="button" id="lsSaveRestart" onclick="lsSave(\'restart-all\')">Save and restart running models</button></div></div>';
   return h;
@@ -247,24 +252,21 @@ function lsParseHtml(p, canUndo) {
   const managed = (p.refused || []).filter(r => /sets this one itself|has its own choice|chooses how much/.test(r.reason));
   const other = (p.refused || []).filter(r => managed.indexOf(r) < 0);
   const gone = p.unavailable || [], bad = p.invalid || [];
-  let w = '';
-  if (managed.length) w += '<b>Not used (MultiProxy sets these itself):</b> ' + lsFlagList(managed.map(r => r.flag)) + '. ';
-  if (gone.length) w += '<b>Not available in this version of llama.cpp:</b> ' + gone.map(g => '<code>' + esc(g.flag) + '</code> (' + esc(String(g.reason || '').replace(/\.$/, '').replace(/^./, c => c.toLowerCase())) + (g.replacement ? '; use <code>' + esc(g.replacement) + '</code> instead' : '') + ')').join(', ') + '. ';
-  if (other.length) w += '<b>Not allowed:</b> ' + other.map(r => '<code>' + esc(r.flag) + '</code> (' + esc(String(r.reason || '').replace(/\.$/, '').replace(/^./, c => c.toLowerCase())) + ')').join(', ') + '. ';
-  if (bad.length) w += '<b>Not understood:</b> ' + bad.map(r => '<code>' + esc(r.flag) + '</code> (' + esc(String(r.reason || '').replace(/\.$/, '').replace(/^./, c => c.toLowerCase())) + ')').join(', ') + '.';
-  if (w) h += lsCalloutHtml('warn', '⚠️ ' + w);
+  let w = '';                                   // (each line is "Lead-in · details", local_engine_flags.problem_line; drawn by steps_ui.py's mpWarn)
+  if (managed.length) w += mpWarn('Flags managed by MultiProxy · Not used because MultiProxy sets them itself: ' + managed.map(r => '`' + r.flag + '`').join(', ') + '.');
+  for (const r of gone.concat(other, bad)) w += mpWarn(r.line || ('Flag not understood · `' + r.flag + '`: ' + (r.reason || '')));
+  if (w) h += lsCalloutHtml('warn', w);
   return h;
 }
 function lsAdvancedHtml(S) {
   const st = S.state;
-  return '<div class="ls-card" id="lsAdvCard"><div class="ls-head"><h3>Advanced: your own flags <span class="ls-sub">· this device</span></h3></div>' +
-    '<p class="ls-note">If the boxes above don\'t cover what you need, pass extra commands to llama-server here. You can also paste a command line from someone else. MultiProxy uses your exact text.</p>' +
+  return '<div class="sk-card" id="lsAdvCard"><details class="lc-fold"' + (lsAdvOpen || S.raw ? ' open' : '') + ' ontoggle="lsAdvOpen = this.open"><summary>Advanced: your own flags</summary><div><p class="ls-note">If the boxes above don\'t cover what you need, pass extra commands to llama-server here. You can also paste a command line from someone else. MultiProxy uses your exact text.</p>' +
     '<textarea class="ls-text" id="lsRaw" placeholder="Paste llama-server flags here to fill the boxes above." oninput="lsRawInput(this.value)">' + esc(S.raw) + '</textarea>' +
     '<div id="lsParseRes">' + lsParseHtml(S.parse, !!S.undo) + '</div>' +
     '<details class="ls-details"><summary>The command MultiProxy will run</summary><div class="ls-pre" id="lsCmd">' + esc((S.est && S.est.command) || '') + '</div>' +
     '<button type="button" class="ghost" onclick="lsCopyCommand(this)">Copy command</button></details>' +
     '<div class="ls-nav"><span class="ls-left">Takes effect the next time a model starts.</span><button type="button" class="ghost" onclick="lsClearFlags()">Clear</button>' +
-    '<button type="button" class="ghost" onclick="lsSave(\'save\')">Save</button><button type="button" onclick="lsSave(\'restart-all\')">Save and restart running models</button></div></div>';
+    '<button type="button" class="ghost" onclick="lsSave(\'save\')">Save</button><button type="button" onclick="lsSave(\'restart-all\')">Save and restart running models</button></div></div></details></div>';
 }
 
 // ---- the per-model panel ----
@@ -299,7 +301,7 @@ function lsModelPanelHtml(S, m) {
 // ---- when the engine does not start ----
 function lsFailHtml(f) {
   const lines = (f.engineLines && f.engineLines.length) ? f.engineLines : [f.message || ''];
-  return lsCalloutHtml('warn', '<b>' + esc(f.name) + ' did not start.</b> llama-server said: <pre><code>' + lines.map(esc).join('\n') + '</code></pre>' +
+  return lsCalloutHtml('warn', mpWarn('Model didn\'t start · `' + f.name + '` didn\'t start. llama-server said:') + '<pre><code>' + lines.map(esc).join('\n') + '</code></pre>' +
     (f.cameFromExtraFlags ? 'Your extra flags caused this error. ' : '') +
     (f.canStartWithoutExtras ? '<button type="button" onclick="lsStartWithout(\'' + jsq(f.id) + '\')">Start without the extra flags</button>' : '') +
     (f.usedExtraFlags ? '<button type="button" class="ghost" onclick="lsEditFlags()">Edit the flags</button>' : ''));
@@ -355,7 +357,7 @@ function lsDraw() {
   if (typeof lmState !== 'undefined' && lmState && lmState.skipped) { box.innerHTML = ''; return; }          // "Skip local installation": nothing of this part shows
   const S = lsS();
   let h = '<div id="lsFails">' + lsFailsHtml() + '</div>';
-  h += '<h3 class="lm-step">How models run on this device</h3>' + lsDeviceHtml(S) + lsAdvancedHtml(S);
+  h += lsDeviceHtml(S) + lsAdvancedHtml(S);
   const open = Object.keys(lsOpen);
   for (const m of (lsState.models || [])) if (open.indexOf(m.id) >= 0) h += lsModelPanelHtml(S, m);
   const keep = document.activeElement && document.activeElement.id === 'lsRaw' ? document.activeElement.selectionStart : null;
@@ -457,7 +459,7 @@ async function lsPost(body) {
 async function lsSave(mode) {
   lsErr = null;
   const res = await lsPost({ settings: lsPayload(), apply: mode });
-  if (!res.ok) { lsErr = { text: res.data.detail || 'Couldn\'t save that.', checks: res.data.checks || [] }; lsDrawLive(); return; }
+  if (!res.ok) { lsErr = { text: res.data.detail || LS_SAVE_FAILED, checks: res.data.checks || [] }; lsDrawLive(); return; }
   lsNote = mode === 'save' ? 'Saved. The new settings apply the next time a model starts.' : 'Saved. Running models are restarting with them.';
   const need = res.data.needsMemoryCheck;
   lsDirty = false;
@@ -471,7 +473,7 @@ async function lsSaveModel(id, mode) {
   lsErr = null;
   const res = await lsPost({ models: { [id]: ov[id] || null }, apply: mode, modelId: id });
   const e = document.getElementById('lsMMsgs-' + id);
-  if (!res.ok) { if (e) e.innerHTML = lsCalloutHtml('err', '🛑 ' + esc(res.data.detail || 'Couldn\'t save that.')); return; }
+  if (!res.ok) { if (e) e.innerHTML = lsCalloutHtml('err', mpWarn(res.data.detail || LS_SAVE_FAILED, { err: true })); return; }
   const keep = Object.assign({}, lsOpen);
   await lsLoad(false);
   lsOpen = keep;

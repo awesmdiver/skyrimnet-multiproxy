@@ -38,9 +38,9 @@ function cpPcRow(r) {
   } else {
     dot = 'on'; text = 'Ready';
     btn = '<button' + (busy ? ' disabled' : '') + ' onclick="cpAct(\'' + jsq(id) + '\', \'test\')">' + (busy === 'test' ? 'Testing…' : 'Test') + '</button>' +
-      '<button class="ghost"' + (busy ? ' disabled' : '') + ' onclick="cpAct(\'' + jsq(id) + '\', \'signout\')">Sign out</button>';
+      '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="cpAct(\'' + jsq(id) + '\', \'signout\')">Sign out</button>';
   }
-  if (c.installed && c.state !== 'installing' && c.state !== 'signing_in' && busy !== 'uninstall') btn += '<button class="ghost"' + (busy ? ' disabled' : '') + ' onclick="opAskUninstall(\'' + jsq(id) + '\', \'copilot\')">Uninstall</button>';
+  if (c.installed && c.state !== 'installing' && c.state !== 'signing_in' && busy !== 'uninstall') btn += '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="opAskUninstall(\'' + jsq(id) + '\', \'copilot\')">Uninstall</button>';
   if (c.updateAvailable && busy !== 'uninstall' && c.state !== 'signing_in') btn += '<button class="ghost"' + (busy ? ' disabled' : '') + ' title="Version ' + esc(c.latestVersion || '') + '" onclick="cpAct(\'' + jsq(id) + '\', \'update\')">Update</button>';
   let h = '<div class="op-prog">' + opDot(dot, text) + '<b>Copilot</b> <span class="lm-muted">Subscription · ' + esc(text) + '</span><span class="op-grow"></span>' + btn + '</div>' + bar;
   const line = cpLine[id];
@@ -51,10 +51,9 @@ function cpPcRow(r) {
 }
 function cpSignIn(r, s) {
   const where = String(s.url || 'https://github.com/login/device').replace(/^https:\/\//, '');
-  return '<div style="padding:4px 0 8px 17px"><ol class="op-steps">' +
-    '<li>On any device, open <code>' + esc(where) + '</code>.</li>' +
-    '<li>Type this sign-in code: <code style="font-size:1.5em;letter-spacing:.12em">' + esc(s.code) + '</code></li>' +
-    '<li>Approve the sign-in. This row turns Ready by itself.</li></ol>' +
+  return '<div style="padding:4px 0 8px 17px">' + mpSteps(['On any device, open <code>' + esc(where) + '</code>.',
+    'Type this sign-in code: <code style="font-size:1.5em;letter-spacing:.12em">' + esc(s.code) + '</code>',
+    'Approve the sign-in. This row turns Ready by itself.']) +
     '</div>';
 }
 async function cpAct(id, what) {
@@ -65,9 +64,9 @@ async function cpAct(id, what) {
     if (what === 'test') {
       const r = ((typeof opState !== 'undefined' && opState) ? opState.servers : []).find(x => x.id === id);
       cpLine[id] = res && res.ok ? { kind: 'ok', text: 'Answered by Copilot on ' + (r ? ccName(r) : 'that device') + ' in ' + res.seconds + ' s' }
-                                 : { kind: 'warn', text: (res && res.error) || "Copilot didn't answer." };
+                                 : { kind: 'warn', text: (res && res.error) || "Copilot didn't answer" };
     }
-  } catch (e) { cpLine[id] = { kind: 'warn', text: e.message || "Couldn't reach that device." }; }
+  } catch (e) { cpLine[id] = { kind: 'warn', text: e.message || "Can't reach device" }; }
   cpBusy[id] = '';
   if (typeof opRefresh === 'function') opRefresh(true);
 }

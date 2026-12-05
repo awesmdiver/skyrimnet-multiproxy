@@ -130,4 +130,4 @@ def test_with_no_capability_information_the_test_tries_the_next_model_once_only_
     other = ("global.fetch = async (url, o) => { calls.push(JSON.parse(o.body).model); return { ok: false, json: async () => ({ error: { message: 'Bad key' } }) }; };\n")
     out = run_page(d, other + "ovHtml(ovLast); await ovTest(" + idx + ");")
     assert out["calls"] == ["ollama/clef-flash:latest"], "another failure is not retried"
-    assert "No answer: Bad key" in out["html"]
+    assert '<b class="mp-wl-lead">No answer</b><span class="mp-wl-sep"> · </span>Bad key' in out["html"]

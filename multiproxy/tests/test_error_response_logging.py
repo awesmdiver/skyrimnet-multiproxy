@@ -69,7 +69,7 @@ class TestValidationErrorLogging:
         errors = _error_log_records(caplog)
         assert len(errors) == 1
         assert "500" in errors[0].message
-        assert "No Kilo Gateway key found. Add one on the Providers tab." in errors[0].message
+        assert "No Kilo Gateway key found. Add one in the Providers tab." in errors[0].message
 
 
 class TestSuccessfulRequestsAreNotLogged:

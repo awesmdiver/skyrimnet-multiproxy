@@ -25,7 +25,7 @@ def test_both_topics_are_registered_in_tools_with_the_test_set_under_benchmarks(
 
 def test_both_topics_are_found_by_search_text_and_no_marker_is_left():
     ts = help_content.load_topics()
-    assert "How the test works" in topic(ts, "benchmarks")["text"] and "Dialogue" in topic(ts, "benchmark-test-set")["text"]
+    assert "Set it up (in the Benchmarks tab)" in topic(ts, "benchmarks")["text"] and "A five-minute steady run" in topic(ts, "benchmarks")["text"] and "Dialogue" in topic(ts, "benchmark-test-set")["text"]
     for t in ts:
         assert "{{" not in t["html"] and "{{" not in t["text"]
 
@@ -66,9 +66,9 @@ def test_an_unreadable_test_set_still_gives_the_page_and_no_marker():
 
 
 def test_the_tab_has_the_help_link_and_the_help_list_indents_the_sub_entry():
-    assert "openHelp('benchmarks')" in benchmarks_ui.BENCHMARKS_PANE_HTML and "How does this test work?" in benchmarks_ui.BENCHMARKS_PANE_HTML
+    assert "openHelp('benchmarks')" in benchmarks_ui.BENCHMARKS_PANE_HTML and "How this test works" in benchmarks_ui.BENCHMARKS_PANE_HTML
     import help_ui
-    assert "t.parent ? 'sub '" in help_ui.HELP_JS and ".hp-nav a.sub" in help_ui.HELP_CSS and "showMainTab(\\'benchmarks\\')" in help_ui.HELP_JS
+    assert "t.parent ? 'sub '" in help_ui.HELP_JS and ".hp-nav a.sub" in help_ui.HELP_CSS and "benchmarks: 'Benchmarks'" in help_ui.HELP_JS
 
 
 # ---- Part 2: Peak VRAM used is the model's own peak ----

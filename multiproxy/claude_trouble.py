@@ -16,10 +16,10 @@ MIN_VERSION = (2, 0, 63)
 VERSION_TIMEOUT = 5
 
 LINES = {
-    "old": "Claude Code is out of date. Update it, then sign in again.",
-    "timeout": "Claude didn't answer in time. Restart MultiProxy to try again.",
-    "signin": "Sign in to Claude Code again.",
-    "disabled": "Your Claude plan blocks Claude Code. Ask whoever manages the plan, or choose another provider.",
+    "old": "Claude Code out of date · Update Claude Code, then sign in again.",
+    "timeout": "Claude didn't answer in time · Restart MultiProxy to try again.",
+    "signin": "Sign-in needed · Sign in to Claude Code again.",
+    "disabled": "Claude Code blocked · Your Claude plan doesn't allow Claude Code. Ask your plan manager, or choose another provider.",
 }
 
 # (key, lowercase text to look for in the reason), checked in order. Each text is copied from this codebase:
@@ -96,7 +96,7 @@ function claudeTooOld(v) {
 }
 function claudeTroubleLine(p) {
   if (p.id !== 'claude' || !p.trouble) return '';
-  return '<div class="vc-warn"><span class="op-dot warn"></span><span>' + esc(p.trouble) + '</span></div>';
+  return mpWarn(p.trouble);
 }
 """
 

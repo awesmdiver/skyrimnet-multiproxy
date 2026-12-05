@@ -6,11 +6,12 @@ track MultiProxy in ModPacer. The pop-up is the page's own `op-modal` / `op-moda
 "Don't show this link again" (ticked, then closed any way) saves `show_modpacer_link: false` and the link goes at once. The way back is a Settings checkbox
 (settings_ui.py, Appearance) that is the same saved setting. Plain strings in their own file, spliced into multiproxy.py's page (no doubled braces here).
 """
+import html
 import json
 
 # Every word of the link and its pop-up, in one place. The steps carry <b> for the button words; nothing else is markup.
 WORDS = {
-    "link": "Track with ModPacer",
+    "link": "ModPacer \u2197",
     "title": "Track MultiProxy with ModPacer",
     "intro": "ModPacer is a free tool that checks the fateless.ai Plugin Hub to tell you when your SkyrimNet add-ons have an update. It can keep an eye on MultiProxy for you, too!",
     "steps": [
@@ -25,16 +26,23 @@ WORDS = {
     "getUrl": "https://fateless.ai/plugins/awesmdiver/modpacer",
     "hide": "Don't show this link again",
     "close": "Close",
-    "setting": "Show the Track with ModPacer link",
+    "setting": "Show the ModPacer link in the header",
 }
 
 # The one saved setting (config.json). Missing means shown; only an explicit false hides it.
 CONFIG_KEY = "show_modpacer_link"
 
 
-def link_html(show: bool) -> str:
-    """The header line: the title and, at its right end, the link (hidden for now when the player turned it off; the script shows it on Overview only)."""
-    return ('<div class="page-head"><h1>SkyrimNet MultiProxy</h1>'
+def version_html(version: str) -> str:
+    """The running version right after the title, small and muted on the same line (2026-12-04, ModPacer's own `.app-version` look). Drawn with the page, so the header
+    never moves; a test build shows its full version (v5.0.0-test38). Escaped, though it is always our own PROXY_VERSION."""
+    v = html.escape(str(version or "").strip())
+    return (' <span class="app-version" id="appVersion">v' + v + '</span>') if v else ""
+
+
+def link_html(show: bool, version: str = "") -> str:
+    """The header line: the title (with the version beside it) and, at its right end, the link (hidden for now when the player turned it off; the script shows it on Overview only)."""
+    return ('<div class="page-head"><h1>SkyrimNet MultiProxy' + version_html(version) + '</h1>'
             '<a class="mp-link lm-link" id="mpLink" href="#" role="button" data-on="' + ("1" if show else "0") + '" hidden onclick="mpOpen(); return false">'
             + WORDS["link"] + '</a></div>')
 
@@ -45,8 +53,9 @@ CSS = r"""
   /* Track with ModPacer (4.2.1) -- mp-* classes */
   .page-head { display:flex; justify-content:space-between; align-items:baseline; gap:4px 16px; flex-wrap:wrap }
   .page-head h1 { margin:0 0 4px }
-  .mp-link { font-size:0.85rem; margin-left:auto; text-decoration:none }
-  .mp-link:hover { text-decoration:underline }
+  .app-version { color:var(--muted); font-size:0.75rem; font-weight:400; margin-left:6px; white-space:nowrap }
+  .mp-link { font-size:0.8rem; margin-left:auto; text-decoration:none; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:3px 10px; background:transparent }
+  .mp-link:hover, .mp-link:focus-visible { text-decoration:none; border-color:var(--accent) }
   .mp-link[hidden] { display:none }
   .mp-box { width:min(560px, 100%); padding:22px 26px 20px; gap:0 }
   .mp-box h3 { font-size:1.15rem; margin:0 0 8px }
@@ -67,7 +76,7 @@ CSS = r"""
 JS = r"""// ---------------- Track with ModPacer ----------------
 const MP_WORDS = __MP_WORDS__;
 let mpOn = true;           // the saved setting (the link's data-on says it before the first draw)
-let mpTab = 'overview';    // the tab on screen: the link shows on Overview only
+var mpTab = 'overview';    // the tab on screen: the link shows on Overview only (`var`, not `let`: showMainTab can run before this line does, and a `let` then throws for good)
 let mpFrom = null;         // what had focus when the pop-up opened
 function mpSync() {
   const a = document.getElementById('mpLink');
@@ -89,7 +98,7 @@ function mpOpen() {
   m.innerHTML = '<div class="op-modal-box mp-box" role="dialog" aria-modal="true" aria-labelledby="mpTitle" tabindex="-1">' +
     '<h3 id="mpTitle">' + esc(MP_WORDS.title) + '</h3>' +
     '<p>' + esc(MP_WORDS.intro) + '</p>' +
-    '<ol>' + MP_WORDS.steps.map(s => '<li>' + s + '</li>').join('') + '</ol>' +
+    mpSteps(MP_WORDS.steps) +
     '<p class="mp-note">' + esc(MP_WORDS.note) + '</p>' +
     '<label class="bm-opt"><input type="checkbox" id="mpHide"> <span>' + esc(MP_WORDS.hide) + '</span></label>' +
     '<div class="mp-foot"><span class="mp-no">' + esc(MP_WORDS.noModpacer) + ' <a class="lm-link" href="' + esc(MP_WORDS.getUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(MP_WORDS.get) + '</a></span>' +

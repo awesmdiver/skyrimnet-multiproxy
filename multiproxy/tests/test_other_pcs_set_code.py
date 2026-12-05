@@ -42,7 +42,7 @@ class TestCodeChanged:
         real = env.courier.settings.code
         with caplog.at_level(logging.DEBUG):
             bad = await client.post("/config/other-pcs/courier/set-code", json={"id": "s2", "code": "ZZZ-ZZZ"})
-            assert bad.status_code == 403 and bad.json()["detail"] == "Wrong pairing code."
+            assert bad.status_code == 403 and bad.json()["detail"] == "Wrong pairing code"
             assert rem.code == old and "ZZZ" not in bad.text
             ok = await client.post("/config/other-pcs/courier/set-code", json={"id": "s2", "code": real})
         assert ok.status_code == 200 and ok.json() == {"status": "ok"}
@@ -61,5 +61,5 @@ class TestCodeChanged:
 
     async def test_the_row_text_and_button_are_in_the_screen(self):
         src = open(op.__file__.replace("other_pcs.py", "other_pcs_ui.py"), encoding="utf-8").read()
-        for s in ("This device\\'s pairing code has changed. Type the new code shown in its Courier window.", "Update code", "Change pairing code…"):
+        for s in ("Pairing code changed · Type the new pairing code shown in this device\\'s Courier window.", "Update code", "Change pairing code…"):
             assert s in src

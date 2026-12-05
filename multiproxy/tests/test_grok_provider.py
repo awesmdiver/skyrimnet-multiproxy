@@ -90,7 +90,7 @@ async def test_direct_and_streaming_say_clearly_when_grok_is_not_installed(proxy
     with pytest.raises(HTTPException) as exc:
         await proxy_module.call_grok_direct(None, MSGS, "grok-4.6", 100)
     assert exc.value.status_code == 500
-    assert "Grok isn't installed" in exc.value.detail and "Check Help" in exc.value.detail
+    assert "Grok not installed" in exc.value.detail and "Check Help" in exc.value.detail
     with pytest.raises(HTTPException) as exc2:
         async for _ in proxy_module.call_grok_streaming(None, MSGS, "grok-4.6", 100):
             pass
@@ -230,7 +230,7 @@ async def test_not_signed_in_is_a_plain_answer_with_the_real_sign_in_event(proxy
     with pytest.raises(HTTPException) as exc:
         await proxy_module.call_grok_direct(None, MSGS, "grok-4.6", 100)
     assert exc.value.status_code == 401
-    assert exc.value.detail == "Grok isn't signed in. Check Help for the sign-in steps."
+    assert exc.value.detail == "Sign-in needed · Grok isn't signed in. Check Help for sign-in steps."
 
 
 @pytest.mark.asyncio
@@ -304,8 +304,8 @@ async def test_status_installed_and_signed_in_lists_the_models(proxy_module, fak
 async def test_status_installed_but_not_signed_in_says_so(proxy_module, fake_grok, monkeypatch):
     monkeypatch.setenv("GROK_FAKE_MODELS", REAL_MODELS_SIGNED_OUT)
     s = await proxy_module._grok_status(force=True)
-    assert (s["state"], s["status"], s["testable"], s["models"]) == ("warn", "Installed, but not signed in", False, [])
-    assert s["empty"] == "Sign in to Grok on your device, then press Check for models."
+    assert (s["state"], s["status"], s["testable"], s["models"]) == ("warn", "Not signed in · Grok is installed, but you aren't signed in yet.", False, [])
+    assert s["empty"] == "Sign-in needed · Sign in to Grok on your device, then press Check for models."
 
 
 @pytest.mark.asyncio

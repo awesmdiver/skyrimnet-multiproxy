@@ -3,7 +3,7 @@ the section you are in is bold with the accent underline; a click only scrolls (
 A tab adds `jump_ui.row(row id)` under its description and, in its script, `jumpRegister(row id, pane id, links, {minLinks, minTall})`. `links()` gives [[element id, label], ...]
 for the sections drawn right now (`jumpIds([...ids])` builds that list from the sections' own headings, so a link always uses the same words as its heading). The row is drawn on
 its own about once a second, outside the tab's own redraw, so it never redraws a board under a drag. It shows only when enough links exist (`minLinks`, default 3) and the tab is
-taller than `minTall` screens (default 2): a short tab gets no row.
+taller than `minTall` screens (default 1: it needs scrolling; director 2026-12-02, on a 4K screen Voice and Decisions never reached 2): a tab that fits gets no row.
 """
 
 JUMP_CSS = r"""
@@ -14,6 +14,10 @@ JUMP_CSS = r"""
   .jump-row button.jump-a, .jump-row button.jump-a:hover { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; padding:0; font:inherit; color:var(--accent-text); text-decoration:underline; text-underline-offset:3px; cursor:pointer }
   .jump-row button.jump-a.jump-here { color:var(--text); text-decoration:none; font-weight:600; border-bottom-color:var(--accent) }
   .jump-row button.jump-a:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  /* the pill chips every Jump to row uses (director 2026-12-03); the plain-link look above is only the fallback for chips: false */
+  .jump-row.jump-chips { gap:8px }
+  .jump-row.jump-chips button.jump-a, .jump-row.jump-chips button.jump-a:hover { text-decoration:none; color:var(--body, var(--text)); border:1px solid var(--line); border-radius:99px; background:var(--panel); padding:3px 11px; font-size:0.8rem }
+  .jump-row.jump-chips button.jump-a.jump-here { border-color:var(--accent); font-weight:600 }
 """
 
 
@@ -28,7 +32,7 @@ const JUMP_LEAD = 'Jump to:';
 const JUMP_ROWS = {};        // row id -> { pane, links, minLinks, minTall, sig, pick }   (pick: the link just clicked stays lit, a section near the end of a short page cannot reach the top, until the player scrolls by hand)
 function jumpRegister(rowId, paneId, links, opts) {
   const o = opts || {};
-  JUMP_ROWS[rowId] = { pane: paneId, links, minLinks: o.minLinks == null ? 3 : o.minLinks, minTall: o.minTall == null ? 2 : o.minTall, sig: '', pick: '' };
+  JUMP_ROWS[rowId] = { pane: paneId, links, minLinks: o.minLinks == null ? 3 : o.minLinks, minTall: o.minTall == null ? 1 : o.minTall, sig: '', pick: '', chips: o.chips !== false };          // every row uses the pill chips (director 2026-12-03: one look for Jump to, the Local device pills)
 }
 // A section's own heading words: the heading itself, or the first heading inside the card (the grey "· name" after a heading is not part of it).
 function jumpLabel(el) {
@@ -59,6 +63,7 @@ function jumpDraw(rowId) {
     const pane = document.getElementById(cfg.pane);
     if (pane && pane.style.display === 'none') return;
     const links = cfg.links(), sig = JSON.stringify(links);
+    if (el.classList && el.classList.toggle) el.classList.toggle('jump-chips', !!cfg.chips);
     el.hidden = links.length < cfg.minLinks || !jumpTall(cfg, el);
     if (sig !== cfg.sig) {
       cfg.sig = sig;

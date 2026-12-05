@@ -166,9 +166,9 @@ class TestOllamaStatus:
         with patch.object(proxy_module, "_fetch_ollama_tags", _fake):
             status = await proxy_module._ollama_status()
         assert status["state"] == "warn"
-        assert status["status"] == "Local: no models installed"
+        assert status["status"] == "No local models"
         assert status["testable"] is False
-        assert "has no models" in status["empty"]
+        assert "running with no models" in status["empty"]
 
     @pytest.mark.asyncio
     async def test_local_not_running(self, proxy_module):
@@ -209,7 +209,7 @@ class TestOllamaStatus:
         assert status["testable"] is True
         assert status["models"] == []
         assert status["any"] == "ollama/MODEL"
-        assert "Couldn't load the cloud model list" in status["empty"]
+        assert "The cloud model list couldn't load" in status["empty"]
 
 
 class TestDashboardProvidersOllamaWiring:

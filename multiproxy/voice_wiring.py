@@ -9,6 +9,7 @@ with no models folder), `voice_downloads_folder` (the kept downloads; default `<
 nickname of a Courier device; step 2, see voice_remote.py).
 """
 import asyncio
+import clips_cache
 import json
 import re
 import time
@@ -19,17 +20,25 @@ from typing import Callable, Optional
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
+import courier_restarts
 import courier_system
 import local_models
+import manual_start
 import other_pcs
 import poll_cache
+import readable_json
 import safe_paths
 from voice_clips import BAD_CLIP, CLIP_MAX_BYTES, FORMATS_SAY, SOUND_EXTENSIONS, ClipFormatError, voice_key
 from voice_downloads import DownloadStore, default_voice_folder, downloads_plan
 from voice_engine import DEFAULT_VOICE_MODEL, ENGINE_VERSION, LICENSE_VERSION, VOICE_MODELS, VoiceEngine, VoiceEngineError
+import voice_emotions
 import voice_remote
+from voice_streaming import StreamingChoice
 from voice_remote import RemoteVoiceEngine, RoutedEngine, VoiceRemote
 from stt_xai import CONFIG_KEY as STT_CONFIG_KEY, XAI_URL as XAI_STT_URL, XaiStt
+import stt_local
+import stt_remote
+from stt_inworld import CONFIG_KEY as STT_INWORLD_KEY, INWORLD_URL as INWORLD_STT_URL, InworldStt
 from voice_service import VoiceService, mount
 
 
@@ -38,13 +47,32 @@ LICENSE_URL = "https://huggingface.co/bosonai/higgs-tts-3-4b/blob/main/LICENSE"
 
 
 def endpoint_address(port: int) -> str:
-    """The address SkyrimNet's Higgs tab takes in its Endpoint box. The Voice card and Settings > SkyrimNet connection both show this one."""
-    return f"http://127.0.0.1:{port}"
+    """The address SkyrimNet's OpenAI-Compatible voice engine takes in its Endpoint box: the one documented way (2026-12-01), shown by the Voice card, Settings, the welcome
+    steps and the Overview's SkyrimNet card (skyrimnet_urls.py). The bare address still works; it is just no longer shown."""
+    return f"http://127.0.0.1:{port}/voice"
+
+
+STT_LOCATION_KEY = "stt_location"          # in config.json: where "On a device" runs speech to text ("this" or a Courier device's id); missing = this device (older settings)
 
 
 def stt_address(port: int) -> str:
     """The address SkyrimNet's External Whisper box takes. The Speech to text card and Settings > SkyrimNet connection both show this one."""
-    return endpoint_address(port) + "/v1/audio/transcriptions"
+    return f"http://127.0.0.1:{port}/v1/audio/transcriptions"
+
+
+class ServiceLog:
+    """The voice service's log: a call is WARNING (something went wrong), `.info` is INFO (a line that worked). Both also go to the Voice tab's Log."""
+
+    def __init__(self, logger, engine):
+        self._logger, self._engine = logger, engine
+
+    def __call__(self, message: str) -> None:
+        self._logger.warning(message)
+        self._engine.log(message)
+
+    def info(self, message: str) -> None:
+        self._logger.info(message)
+        self._engine.log(message)
 
 
 class VoiceHandles:
@@ -52,6 +80,7 @@ class VoiceHandles:
                  routed: Optional[RoutedEngine] = None, autostart: Optional[Callable] = None):
         self.engine, self.service, self.store, self.remote, self.routed = engine, service, store, remote, routed
         self._autostart = autostart
+        self.streaming = None                                     # the Voice tab's "How SkyrimNet talks to MultiProxy" choice (voice_streaming.StreamingChoice)
         self.license_ok: Callable[[], bool] = lambda: False       # whether the voice model's licence is accepted on this device (Set me up reads it; it never accepts one)
 
     async def autostart(self) -> None:
@@ -60,9 +89,11 @@ class VoiceHandles:
             await self._autostart()
 
 
+CONFIRM_KEY = "voice_inworld_confirmed"      # in config.json: the player has said yes, once, to sending lines and voice samples to Inworld (an Inworld voice already on counts as yes)
+CLOUD_KEY = "voice_cloud"                # in config.json: "inworld" while the player has chosen Inworld's voice for every line
 TEST_LINE = "The road north is long, but the inn ahead will have a warm fire."        # (one plain, neutral sentence)
-TEST_NEEDS_CLIP = "Add a voice clip below to test it."
-TEST_FAILED = "The voice couldn't speak a line. Click **Log** to see why."
+TEST_NEEDS_CLIP = "Clip needed to test · Add a voice clip below to test it."
+TEST_FAILED = "Voice test failed · The voice couldn't speak a line. Click **Log** to see why."
 
 
 def plain_test_failure(message: str) -> str:
@@ -75,7 +106,7 @@ def plain_test_failure(message: str) -> str:
 
 def license_first(vm) -> str:
     """The sentence a refused install says (HTTP 403): Breeze has its own wording (the Gemini pass of 2026-11-16), the others keep theirs."""
-    return "Please accept the Breeze license first." if vm.key == "breeze" else f"You must accept the {vm.name} license first."
+    return "License acceptance needed · Accept the Breeze license first." if vm.key == "breeze" else f"License acceptance needed · Accept the `{vm.name}` license first."
 
 
 def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict], None], settings_dir: Callable[[], str],
@@ -83,7 +114,9 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
           source_factory=None, main_port: Callable[[], int] = lambda: 8000, open_folder: Optional[Callable[[str], None]] = None,
           enable_tags: Optional[Callable[[], bool]] = None, pick_file: Optional[Callable[..., Optional[str]]] = None,
           gpu_choice_fn: Callable[[], Optional[dict]] = lambda: None, cards_fn: Optional[Callable[[], list]] = None,
-          xai_key: Callable[[], Optional[str]] = lambda: None, stt_url: str = XAI_STT_URL) -> VoiceHandles:
+          xai_key: Callable[[], Optional[str]] = lambda: None, stt_url: str = XAI_STT_URL, stt_source_factory=None,
+          inworld_key: Callable[[], Optional[str]] = lambda: None, inworld_stt_url: str = INWORLD_STT_URL, inworld_slots: Callable[[], int] = lambda: 4,
+          inworld_base: Optional[str] = None) -> VoiceHandles:
     """`main_port`: MultiProxy's own port (the address SkyrimNet is given: no separate voice port). `open_folder`: shows a folder in the file manager.
     `enable_tags`: switches on "My NPCs use the Higgs voice engine" and says whether it changed anything (the Voice tab then says so).
     `pick_file`: a native file dialog (title, filetypes) -> a path or None, for "Add a clip..."."""
@@ -105,13 +138,33 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
     store = engine.store if engine is not None else DownloadStore(downloads_folder)
     engine = engine or VoiceEngine(voice_folder, store, redact=redact, gpu_choice_fn=gpu_choice_fn,
                                     **({"cards_fn": cards_fn} if cards_fn else {}))      # (tests hand in one with a fake release behind it)
-    remote_engine = RemoteVoiceEngine(remotes, lambda: location() if location() != "this" else "", lambda: voice_folder() / "work", log=lambda m: logger.warning(m))
-    routed = RoutedEngine(engine, remote_engine, location)
-    service = VoiceService(routed, lambda: voice_folder() / "work", log=lambda m: (logger.warning(m), engine.log(m)))
-    stt = XaiStt(load_cfg, xai_key, service.log, url=stt_url)          # speech to text through xAI: off unless the player turns it on (stt_xai.py)
-    mount(app, service, stt)
+    import voice_breezecpp                      # the optional second Breeze engine (off unless chosen; audio.cpp stays the default): main device only
+    engine.second = voice_breezecpp.SecondEngine(engine)
+    remote_engine = RemoteVoiceEngine(remotes, lambda: location() if location() != "this" else "", lambda: voice_folder() / "work", log=lambda m: logger.warning(m),
+                                     strength_fn=lambda: engine.emotion_strength)
+    import voice_inworld_cloud
+    cloud = voice_inworld_cloud.InworldVoice(inworld_key, lambda: engine.clips, lambda: Path(settings_dir()) / "inworld_voices.json", lambda m: (logger.info(m), engine.log(m)),
+                                             slots=inworld_slots, model=lambda: str(load_cfg().get("inworld_voice_model") or voice_inworld_cloud.DEFAULT_TTS_MODEL),
+                                             **({"base": inworld_base} if inworld_base else {}))          # Inworld's cloud voice: used for every line while the player has chosen it
+    routed = RoutedEngine(engine, remote_engine, location, cloud, lambda: load_cfg().get(CLOUD_KEY) == "inworld")
+    service = VoiceService(routed, lambda: voice_folder() / "work", log=ServiceLog(logger, engine))
+    stt =XaiStt(load_cfg, xai_key, service.log, url=stt_url)          # speech to text through xAI: off unless the player turns it on (stt_xai.py)
+
+    def stt_where() -> str:
+        """The device "On a device" runs speech to text on: "this", or a Courier device's id (one at a time)."""
+        return str(load_cfg().get(STT_LOCATION_KEY) or "this")
+    stt_far = stt_remote.RemoteStt(remotes, stt_where, log=logger.warning) if remotes is not None else None
+    stt_mgr = stt_remote.SttRemote(remotes, log=logger.info) if remotes is not None else None
+    stt_here = stt_local.LocalStt(load_cfg, save_cfg, engine, store, voice_folder, lambda m: (logger.info(m), engine.log(m)), source_factory=stt_source_factory,
+                                  here_fn=lambda: stt_where() == "this" or stt_far is None, remote=stt_far)          # speech to text on this PC, or relayed to a device (stt_local.py, stt_remote.py)
+    stt_inworld = InworldStt(load_cfg, inworld_key, service.log, url=inworld_stt_url)          # speech to text through Inworld: the same kind of choice (stt_inworld.py)
+    mount(app, service, stt_local.SttSwitch(stt, stt_here, stt_inworld))
     engine.after_take_start = service.prep.prepare_saved           # (the clips are prepared again after a change of "How it should sound": a restart forgets them)
+    engine.on_voice_ready = lambda key: service.prep.note_spoken(key, None)          # (a last-used voice the engine made ready again itself: the clip preparer counts it as done)
     remote =VoiceRemote(remotes, engine, store, voice_folder, this_pc, logger.info, source_factory) if remotes is not None else None
+    voice_emotions.setup(app, engine, settings_dir, remote)          # Breeze's Emotion strength and the Hear emotions samples (made on the device where Breeze runs: this one, or a Courier device)
+
+    streaming = StreamingChoice(engine, service, location, after_start=service.prep.prepare_saved)          # the Voice tab's "How SkyrimNet talks to MultiProxy" choice (voice_streaming.py)
 
     def err(e: VoiceEngineError):
         return JSONResponse({"detail": e.message}, status_code=e.status)
@@ -133,7 +186,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
 
     @app.post("/config/voice/model")
     async def voice_model_choose(request: Request):
-        """Choose which voice model this device uses: {"model": "higgs" | "qwen3tts" | "chatterbox" | "breeze"}. A running voice is stopped (it is not started again by itself)."""
+        """Choose which voice model this device uses: {"model": "higgs" | "qwen3tts" | "voxcpm2" | "mossnano" | "chatterbox" | "breeze"}. A running voice is stopped (it is not started again by itself)."""
         data = await body_of(request)
         try:
             await engine.select_model(str(data.get("model") or ""))
@@ -256,12 +309,12 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         """Show the folder the kept downloads are in (the one in use now, nothing else can be asked for)."""
         folder = store.folder
         if open_folder is None:
-            return JSONResponse({"detail": "Couldn't open that folder."}, status_code=500)
+            return JSONResponse({"detail": "Couldn't open folder · MultiProxy couldn't open that folder."}, status_code=500)
         try:
             folder.mkdir(parents=True, exist_ok=True)
             open_folder(str(folder))
         except Exception as e:
-            return JSONResponse({"detail": getattr(e, "detail", None) or "Couldn't open that folder."}, status_code=500)
+            return JSONResponse({"detail": getattr(e, "detail", None) or "Couldn't open folder · MultiProxy couldn't open that folder."}, status_code=500)
         return {"status": "opened"}
 
     @app.post("/config/voice/downloads/move")
@@ -282,7 +335,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         try:
             out = await asyncio.to_thread(old.move_kept, pl["target"])
         except OSError:
-            return JSONResponse({"detail": "The files couldn't be moved, so they stayed where they were."}, status_code=500)
+            return JSONResponse({"detail": "Files weren't moved · The files couldn't be moved, so they stayed where they were."}, status_code=500)
         return {**out, "folder": str(downloads_folder())}
 
     @app.post("/config/voice/folders")
@@ -301,7 +354,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                     try:
                         Path(p).mkdir(parents=True, exist_ok=True)
                     except OSError:
-                        return JSONResponse({"detail": "That folder can't be used."}, status_code=400)
+                        return JSONResponse({"detail": "Can't use that folder · MultiProxy can't use that folder."}, status_code=400)
                     cfg[cfg_key] = p
                 else:
                     cfg.pop(cfg_key, None)
@@ -332,10 +385,10 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         """The player accepted a voice model's license for THIS device (default: the chosen model; the other devices: /config/voice/pc/license). Saved: which device, when, which version."""
         model = str((await body_of(request)).get("model") or "") or engine.model_key
         if model not in VOICE_MODELS:
-            return JSONResponse({"detail": "MultiProxy doesn't recognize that voice."}, status_code=400)
+            return JSONResponse({"detail": "Unknown voice · MultiProxy doesn't recognize that voice."}, status_code=400)
         rec = {"pc": this_pc(), "accepted_at": int(time.time()), "license_version": license_version_of(model), "model": model}
         this_license_file(model).parent.mkdir(parents=True, exist_ok=True)
-        this_license_file(model).write_text(json.dumps(rec, indent=1), encoding="utf-8")
+        this_license_file(model).write_text(readable_json.text(rec), encoding="utf-8")
         return {"license": rec, "licenseOk": True}
 
     def tags_on() -> None:
@@ -358,7 +411,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             await engine.stop()
         except Exception as e:
             logger.warning(f"Couldn't stop the voice on this PC after moving it: {getattr(e, 'message', e)}")
-            return "Couldn't stop the model on this PC. Please stop it manually."
+            return "Couldn't stop old model · Stop the model manually on this PC."
         return ""
 
     def when_installed(job, pc: str = "this") -> None:
@@ -382,7 +435,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             job.task.add_done_callback(done)
 
     async def autostart() -> None:
-        if load_cfg().get("voice_autostart") and engine.installed() and location() == "this":
+        if load_cfg().get("voice_autostart") and engine.installed() and location() == "this" and not manual_start.is_on(load_cfg()) and load_cfg().get(CLOUD_KEY) != "inworld":
             try:
                 await engine.start()
                 service.prep.prepare_saved()
@@ -390,14 +443,38 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                 logger.warning(f"Higgs voice didn't start with MultiProxy: {e.message}")
 
     async def autostart_here() -> None:
-        """The voice came back to this device: start it here again."""
+        """The voice came back to this device: start it here again (not with "Start local models myself" on: the person presses Start)."""
+        if manual_start.is_on(load_cfg()):
+            return
         try:
             await engine.start()
             service.prep.prepare_saved()
         except VoiceEngineError as e:
             logger.warning(f"Higgs voice didn't start after moving back: {e.message}")
 
-    stopped_pcs: set = set()          # devices whose voice the player stopped since MultiProxy started: left alone until the player starts it (or MultiProxy starts again)
+    def running_on(where: str) -> bool:
+        """Is the voice running (ready or starting) on this device or on that other one right now? A stopped or failed voice is not."""
+        if str(where).lower() == "this":
+            return getattr(engine, "state", "") in ("ready", "starting", "getting_ready")
+        r = next((x for x in courier_pcs() if x.id.lower() == str(where).lower()), None)
+        return bool(r) and r.online is not False and ((r.report or {}).get("voice") or {}).get("state") in ("ready", "starting", "getting_ready")
+
+    async def start_after_move(pc: str) -> None:
+        """The voice was running and moved to another device: start it there, the way the Voice card's Start does. Not installed there: nothing starts (the setup flow
+        is the way in). A failure is one log line; the card shows the device's own failure and the move stays done."""
+        r = next((x for x in courier_pcs() if x.id.lower() == pc.lower()), None)
+        v = ((r.report or {}).get("voice") or {}) if r else {}
+        if r is None or not v.get("installed") or not v.get("licenseAccepted") or manual_start.is_on(load_cfg()):
+            return
+        stopped_pcs.discard(r.id)
+        try:
+            await need_remote().act(r.id, "start", {})
+        except Exception as e:
+            logger.warning(f"The voice didn't start on {r.label} after moving there: {local_models.clean_text(getattr(e, 'message', e.__class__.__name__), 200)}")
+
+    stopped_pcs: set = set()        # devices whose voice the player stopped since MultiProxy started: left alone until the player starts it (or MultiProxy starts again)
+
+    manual_logged_pcs: set = set()    # devices already named once in the log for "Start local models myself"
 
     def pc_autostart(pc: str) -> bool:
         raw = load_cfg().get("voice_autostart_pcs")
@@ -411,11 +488,22 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         if (not pc_autostart(r.id) or str(location()).lower() != r.id.lower() or r.id in stopped_pcs or not v.get("installed") or not v.get("licenseAccepted")
                 or v.get("state") in ("ready", "starting", "getting_ready", "installing")):
             return
+        if manual_start.is_on(load_cfg()):          # "Start local models myself": nothing starts by itself on any device (read live)
+            if r.id not in manual_logged_pcs:
+                manual_logged_pcs.add(r.id)
+                logger.info(f"Start local models myself is on: not starting the engines on {r.label}")
+            return
+        rs = courier_restarts.of(remotes)
+        if rs is not None and rs.hold(r.id, "voice", "voice"):          # (its Courier is updating: started when the update ends, never lost to the restart)
+            return
         logger.info(f"Starting the voice on {r.label} automatically")
         try:
             await need_remote().act(r.id, "start", {})
         except Exception as e:
             logger.warning(f"The voice didn't start on {r.label} by itself: {local_models.clean_text(getattr(e, 'message', e.__class__.__name__), 200)}")
+            return
+        if rs is not None:
+            rs.watch(r, "voice", "voice")          # (lost to a Courier restart: sent again once; "starting" for too long: asked afresh)
 
     def on_online(r) -> None:
         if r.kind != "courier":
@@ -426,6 +514,27 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             pass
     if remotes is not None:
         remotes.online_hooks.append(on_online)
+
+    # ---- after a Courier update: the voice and speech to text that ran there start again (courier_restarts.py) ----
+    def restart_read_voice(rep: dict) -> dict:
+        v = rep.get("voice") or {}
+        return {"voice": ("voice", v.get("state"), None)} if v.get("installed") else {}
+
+    async def restart_start_voice(r, key, arg) -> None:
+        stopped_pcs.discard(r.id)
+        await need_remote().act(r.id, "start", {})
+
+    def restart_read_stt(rep: dict) -> dict:
+        b = rep.get("stt") or {}
+        return {"stt": ("speech to text", b.get("state"), b.get("running"))} if b.get("running") else {}
+
+    async def restart_start_stt(r, key, model) -> None:
+        if stt_mgr is not None and model:
+            await stt_mgr.act(r.id, "use", str(model))
+    _rs = courier_restarts.of(remotes)
+    if _rs is not None:
+        _rs.register("voice", restart_read_voice, restart_start_voice)
+        _rs.register("stt", restart_read_stt, restart_start_stt)
 
     @app.post("/config/voice/autostart")
     async def voice_autostart(request: Request):
@@ -454,9 +563,14 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         return {"autostart": bool(cfg.get("voice_autostart"))}
 
     @app.get("/config/voice/engine-check")
-    async def voice_engine_check():
+    async def voice_engine_check(pc: str = "this"):
         """"Check for a newer engine": MultiProxy only ever moves to engine versions it has been tested with, so this reads the version on this device
-        against the one MultiProxy is built for (no internet needed)."""
+        (or, with `pc`, on that other device) against the one MultiProxy is built for (no internet needed)."""
+        if pc not in ("", "this"):
+            try:
+                return await need_remote().engine_check(pc)
+            except VoiceEngineError as e:
+                return JSONResponse({"detail": e.message}, status_code=e.status)
         have = engine._read_state().get("engine") if engine.installed() else None
         return {"installed": have, "newest": ENGINE_VERSION, "upToDate": bool(have) and have == ENGINE_VERSION}
 
@@ -503,24 +617,248 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         """One voice model as the Setup step's picker shows it."""
         file = engine.model if m.key == engine.model_key else m.file
         return {"key": m.key, "name": m.name, "label": m.label, "oneLine": m.one_line, "sizeBytes": file.size, "licenseWho": m.license_who, "licenseUrl": m.license_url,
-                "licenseNote": m.license_note, "licenseVersion": license_version_of(m.key), "clones": True, "needsWords": bool(m.needs_words), "needsGpuGb": round(m.vram_bytes / 1024**3, 1)}
+                "licenseNote": m.license_note, "licenseVersion": license_version_of(m.key), "clones": True, "needsWords": bool(m.needs_words), "needsGpuGb": round(m.vram_bytes / 1024**3, 1),
+                "isNew": bool(m.new), "retired": bool(m.retired), "warning": m.warning}
+
+    def stt_devices() -> list:
+        """Every Courier device, with what it says about speech to text (nothing from one too old to run it: `hasStt` false)."""
+        out = []
+        for r in courier_pcs():
+            rep = r.report or {}
+            out.append({"id": r.id, "name": r.label, "online": r.online is not False and r.client is not None, "gpu": r.gpu, "heard": bool(rep),
+                        "hasStt": stt_remote.has_support(rep) or not rep, "stt": rep.get("stt"), "job": stt_jobs.get(r.id)})
+        return out
 
     def stt_card() -> dict:
-        return {**stt.status(), "address": stt_address(main_port())}
+        here, xai, iw = stt_here.status(), stt.status(), stt_inworld.status()
+        choice = "xai" if stt.enabled() else ("inworld" if stt_inworld.enabled() else ("local" if here["local"] else "off"))
+        latest = min((x for x in (xai["last"], iw["last"], here["last"]) if x), key=lambda x: x["ago"], default=None)          # the most recent request of any kind
+        return {**xai, "last": latest, "address": stt_address(main_port()), "choice": choice, "here": here, "hasInworldKey": iw["hasKey"],
+                "location": stt_where(), "devices": stt_devices(), "thisJob": stt_jobs.get("this")}
 
-    @app.post("/config/voice/stt")
-    async def voice_stt(request: Request):
-        """The "Turn my voice into text with xAI" switch. {"on": true|false}. Turning it on needs the xAI key saved on the Providers tab."""
+    stt_jobs: dict = {}            # device -> the model an install there will switch to when it finishes ("Install" in a device block)
+
+    async def stt_stop_on(pc: str) -> None:
+        if pc != "this" and stt_mgr is not None:
+            try:
+                await stt_mgr.act(pc, "stop")
+            except Exception as e:
+                logger.info(f"Speech to text: couldn't stop it on {pc} ({getattr(e, 'message', e.__class__.__name__)})")
+
+    async def stt_move(pc: str, key: str) -> None:
+        """Speech to text runs `key` on `pc` from now on, and nowhere else (one device at a time, as Decisions). Raises when that device says no: nothing changed then."""
+        old = stt_where()
+        if pc != "this":
+            if stt_mgr is None:
+                raise local_models.LocalModelError(400, "Device was removed · That device is no longer in your list.")
+            await stt_mgr.act(pc, "use", key)
+        cfg = load_cfg()
+        cfg[STT_LOCATION_KEY] = pc
+        cfg[stt_local.CONFIG_KEY] = key
+        cfg.pop(STT_CONFIG_KEY, None)
+        cfg.pop(STT_INWORLD_KEY, None)
+        save_cfg(cfg)
+        await stt_here.settle()                     # this device starts it, or stops it when another device took it
+        if old != pc:
+            await stt_stop_on(old)
+
+    async def stt_install_then_use(pc: str, key: str) -> None:
+        try:
+            if pc == "this":
+                job = stt_here.jobs.get(key)
+                if job and job.task:
+                    try:
+                        await asyncio.shield(job.task)
+                    except BaseException:
+                        pass
+                ok = bool(job and job.state == "done")
+            else:
+                ok = await stt_mgr.wait_installed(pc, key)
+            cfg = load_cfg()
+            if ok and not cfg.get(STT_CONFIG_KEY) and not cfg.get(STT_INWORLD_KEY):          # (a cloud choice made while it downloaded wins)
+                await stt_move(pc, key)
+        except Exception as e:
+            logger.warning(f"Speech to text: switching to {pc} after the install failed ({getattr(e, 'message', e.__class__.__name__)})")
+        finally:
+            if stt_jobs.get(pc) == key:
+                stt_jobs.pop(pc, None)
+
+    def stt_pc(data: dict) -> str:
+        pc = str(data.get("pc") or "this")
+        if pc != "this" and (stt_mgr is None or not any(r.id == pc for r in courier_pcs())):
+            raise local_models.LocalModelError(404, "Device was removed · That device is no longer in your list.")
+        return pc
+
+    def stt_err(e) -> JSONResponse:
+        return JSONResponse({"detail": getattr(e, "message", None) or str(e)}, status_code=getattr(e, "status", 502) or 502)
+
+    def cloud_card() -> dict:
+        last = cloud.last_line
+        cfg = load_cfg()
+        return {"on": cfg.get(CLOUD_KEY) == "inworld", "confirmed": bool(cfg.get(CONFIRM_KEY)) or cfg.get(CLOUD_KEY) == "inworld", "hasKey": bool((inworld_key() or "").strip()), "problem": cloud.problem,
+                "last": {"ago": max(0.0, cloud.clock() - last["at"]), "took": last["took"], "ok": last["ok"]} if last else None}
+
+    @app.post("/config/voice/inworld")
+    async def voice_inworld_set(request: Request):
+        """{"on": true|false, "confirm": true}: lines are made by Inworld's voice (true, needs the Inworld key saved on the Providers tab) or by the voice chosen above (false).
+        "confirm": true records the player's one-time yes to sending lines and voice samples to Inworld (the page asks first; it is remembered, never asked twice)."""
         data = await body_of(request)
         cfg = load_cfg()
         if data.get("on") is True:
-            if not xai_key():
-                return JSONResponse({"detail": "Add your xAI key on the Providers tab first."}, status_code=400)
-            cfg[STT_CONFIG_KEY] = True
+            if not (inworld_key() or "").strip():
+                return JSONResponse({"detail": "Add your Inworld key in the Providers tab first."}, status_code=400)
+            cfg[CLOUD_KEY] = "inworld"
+            if data.get("confirm") is True:
+                cfg[CONFIRM_KEY] = True
         else:
-            cfg.pop(STT_CONFIG_KEY, None)
+            cfg.pop(CLOUD_KEY, None)
         save_cfg(cfg)
+        return cloud_card()
+
+    @app.get("/config/voice/inworld/voices")
+    async def voice_inworld_voices():
+        """What the saved Inworld key can see (one read of the voice list; nothing is made or changed): {ok, count, names, error}."""
+        return await cloud.voices()
+
+    @app.post("/config/voice/stt")
+    async def voice_stt(request: Request):
+        """The Speech to text choice: {"choice": "off" | "xai" | "inworld" | "local", "model": key} (a local choice names its model; none given = the one chosen before, else Qwen3-ASR).
+        The old {"on": true|false} still means xAI on or off. xAI needs the key saved on the Providers tab. Only one of the two is ever on."""
+        data = await body_of(request)
+        choice = data.get("choice") or ("xai" if data.get("on") is True else "off")
+        cfg = load_cfg()
+        if choice == "xai":
+            if not xai_key():
+                return JSONResponse({"detail": "Add your xAI key in the Providers tab first."}, status_code=400)
+            cfg[STT_CONFIG_KEY] = True
+            cfg.pop(stt_local.CONFIG_KEY, None)
+            cfg.pop(STT_INWORLD_KEY, None)
+        elif choice == "inworld":
+            if not inworld_key():
+                return JSONResponse({"detail": "Add your Inworld key in the Providers tab first."}, status_code=400)
+            cfg[STT_INWORLD_KEY] = True
+            cfg.pop(stt_local.CONFIG_KEY, None)
+            cfg.pop(STT_CONFIG_KEY, None)
+        elif choice == "local":
+            key = str(data.get("model") or cfg.get(stt_local.CONFIG_KEY) or "qwen3asr")
+            if key not in stt_local.MODELS:
+                return JSONResponse({"detail": "Unknown model · MultiProxy doesn't recognize that model."}, status_code=400)
+            try:
+                pc = stt_pc({"pc": data.get("pc") or stt_where()})
+                if pc != "this" or stt_where() != "this":          # on another device, or back from one: that device starts it first, then the old one stops
+                    await stt_move(pc, key)
+                    return stt_card()
+            except Exception as e:
+                return stt_err(e)
+            cfg[stt_local.CONFIG_KEY] = key
+            cfg.pop(STT_CONFIG_KEY, None)
+            cfg.pop(STT_INWORLD_KEY, None)
+        elif choice == "off":
+            cfg.pop(STT_CONFIG_KEY, None)
+            cfg.pop(STT_INWORLD_KEY, None)
+            cfg.pop(stt_local.CONFIG_KEY, None)
+        else:
+            return JSONResponse({"detail": "Unknown choice · MultiProxy doesn't recognize that choice."}, status_code=400)
+        save_cfg(cfg)
+        if choice != "local" and stt_where() != "this":
+            asyncio.ensure_future(stt_stop_on(stt_where()))          # turned off (or a cloud chosen): the device that ran it stops it too
+        asyncio.ensure_future(stt_here.settle())          # the chosen installed model starts (and anything else stops); the card shows it loading
         return stt_card()
+
+    @app.post("/config/voice/stt/install")
+    async def voice_stt_install(request: Request):
+        """{"model", "pc"}: install that model on that device (this one when no pc is given); when it is done, speech to text runs it there ("Install" in a device block)."""
+        data = await body_of(request)
+        key = str(data.get("model") or "")
+        try:
+            pc = stt_pc(data)
+            if key not in stt_local.MODELS:
+                raise local_models.LocalModelError(400, "Unknown model · MultiProxy doesn't recognize that model.")
+            if pc == "this":
+                stt_here.start_install(key)
+            else:
+                await stt_mgr.act(pc, "install", key)
+        except Exception as e:
+            return stt_err(e)
+        if data.get("use", True) is not False:
+            stt_jobs[pc] = key
+            asyncio.ensure_future(stt_install_then_use(pc, key))
+        return stt_card()
+
+    @app.post("/config/voice/stt/cancel")
+    async def voice_stt_cancel(request: Request):
+        data = await body_of(request)
+        key = str(data.get("model") or "")
+        try:
+            pc = stt_pc(data)
+            stt_jobs.pop(pc, None)
+            if pc == "this":
+                stt_here.cancel_install(key)
+            else:
+                await stt_mgr.act(pc, "cancel", key)
+        except Exception as e:
+            return stt_err(e)
+        return stt_card()
+
+    @app.post("/config/voice/stt/uninstall")
+    async def voice_stt_uninstall(request: Request):
+        data = await body_of(request)
+        try:
+            pc = stt_pc(data)
+            if pc == "this":
+                await stt_here.uninstall(str(data.get("model") or ""))
+            else:
+                await stt_mgr.act(pc, "uninstall", str(data.get("model") or ""))
+        except Exception as e:
+            return stt_err(e)
+        return stt_card()
+
+    @app.post("/config/voice/stt/act")
+    async def voice_stt_act(request: Request):
+        """{"pc", "action": "restart" | "stop"}: Restart the device that runs it, or shut down one that still runs it but isn't in use."""
+        data = await body_of(request)
+        action = str(data.get("action") or "")
+        try:
+            pc = stt_pc(data)
+            if action not in ("restart", "stop"):
+                raise local_models.LocalModelError(400, "Unknown action")
+            if pc == "this":
+                await stt_here.stop()
+                if action == "restart":
+                    await stt_here.settle()
+            else:
+                await stt_mgr.act(pc, action)
+        except Exception as e:
+            return stt_err(e)
+        return stt_card()
+
+    @app.get("/config/voice/stt/fit")
+    async def voice_stt_fit(pc: str = "this", model: str = "qwen3asr"):
+        """Does that model fit on that device, next to what already runs there: {verdict: ok | warn | refuse, reasons, warnings}."""
+        try:
+            pc = stt_pc({"pc": pc})
+            return await asyncio.to_thread(stt_here.fit, model) if pc == "this" else await stt_mgr.fit(pc, model)
+        except Exception as e:
+            return stt_err(e)
+
+    @app.get("/config/voice/stt/log")
+    async def voice_stt_log(pc: str = "this"):
+        try:
+            pc = stt_pc({"pc": pc})
+            return {"log": stt_here.log_tail() if pc == "this" else await stt_mgr.log_text(pc)}
+        except Exception as e:
+            return stt_err(e)
+
+    @app.post("/config/voice/streaming")
+    async def voice_streaming(request: Request):
+        """The choice "Standard voice" or "Streaming voice": {"on": true|false}. The voice restarts by itself (the card shows it until it is done). Answers the card's data."""
+        data = await body_of(request)
+        if not isinstance(data.get("on"), bool):
+            return JSONResponse({"detail": "Unknown choice · MultiProxy doesn't recognize that choice."}, status_code=400)
+        try:
+            return await streaming.choose(data["on"])
+        except VoiceEngineError as e:
+            return err(e)
 
     @app.get("/config/voice/overview")
     async def voice_overview():
@@ -541,7 +879,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         cfg = load_cfg()
         status = service.status()
         vm = engine.vmodel
-        return {"stt": stt_card(), "status": status, "location": location(), "pcs": pcs,"thisPc": {**this_pc_card(), "licenseOk": this_license_ok(), "license": this_license(),
+        return {"emotionStrength": engine.emotion_strength, "stt": stt_card(), "streaming": (streaming.sync(), streaming.card())[1], "inworld": cloud_card(), "status": status, "location": location(), "pcs": pcs,"thisPc": {**this_pc_card(), "licenseOk": this_license_ok(), "license": this_license(),
                                                                                  "licenses": {k: this_license_ok(k) for k in VOICE_MODELS},
                                                                                  "installedModels": engine.installed_models(), "autostart": bool(cfg.get("voice_autostart"))},
                 "model": vm.key, "models": [model_row(m) for m in engine.catalog.values()],
@@ -556,11 +894,11 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         """Show the folder the engine lives in (for adding it to antivirus's allowed list)."""
         folder = engine.folder
         if open_folder is None or not folder.is_dir():
-            return JSONResponse({"detail": "That folder isn't there yet."}, status_code=404)
+            return JSONResponse({"detail": "Folder not found · That folder isn't there yet."}, status_code=404)
         try:
             open_folder(str(folder))
         except Exception as e:
-            return JSONResponse({"detail": getattr(e, "detail", None) or "Couldn't open that folder."}, status_code=500)
+            return JSONResponse({"detail": getattr(e, "detail", None) or "Couldn't open folder · MultiProxy couldn't open that folder."}, status_code=500)
         return {"status": "opened"}
 
     # ---- your own voice clips (voice_clips.py): they live on the device that runs Higgs; from here they are reached on that device through the Courier ------------
@@ -582,7 +920,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             return n, ""
         except Exception as e:
             logger.warning(f"Voice clips couldn't be copied to {target}: {getattr(e, 'message', e.__class__.__name__)}")
-            say = f"The voice clips couldn't be copied to {'this device' if target == 'this' else target} ({getattr(e, 'message', 'it did not answer')})."
+            say = f"Clips weren't copied · Couldn't copy voice clips to {'this device' if target == 'this' else target} ({getattr(e, 'message', "it didn't answer")})."
             if record:
                 last_carry["v"] = {"pc": target, "count": 0, "error": say}
             return 0, say
@@ -592,7 +930,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         """{pc, onThisPc, formats, folder, clips: [{voice, source: "yours"|"skyrimnet", file, seconds, supported, hasSkyrimNet}]} for the device Higgs runs on."""
         pc = clips_pc()
         try:
-            clips = engine.clips_rows() if pc == "this" else await need_remote().clips_list(pc)
+            clips = clips_cache.local_rows(engine) if pc == "this" else await need_remote().clips_list(pc)
         except Exception as e:
             return pc_error(e)
         return {"pc": pc, "onThisPc": pc == "this", "formats": FORMATS_SAY, "folder": str(engine.clips_dir) if pc == "this" else None, "clips": clips}
@@ -610,22 +948,22 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         data = await request.json()
         voice = str(data.get("voice") or "").strip()
         if not voice_key(voice):
-            return JSONResponse({"detail": "Which voice is this clip for?"}, status_code=400)
+            return JSONResponse({"detail": "Voice needed · Choose which voice this clip is for."}, status_code=400)
         blob = None
         if data.get("dataB64"):
             import base64
             try:
                 blob = base64.b64decode(str(data["dataB64"]), validate=True)
             except Exception:
-                return JSONResponse({"detail": "That clip couldn't be read."}, status_code=400)
+                return JSONResponse({"detail": "Couldn't read clip · MultiProxy couldn't read that voice clip."}, status_code=400)
         else:
             path = Path(str(data.get("path") or ""))
             if not path.is_file():
-                return JSONResponse({"detail": "That file isn't there."}, status_code=400)
+                return JSONResponse({"detail": "File not found · That file isn't there."}, status_code=400)
             if path.suffix.lower() not in SOUND_EXTENSIONS:
                 return JSONResponse({"detail": BAD_CLIP}, status_code=400)
             if path.stat().st_size > CLIP_MAX_BYTES:
-                return JSONResponse({"detail": "That clip is too big. A clear recording of 8 to 15 seconds is plenty."}, status_code=400)
+                return JSONResponse({"detail": "Clip too large · That clip is too big. A short, clear recording is plenty."}, status_code=400)
             blob = await asyncio.to_thread(path.read_bytes)
         pc = clips_pc()
         words = str(data["words"]) if data.get("words") is not None else None          # the words spoken in the clip (the Qwen3-TTS voice needs them)
@@ -635,8 +973,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             return err(e)
         except Exception as e:
             return pc_error(e)
-        if pc == "this":
-            service.clip_changed(voice)
+        service.clip_changed(voice)          # (here or on another device: what was made ready with the old clip or words goes)
         return {"clip": row, "pc": pc}
 
     @app.post("/config/voice/clips/words")
@@ -645,14 +982,13 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         data = await request.json()
         voice, pc = str(data.get("voice") or "").strip(), clips_pc()
         if not voice_key(voice):
-            return JSONResponse({"detail": "Which voice is this clip for?"}, status_code=400)
+            return JSONResponse({"detail": "Voice needed · Choose which voice this clip is for."}, status_code=400)
         words = str(data.get("words") or "")
         try:
             row = engine.clips.set_words_row(voice, words) if pc == "this" else await need_remote().clips_words(pc, voice, words)
         except Exception as e:
             return pc_error(e)
-        if pc == "this":
-            service.clip_changed(voice)
+        service.clip_changed(voice)
         return {"clip": row, "pc": pc}
 
     @app.post("/config/voice/clips/remove")
@@ -664,8 +1000,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             out = {"removed": engine.clips.remove(voice)} if pc == "this" else await need_remote().clips_remove(pc, voice)
         except Exception as e:
             return pc_error(e)
-        if pc == "this":
-            service.clip_changed(voice)
+        service.clip_changed(voice)
         return {**out, "pc": pc}
 
     @app.get("/config/voice/clips/audio")
@@ -677,7 +1012,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         except Exception as e:
             return pc_error(e)
         if not wav:
-            return JSONResponse({"detail": "That voice doesn't have a sample clip."}, status_code=404)
+            return JSONResponse({"detail": "No sample clip · That voice doesn't have a sample clip."}, status_code=404)
         return Response(content=wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     # ---- the Test button: one short line, made the way SkyrimNet's lines are, played in the page --------------------------------------------------------
@@ -688,10 +1023,10 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         data = await body_of(request)
         st = service.status()
         if not st.get("ready"):
-            return JSONResponse({"detail": routed.not_ready_message() or "The voice isn't running."}, status_code=409)
+            return JSONResponse({"detail": routed.not_ready_message() or "Voice not running · The voice isn't running right now."}, status_code=409)
         pc = clips_pc()
         try:
-            rows = engine.clips_rows() if pc == "this" else await need_remote().clips_list(pc)
+            rows = clips_cache.local_rows(engine) if pc == "this" else await need_remote().clips_list(pc)
         except Exception as e:
             return pc_error(e)
         usable = [r for r in rows if r.get("supported")]
@@ -717,12 +1052,12 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         if clips_pc() != "this":
             return JSONResponse({"detail": f"The clips folder is on {clips_pc()}. Click Add a clip… to send one there."}, status_code=400)
         if open_folder is None:
-            return JSONResponse({"detail": "Couldn't open that folder."}, status_code=500)
+            return JSONResponse({"detail": "Couldn't open folder · MultiProxy couldn't open that folder."}, status_code=500)
         engine.clips_dir.mkdir(parents=True, exist_ok=True)
         try:
             open_folder(str(engine.clips_dir))
         except Exception as e:
-            return JSONResponse({"detail": getattr(e, "detail", None) or "Couldn't open that folder."}, status_code=500)
+            return JSONResponse({"detail": getattr(e, "detail", None) or "Couldn't open folder · MultiProxy couldn't open that folder."}, status_code=500)
         return {"status": "opened"}
 
     # ---- where Higgs runs, and Higgs on another device (voice_remote.py) --------------------------------------------------------------------
@@ -743,18 +1078,21 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
 
     def need_remote() -> VoiceRemote:
         if remote is None:
-            raise VoiceEngineError(404, "Other devices aren't available here.")
+            raise VoiceEngineError(404, "Other devices unavailable · Other devices aren't available here.")
         return remote
 
     async def enroll_where_it_runs(key: str, data: bytes, words: str) -> None:
-        """A voice SkyrimNet registers (`POST /v1/audio/voices`) is kept on the device the voice runs on: here, or sent to that Courier device with its words (the
-        Courier's existing clip and words routes, so a Courier needs no new code for it; an earlier SkyrimNet clip of the same voice there is kept as it is)."""
+        """A voice SkyrimNet registers (`POST /v1/audio/voices`) is kept on the device the voice runs on: here, or sent to that Courier device with its words. A new
+        sound under the same name replaces the clip and words kept there (Courier 40, `replace`: before it, the first SkyrimNet clip stayed and the voice kept its old
+        sound, 2026-12-04). A Courier before 40 answers without "replaced": it keeps its first clip, and the words go the old way."""
         pc = location()
         if pc == "this":
             engine.clips.enroll(key, data, words)
             return
         r = need_remote()
-        await r.clips_add(pc, key, data, "skyrimnet")
+        out = await r.clips_add(pc, key, data, "skyrimnet", words or "", replace=True)
+        if isinstance(out, dict) and out.get("replaced"):
+            return
         if words:
             await r.clips_words(pc, key, words)
 
@@ -778,9 +1116,10 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         if pc.lower() != "this":
             match = next((r for r in courier_pcs() if r.id.lower() == pc.lower()), None)
             if match is None:
-                return JSONResponse({"detail": "That device is missing MultiProxy Courier. Install it first."}, status_code=404)
+                return JSONResponse({"detail": "Courier not installed · Install MultiProxy Courier on that device first."}, status_code=404)
             pc = match.id
         came_from = location()
+        was_running = running_on(came_from)          # read before anything changes: a voice that was running keeps running on the new device
         cfg = load_cfg()
         if pc.lower() == "this":
             cfg.pop("voice_location", None)
@@ -791,6 +1130,8 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         warn = await stop_here_after_move() if came_from == "this" and location() != "this" else ""
         if location() == "this" and came_from != "this" and engine.installed():
             asyncio.ensure_future(autostart_here())
+        elif location() != "this" and was_running and location().lower() != str(came_from).lower():
+            asyncio.ensure_future(start_after_move(location()))
         return {"location": location(), "status": service.status(), "clipsCarried": carried, "clipsError": carry_error, "moveWarning": warn}
 
     @app.get("/config/voice/pc")
@@ -802,7 +1143,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
 
     @app.post("/config/voice/pc/license")
     async def voice_pc_license(request: Request):
-        """The player accepted a voice model's license for that device: {"id": "<device>", "model": "higgs" (default) | "qwen3tts" | "chatterbox" | "breeze"}."""
+        """The player accepted a voice model's license for that device: {"id": "<device>", "model": "higgs" (default) | "qwen3tts" | "voxcpm2" | "mossnano" | "chatterbox" | "breeze"}."""
         data = await request.json()
         try:
             return await need_remote().accept_license(str(data.get("id", "")), str(data.get("model") or DEFAULT_VOICE_MODEL))
@@ -811,7 +1152,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
 
     @app.post("/config/voice/pc/install")
     async def voice_pc_install(request: Request):
-        """Install a voice model on that device: {"id": "<device>", "source": "gaming-pc" (default) | "that-pc", "model": "higgs" (default) | "qwen3tts" | "chatterbox" | "breeze"}."""
+        """Install a voice model on that device: {"id": "<device>", "source": "gaming-pc" (default) | "that-pc", "model": "higgs" (default) | "qwen3tts" | "voxcpm2" | "mossnano" | "chatterbox" | "breeze"}."""
         data = await request.json()
         model = str(data.get("model") or DEFAULT_VOICE_MODEL)
         try:
@@ -896,9 +1237,12 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             return await need_remote().engine_output(id, since, limit)
         except Exception as e:
             if getattr(e, "status", None) == 404:
-                return JSONResponse({"detail": "That device has an older MultiProxy Courier that can't show engine output. Update it (use the newest MultiProxy Courier download)."}, status_code=404)
+                return JSONResponse({"detail": "Courier needs update · Update MultiProxy Courier on that device with the newest download to view engine output."}, status_code=404)
             return pc_error(e)
 
     handles = VoiceHandles(engine, service, store, remote, routed, autostart)
+    handles.streaming = streaming          # (Quick Test reads the choice and why it can't stream now; it never changes it)
     handles.license_ok = lambda: this_license_ok()
+    handles.stt_local = stt_here
+    handles.cloud = cloud
     return handles

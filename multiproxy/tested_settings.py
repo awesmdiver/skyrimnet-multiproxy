@@ -17,7 +17,7 @@ BUILT_IN_ON_BY_DEFAULT = True
 
 SETTING_ORDER = ("answer_format", "temperature", "thinking_off")
 LABELS = {"answer_format": "Ask for a fixed answer format", "temperature": "Keep answers steady", "thinking_off": "Thinking off"}
-NOT_TESTED = "Not tested on this model"
+NOT_TESTED = "Not tested on model"          # (Gemini, 2026-12-04: a plain status)
 SKYRIMNET_CHOICE = "SkyrimNet's choice"
 
 _PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings_presets.json")

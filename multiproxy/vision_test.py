@@ -9,8 +9,8 @@ import struct
 import zlib
 
 QUESTION = "Describe what you see in this image in one short sentence."
-LINE_NOT_SEEN = "The AI did not see the picture."
-HINT_NOT_SEEN = "The AI answered without looking at the picture. Pick another AI for Vision, or check if this one supports it."
+LINE_NOT_SEEN = "AI didn't see picture · The AI didn't see the picture."          # (Gemini, 2026-12-04)
+HINT_NOT_SEEN = "AI didn't see picture · Answered without looking at the picture. Pick another AI for **Vision**, or check if this one supports it."
 
 _GLYPHS = {                     # a 5 x 7 block letter each
     "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],

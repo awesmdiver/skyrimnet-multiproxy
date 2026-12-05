@@ -1,0 +1,20 @@
+# A masked copy of the shape of a real SkyrimNet config\Providers.yaml (every key is the word MASKED).
+providers:
+  - id: direct
+    name: SomeCloud
+    endpoint: https://api.somecloud.example/v1/chat/completions
+    api_key: MASKED
+    api_style: chat
+    builtin: false
+  - id: custom
+    name: MultiProxy
+    endpoint: http://127.0.0.1:8000/v1/chat/completions
+    api_key: MASKED
+    api_style: chat
+    builtin: false
+  - id: multiproxy-decisions
+    name: MultiProxy Decisions
+    endpoint: http://127.0.0.1:8000/v1/systemone
+    api_key: MASKED
+    api_style: systemone
+    builtin: false

@@ -117,7 +117,7 @@ class TestTheMainPcAsks:
     def test_the_questions_words_and_script_are_in_the_page(self):
         import other_pcs_ui
         src = open(other_pcs_ui.__file__, encoding="utf-8").read()
-        assert "joins: ' wants to join.'" in src and "allow: 'Add'" in src and "deny: 'No'" in src
+        assert "joins: ' wants to join'" in src and "allow: 'Add'" in src and "deny: 'No'" in src
         assert "opAddAnswer(true)" in src and "esc(a.joinName)" in src and "/config/other-pcs/add-a-pc/answer" in src
 
     def test_the_answer_route_only_says_yes_to_true(self, proxy_module, test_client):

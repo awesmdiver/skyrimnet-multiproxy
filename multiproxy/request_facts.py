@@ -98,6 +98,26 @@ class Intake:
         return lines
 
 
+def _count(v) -> Optional[int]:
+    """A token count as the service reported it: a whole number above zero, else None (never zero, never a guess)."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
+
+# name -> where each extra count sits in a usage object (the first one that is there wins within a name)
+_EXTRA_COUNTS = (
+    ("cache_read", ("cache_read_input_tokens",)),                         # Anthropic: NOT inside input_tokens
+    ("cache_write", ("cache_creation_input_tokens",)),                    # Anthropic: NOT inside input_tokens
+    ("cache_read", ("prompt_tokens_details", "cached_tokens")),           # OpenAI style: inside prompt_tokens
+    ("cache_read", ("prompt_cache_hit_tokens",)),                         # DeepSeek: inside prompt_tokens
+    ("cache_read", ("cached_input_tokens",)),                             # Codex
+    ("reasoning", ("completion_tokens_details", "reasoning_tokens")),     # OpenAI style: inside completion_tokens
+    ("reasoning", ("reasoning_output_tokens",)),                          # Codex
+    ("cache_read", ("cache_read_tokens",)),                               # Antigravity CLI
+    ("reasoning", ("thinking_tokens",)),                                  # Antigravity CLI
+    ("reasoning", ("reasoning_tokens",)),                                 # Grok CLI
+)
+
+
 @dataclass
 class RequestRecord:
     request_id: str
@@ -115,6 +135,7 @@ class RequestRecord:
     total_s: Optional[float] = None
     tokens_in: Optional[int] = None
     tokens_out: Optional[int] = None
+    token_facts: dict = field(default_factory=dict)    # cache_read / cache_write / reasoning token counts, when the service reported them (see _EXTRA_COUNTS)
     queue_wait_s: Optional[float] = None     # how long it waited in line before going to the AI
     overrides: dict = field(default_factory=dict)     # the player's fine-tune settings for this request's job (Routing tab), applied as it goes to the model
     override_applied: list = field(default_factory=list)    # which of them the answering model took
@@ -127,13 +148,27 @@ class RequestRecord:
     job_how: Optional[str] = None            # how the job was known: "hint" (SkyrimNet said), "name" (job/<name> asked for), "recognised" (our own reading: a guess unless certain)
     job_certain: bool = True                 # False for a guess: the screen says "Looks like ..."
     routed: bool = False                     # a route was in force for this job
+    setup_block: Optional[dict] = None       # the saved Routing settings as they were when this request arrived (it keeps them for every attempt), and the tasks whose
+    setup_keys: tuple = ()                   # per-task settings apply to it (routing_store.effective_settings)
+    tested_switches: Optional[dict] = None   # the tested-settings switches for the model being asked
+    queue_keys: Optional[tuple] = None       # the task(s) it stands in a waiting line as; each service looks them up in its own order when a spot frees
+    test: bool = False                       # a test of a saved flow: it changes nothing and is left out of every count
+    test_notes: dict = field(default_factory=dict)   # what each model's engine said was wrong during a test (kept here, never as the model's state)
+    device_backup: Optional[str] = None      # the backup model that answered because another device did not
     skipped: list = field(default_factory=list)   # [(ai, why)] tried or passed over before the one that answered
     cost_usd: Optional[float] = None         # what it cost, when the AI reported it or its own prices give it; 0.0 for a free AI
     cost_note: Optional[str] = None          # "free", "included in your subscription", "reported by the AI", "worked out from the AI's own prices", "not reported"
     timings: Optional[dict] = None           # a local llama.cpp's own numbers for the reply: prompt_n, cache_n (remembered), prompt_ms, predicted_n, predicted_ms, tokens_per_second
     outcome: Optional[str] = None            # "ok", or why it failed (the Speeds tab's reason words)
+    fail_words: Optional[str] = None         # a failed chat request's plain reason, as Recent failures says it (failure_reasons.full_words)
+    caller_left: bool = False                # ... and it is the caller that stopped waiting
     started: float = field(default_factory=time.time)
     in_flight: Optional[int] = None          # how many requests were being answered when this one started, itself included (saved with its row, for the Overview's "Most at once")
+    thinking: Optional[str] = None           # what the request asked of thinking when it arrived: off, minimal, low, medium, high (None: nothing asked)
+    gpu_used_mb: Optional[int] = None        # graphics memory in use on this device when the request arrived, from the reading the memory guard already keeps (None: none yet)
+    gpu_total_mb: Optional[int] = None
+    line_active: Optional[int] = None        # requests running to the same provider, and waiting in line, when this one joined the line
+    line_waiting: Optional[int] = None
     # MultiProxy's own added time (2026-10-02): perf_counter marks, so the clock's coarse ticks on older Pythons can't blur a few milliseconds.
     # own = (now - arrival) - the time the AI was working (every attempt: slot given -> AI's last byte) - the time spent standing in line.
     arrived_pc: float = field(default_factory=time.perf_counter)
@@ -172,10 +207,15 @@ class RequestRecord:
         if t:
             self.timings = t
 
-    def note_usage(self, usage) -> None:
-        """Token counts from a provider's usage object, whichever style it uses (OpenAI: prompt/completion; Anthropic and TypeSafe: input/output)."""
+    def note_usage(self, usage, fresh: bool = False) -> None:
+        """Token counts from a provider's usage object, whichever style it uses (OpenAI: prompt/completion; Anthropic and TypeSafe: input/output).
+        A count of zero (or less) is a service saying nothing, never a real count (a reply that was answered used tokens on both sides), so it is left empty.
+        `fresh`: this is a new answerer's whole usage (a decision passed on to the next model): the last answerer's counts are cleared first, so they can't stay on its row."""
         if not isinstance(usage, dict):
             return
+        if fresh:
+            self.tokens_in = self.tokens_out = None
+            self.token_facts = {}
         import ai_costs
         c = ai_costs.reported_cost(usage)
         if c is not None:
@@ -184,10 +224,21 @@ class RequestRecord:
             self.note_timings({"timings": usage["timings"]})
         for attr, keys in (("tokens_in", ("prompt_tokens", "input_tokens")), ("tokens_out", ("completion_tokens", "output_tokens"))):
             for k in keys:
-                v = usage.get(k)
-                if isinstance(v, int) and not isinstance(v, bool):
+                v = _count(usage.get(k))
+                if v is not None:
                     setattr(self, attr, v)
                     break
+        # The extra counts some services add (kept on the record only; the column for them lands with "store the facts we will want later"):
+        # prompt tokens read from or written to a cache, and the tokens spent thinking. Whether each is already inside the counts above differs by service.
+        found: set = set()
+        for name, path in _EXTRA_COUNTS:
+            v = usage
+            for part in path:
+                v = v.get(part) if isinstance(v, dict) else None
+            v = _count(v)
+            if v is not None and name not in found:
+                found.add(name)
+                self.token_facts[name] = v
 
     def line(self) -> str:
         """The reply's one log line, written only from the facts above. Parts that aren't known are left out."""
@@ -232,7 +283,14 @@ class RequestRecord:
             parts.append("; ".join(bits))
         if self.skipped:
             parts.append("passed over " + ", ".join(f"{a} ({why})" for a, why in self.skipped[:6]))
-        result = "ok" if self.outcome in (None, "ok") else f"failed ({self.outcome})"
+        if self.outcome in (None, "ok"):
+            result = "ok"
+        elif self.caller_left and self.fail_words:
+            result = f"no answer: {self.fail_words}"          # the caller stopped waiting: not called a failure of the AI's
+        elif self.fail_words:
+            result = f"failed: {self.fail_words}"
+        else:
+            result = f"failed ({self.outcome})"
         if self.status is not None and self.status != 200:
             result += f", status {self.status}"
         parts.append(result)

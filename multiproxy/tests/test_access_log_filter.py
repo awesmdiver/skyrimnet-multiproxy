@@ -32,6 +32,10 @@ class TestSuppressSuccessfulAccessLogsUnit:
         f = proxy_module._SuppressSuccessfulAccessLogs()
         assert f.filter(_access_record(200)) is False
 
+    def test_304_is_suppressed(self, proxy_module):
+        f = proxy_module._SuppressSuccessfulAccessLogs()
+        assert f.filter(_access_record(304)) is False
+
     @pytest.mark.parametrize("status", [404, 500, 301, 204, 101])
     def test_non_200_passes_through(self, proxy_module, status):
         f = proxy_module._SuppressSuccessfulAccessLogs()
@@ -108,3 +112,24 @@ class TestFilterSurvivesRealDictConfig:
         statuses = [r.args[-1] for r in captured]
         assert 200 not in statuses
         assert 404 in statuses
+
+    def test_304_dropped_from_console_and_file_while_200_500_and_other_records_pass(self, proxy_module, tmp_path):
+        """The filter sits on the access logger itself, so it holds for every handler on it (the pretty console and the log file)."""
+        cfg = copy.deepcopy(proxy_module._UVICORN_LOG_CFG)
+        if "file" in cfg.get("handlers", {}):
+            cfg["handlers"]["file"]["filename"] = str(tmp_path / "test-proxy.log")
+        logging.config.dictConfig(cfg)
+        access_logger = logging.getLogger("uvicorn.access")
+        assert "suppress_200" in cfg["loggers"]["uvicorn.access"]["filters"]
+        seen = []
+
+        class _Capture(logging.Handler):
+            def emit(self, record):
+                seen.append(record.getMessage())
+
+        access_logger.addHandler(_Capture())
+        access_logger.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1", "GET", "/stats/speeds?range=today", "1.1", 304)
+        access_logger.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1", "GET", "/boom", "1.1", 500)
+        access_logger.info("not an access line")
+        assert not any(" 304" in m for m in seen)
+        assert any(m.endswith(" 500") for m in seen) and "not an access line" in seen

@@ -1,84 +1,46 @@
-# v4.3.0 — A fresh breeze for every conversation
+# v5.0.0 — A new look and a quick switch
 
-![A cozy, painterly fantasy tavern lit by warm lamplight, featuring a cheerful bard speaking as glowing sound waves and notes float gently through the air.](https://raw.githubusercontent.com/awesmdiver/skyrimnet-multiproxy/master/assets/release-banner-v4-3-0.jpg)
+![A painterly fantasy illustration of gloved hands placing glowing soul gems on a carved rack in a candlelit Nordic hall, with coloured swirls rising from a barrel marked MultiProxy 5.0.](https://raw.githubusercontent.com/awesmdiver/skyrimnet-multiproxy/master/assets/release-banner-v5-0-0.jpg)
 
 ## ✨ What's New
 
-**A new voice, a guide to pick one, and faster first lines.**
+**Pick all your models together, hear lines sooner, and enjoy a fresh look.**
+
+### Quick Switch
+- **Quick Switch:** Pick models for chat, decisions, voice, and speech to text on a new tab right after **Overview**, and swap back anytime with **Undo**.
+- **Classic mode:** Prefer the old way? Choose **Classic** during setup to keep things as they were.
+
+### Routing
+- **A map for every job:** Pick a job in **Routing** to see its first-choice model and backups linked by arrows, plus how often each answered today.
+- **Edit on the map:** Add, reorder, or remove models right on the map, choose **Primary, then backups**, **Take turns**, or **Fastest right now**, and try it with **Test this flow**.
+- **Presets:** Save your whole routing setup as a preset to switch between anytime, or copy a flow to other jobs.
+- **Custom routes:** Create a named route in **Routing** (like "companion") with its own models and backups. Then in SkyrimNet, pick a character under **Characters**, open **Overrides** → **Dialogue Model**, set **Provider** to **MultiProxy** and **Model** to `job/companion`. The route shows who uses it.
 
 ### Voices
-* **Breeze voice:** A new voice that copies a short clip and follows directions on how to speak. English only, free for personal use. Pick how it sounds on the **Voice** tab: **Quickest**, **Standard**, **More natural** or **Most natural**.
-* **Which voice?:** A new link on the **Voice** tab opens a guide. Hear a made-up man and woman in every voice, with no internet needed, then pick one with a click.
-* **Quick first lines:** Characters taking turns no longer wait for their voice to be set up. MultiProxy now gets Breeze and Qwen3-TTS voices ready in the background, and Qwen3-TTS and Chatterbox keep them ready.
-* **New characters mid-game:** A voice SkyrimNet adds while you play now gets its words worked out, and its first lines wait a moment instead of failing.
+- **Streaming voice:** Hear lines start sooner while they are still being made (works only with Breeze, on this PC or another); pick **Streaming voice** on the **Voice** tab and follow the steps to set SkyrimNet to its Inworld voice engine.
+- **New Voice tab:** Pick your voice and how it should sound on a clear card, adjust emotion from **Subtle** to **Dramatic** with **Preview**, and try it with **Test**.
+- **Ready voices:** Your companions and followers (including SeverActions followers) stay ready to speak, and you can pin others or use **Make voice** for someone nearby without a voice.
+- **Fix this voice:** Pick a new voice for someone from their own lines, and restore the old one anytime.
+- **One set of voices per playthrough:** Each playthrough keeps its own characters' voices.
+- **More voice options:** VoxCPM2 and MOSS-TTS Nano join Higgs, Qwen3-TTS, and Breeze.
+- **Speech to text at home:** Talk to NPCs using Qwen3-ASR or Moonshine on your own PC, or use xAI or Inworld.
+- **Better lip sync:** Character mouths now follow streamed lines too.
+- **Talking goes first:** Dialogue and voices go ahead of background work when an AI is busy, so conversations keep flowing.
+
+### Inworld
+- **Shared Inworld key:** Use your Inworld key for chat, decisions, voice, and speech to text.
 
 ### Decisions
-* **Google Decisions:** Google's decision model joins **Who answers decisions** on the **Decisions** tab. It says how sure it is, so the "less than 60% sure" rule works for it. It uses your Gemini key.
+- **More local decision models:** Run d3-nano and d1-3B on your own PC to handle NPC decisions.
 
-### Your PCs
-* **Old graphics driver:** If your NVIDIA driver is too old for MultiProxy's engine, **Overview** and the **Voice** tab now say so in two short steps.
-* **Waiting for a spare PC:** While a spare PC starts, the **Voice** and **Decisions** tabs keep showing the voice or model you chose, with a line like "Waiting for MSI to come online".
-* **Higgs installs again:** New Higgs installs had stopped working, and they work again. Press **Install** on the **Voice** tab once to update an older voice engine.
-* **Courier 1.22:** Press **Update Courier** on your spare PCs to bring them all of this.
+### A fresh look
+- **Cleaner layout:** Every tab now uses clear cards, with a **Status key** on **Overview**, a **Jump to** row on long pages, and a **Glossary** you can filter.
+- **Quick Test:** Try a reply and hear it spoken sentence by sentence, and pick a voice for each character in back-and-forth scenes.
+- **Speeds:** Track AI usage by job and by service.
 
-## 📥 Installation: which files do I need?
+### Good to know
+- **Back up first:** Before you install, read `BACKUP-INSTALL-AND-GO-BACK.txt` in the downloads below. It shows how to back up, install, and go back if you need to. MultiProxy also backs up your settings before the update starts.
+- **Install the new Skyrim mod too:** The new SkyrimNet MultiProxy mod shares speaker and companion info with MultiProxy; setup guides you through installing it, and MultiProxy warns you if it is missing or older than MultiProxy.
+- **Courier:** Press **Update Courier** on your other PCs to update them.
 
-You only need the files for what you are setting up right now. The Courier is only for **additional** devices. You do not need the Courier on the PC where MultiProxy is installed.
-
-| I want to... | Download |
-| :--- | :--- |
-| Run MultiProxy on my Windows gaming PC | `MultiProxy-Setup-4.3.0.exe` |
-| Use a spare Windows PC or laptop (the Courier) | `MultiProxy-Courier-Setup-1.22.exe` (or `MultiProxy-Courier-1.22.zip` to skip the installer) |
-| Run MultiProxy on Linux | `MultiProxy-4.3.0-linux.tar.gz` |
-| Use a spare Linux PC (the Courier) | `MultiProxy-Courier-1.22-linux.tar.gz` |
-| Install the Skyrim mod by hand | `SkyrimNetMultiProxy.zip` |
-| Check a download is not damaged | `SHA256SUMS.txt` |
-
-### Windows: your gaming PC
-1. Download and run `MultiProxy-Setup-4.3.0.exe`, then press Next.
-2. Press **Open folder** and drag the included Skyrim mod into Vortex or Mod Organizer 2 (you can also do this later).
-3. Finish with **Open the dashboard now** ticked so MultiProxy is ready.
-
-### Windows: a spare PC or laptop (the Courier)
-1. On your gaming PC, go to the **Other devices** tab, press **Add a PC**, and copy the address it shows.
-2. On the spare PC, open that address, download the Courier, and run it. Keep the ticked boxes, press Install, and press Yes if Windows asks about the firewall.
-3. On your gaming PC, press **Add** when it asks to let the new PC join.
-
-If you skip the installer, unzip `MultiProxy-Courier-1.22.zip` on the spare PC and double-click **Set up this PC**. An older Courier needs the new installer once, or the **Update Courier** button.
-
-### Linux
-These downloads were tested in Ubuntu 24.04 containers. You need `python3` (version 3.10 or newer).
-
-**MultiProxy:**
-1. Download and unpack the file: `tar -xzf MultiProxy-4.3.0-linux.tar.gz`
-2. Open the `multiproxy` folder in a terminal. Run `./install.sh` and press Enter to keep each default [bracket] answer.
-3. Open the dashboard link it shows at the end (`http://127.0.0.1:8000`).
-
-Skyrim runs under Proton on Linux and cannot start MultiProxy. MultiProxy runs as a background service for SkyrimNet to find. Do not install the Skyrim mod on Linux.
-
-**The Courier on a spare Linux PC:**
-1. Download and unpack the file: `tar -xzf MultiProxy-Courier-1.22-linux.tar.gz`
-2. Open the `multiproxy-courier` folder in a terminal and run `./install.sh`.
-3. Copy the pairing code. On your gaming PC dashboard, go to **Other devices**, find the device, type the code, and press **Pair**.
-
-To check a download is not damaged, run `sha256sum -c SHA256SUMS.txt` in the folder with your files.
-
-## 💬 You told us, we listened
-
-4.3.0 is about voices: you asked for faster first lines, a way to hear a voice before picking it, and a clearer word when something is missing. Keep the ideas coming.
-
-* **Next:** A view to show how large SkyrimNet prompts really are, tested settings for specific jobs, and simpler starting points for common PCs.
-
-Is something still hard to use? [Tell us on GitHub](https://github.com/awesmdiver/skyrimnet-multiproxy/issues).
-
-## 📋 Good to Know
-
-* **How to update:** Run the new installer. Pick your old MultiProxy folder when asked so you keep your settings, then install the new Skyrim mod over the old one in your mod manager.
-* **Second computers:** Older Courier devices need the new installer once, or the **Update Courier** button. After that, updates take one click.
-* **Your home network only:** Your PCs talk over your home network. Messages are not encrypted, so only use MultiProxy on a network you trust.
-* **Linux:** We included an `install.sh` script, but it is only tested on Ubuntu 24.04 containers so far. Reports from a real Linux PC are welcome!
-* **SkyrimNet version:** Quick decisions require SkyrimNet Beta 26 rc2 or newer.
-
-## 💬 Need Help?
-
-Ran into a glitch or have a suggestion? Feel free to [open an issue on GitHub](https://github.com/awesmdiver/skyrimnet-multiproxy/issues)!
+Smaller fixes and polish: runs with no AI service set up (voices or decisions only), clearer messages on AMD and Intel graphics cards, a notice when a new version is out, calmer buttons, and other small fixes.

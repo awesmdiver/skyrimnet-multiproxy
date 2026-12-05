@@ -147,7 +147,7 @@ def test_a_cuda_engine_is_pointed_at_the_card_by_its_uuid():
 
 def test_a_cuda_engine_cannot_use_a_card_that_is_not_nvidia():
     p = gc.plan_for(gc.choice_of(INTEL), CARDS, "cuda-12.4")
-    assert p.automatic and p.env == {} and "can't use Intel(R) Graphics" in p.note
+    assert p.automatic and p.env == {} and "can't use `Intel(R) Graphics`" in p.note
 
 
 def test_a_vulkan_engine_gets_device_with_this_boots_name_found_from_the_engines_own_list():
@@ -172,13 +172,13 @@ def test_two_cards_with_one_name_pick_the_device_whose_memory_is_closest():
 
 def test_an_engine_that_does_not_list_the_card_falls_back_to_automatic_with_a_note():
     p = gc.plan_for(gc.choice_of(NV3060), CARDS, "vulkan", "x", lambda e: [DEVS[0]])
-    assert p.automatic and p.args == [] and "didn't list NVIDIA GeForce RTX 3060" in p.note
-    assert gc.plan_for(gc.choice_of(NV3060), CARDS, "vulkan", None).note.startswith("The software didn't list")
+    assert p.automatic and p.args == [] and "didn't list `NVIDIA GeForce RTX 3060`" in p.note
+    assert gc.plan_for(gc.choice_of(NV3060), CARDS, "vulkan", None).note.startswith("Graphics card not listed · Software didn't list")
 
 
 def test_a_card_that_is_gone_falls_back_to_automatic_and_says_so_by_name():
     p = gc.plan_for({"id": "GPU-gone", "name": "NVIDIA GeForce GTX 1080", "memoryGb": 8.0}, CARDS, "cuda-13.4")
-    assert p.automatic and p.env == {} and p.note == "The graphics card you chose (NVIDIA GeForce GTX 1080) isn't in this device anymore, so Automatic is used."
+    assert p.automatic and p.env == {} and p.note == "Graphics card unavailable · Chosen card (`NVIDIA GeForce GTX 1080`) isn't in this device anymore, so **Automatic** is used."
 
 
 def test_a_processor_only_engine_cannot_use_a_card_so_it_is_automatic_with_a_note():

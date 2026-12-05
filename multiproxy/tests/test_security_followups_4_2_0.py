@@ -81,6 +81,7 @@ def test_runtime_for_rebuilds_a_stale_cache_instead_of_using_it(tmp_path, monkey
     # one that carries the pin is reused
     (dest / f"python{ib.PY_TAG}.zip").write_bytes(b"")
     (dest / ib.RUNTIME_PIN_FILE).write_text(ib.runtime_pin(), encoding="utf-8")
+    ib.record_runtime(dest)          # (and the list of the files it was made with: without it the saved copy can't be checked)
     built.clear()
     ib.runtime_for("multiproxy")
     assert built == []

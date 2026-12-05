@@ -19,7 +19,7 @@ def setup(app: FastAPI, remotes) -> None:
     async def copilot_pc_action(action: str, request: Request):
         """install | update | cancel | signin | cancelsignin | signout | test | uninstall for Copilot on that device: {"id": "<PC>"}."""
         if action not in ACTIONS:
-            return JSONResponse({"detail": "That isn't something Copilot can do on another device."}, status_code=404)
+            return JSONResponse({"detail": "Not supported on remote · Copilot can't do that action on another device."}, status_code=404)
         data = await request.json()
         try:
             return await remotes.courier_copilot(str(data.get("id", "")), action)

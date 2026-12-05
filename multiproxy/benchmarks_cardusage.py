@@ -8,7 +8,7 @@ Where the numbers come from:
   call for the program names. The card's own total and use come from `nvidia-smi --query-gpu=memory.used,memory.total`.
 - Linux (NVIDIA): `nvidia-smi --query-compute-apps=pid,process_name,used_memory` (only programs that compute on the card; a desktop or a game is not in that list, and so is not drawn).
 
-The size drawn for a program is its DEDICATED memory (what it holds on the card). Its shared memory (graphics memory kept in the computer's main memory) is kept beside it as `shared_mb`.
+The size drawn for a program is its DEDICATED memory (what it holds on the card; on Windows, Skyrim's is `gpu_counters`' `own_mb`, any other program's what Windows charges to it). Its shared memory (graphics memory kept in the computer's main memory) is kept beside it as `shared_mb`.
 
 Program names are for the person's own screen and own saved results only: `OTHER_FILE` is written next to a run's files but is NOT one of the files a Courier hands back (`RESULT_FILES`
 in benchmarks_remote_plan), and `strip_names` is the one function an export or a send goes through.
@@ -120,7 +120,9 @@ def group_programs(per_pid: dict, names: dict, skip_pids=(), card_total_mb: Opti
         if pid in skip:
             continue
         exe = names.get(pid)
-        mb = v.get("dedicated_mb")
+        mb = v.get("own_mb") if (exe or "").lower() in _SKYRIM else None          # the game makes its own memory (gpu_counters.own_mb); any other program: what is charged to it
+        if mb is None:
+            mb = v.get("dedicated_mb")
         if not exe or mb is None or mb <= 0 or (card_total_mb and mb > card_total_mb):
             continue
         name = plain_name(exe)

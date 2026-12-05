@@ -79,7 +79,7 @@ async def test_direct_raises_clean_error_when_cli_missing(proxy_module):
             model="gemini-3.8-flash-low", max_tokens=100,
         )
     assert exc.value.status_code == 500
-    assert "Google Antigravity is not installed" in exc.value.detail
+    assert "Google Antigravity isn't installed" in exc.value.detail
     assert "Check Help" in exc.value.detail
 
 
@@ -253,7 +253,7 @@ async def test_streaming_raises_clean_error_when_cli_missing(proxy_module):
             )
         ]
     assert exc.value.status_code == 500
-    assert "Google Antigravity is not installed" in exc.value.detail
+    assert "Google Antigravity isn't installed" in exc.value.detail
 
 
 @pytest.mark.asyncio
@@ -670,4 +670,4 @@ class TestGeminicliEndToEnd:
             "messages": [{"role": "user", "content": "hi"}],
         })
         assert r.status_code == 500
-        assert "Google Antigravity is not installed" in r.json()["error"]["message"]
+        assert "Google Antigravity isn't installed" in r.json()["error"]["message"]

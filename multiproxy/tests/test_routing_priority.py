@@ -216,55 +216,29 @@ async def test_with_an_ai_that_does_one_at_a_time_dialogue_goes_ahead_of_a_waiti
 
 
 @pytest.mark.asyncio
-async def test_the_player_can_put_the_diary_first_and_the_line_follows(env):
+async def test_the_player_can_put_the_diary_first_and_the_line_follows_it_among_background_jobs(env):
+    # Voice goes first (5.0, 2026-12-04): talking always goes before background work, so a saved order that puts the diary first orders the background jobs only.
     cfg = env.pm._load_config()
     cfg["routing"]["priority"] = ["DiaryGeneration", "dialogue"]
     env.pm._save_config(cfg)
     first = asyncio.create_task(env.client.post("/v1/chat/completions", json=chat("memory", "blocker")))
     await asyncio.sleep(0.12)
+    memory = asyncio.create_task(env.client.post("/v1/chat/completions", json=chat("memory", "memory entry")))
+    await asyncio.sleep(0.05)
     dialogue = asyncio.create_task(env.client.post("/v1/chat/completions", json=chat("dialogue", "spoken line")))
     await asyncio.sleep(0.05)
     diary = asyncio.create_task(env.client.post("/v1/chat/completions", json=chat("DiaryGeneration", "diary entry")))
-    await asyncio.gather(first, diary, dialogue)
-    assert env.ai.started == ["blocker", "diary entry", "spoken line"]
+    await asyncio.gather(first, memory, diary, dialogue)
+    assert env.ai.started == ["blocker", "spoken line", "diary entry", "memory entry"]
 
 
 @pytest.mark.asyncio
-async def test_the_endpoint_and_the_tab_carry_the_order_and_save_it(env):
+async def test_the_older_call_still_carries_the_order_and_saves_it(env):
     g = (await env.client.get("/config/routing")).json()
     assert g["settings"]["aging_s"] == 5.0 and g["priority"][:4] == ["dialogue", "combat", "decisions", "vision"]
     p = await env.client.post("/config/routing", json={**g["settings"], "priority": ["meta", "dialogue"], "aging_s": 10})
     v = p.json()
     assert v["settings"]["priority"] == ["meta", "dialogue"] and v["settings"]["aging_s"] == 10.0 and v["priority"][:2] == ["meta", "dialogue"]
-    page = (await env.client.get("/")).text
-    assert "When a model is busy, the game" in page and "Priority when busy" in page and "What goes first" not in page and "rtPriorityCard" in page
 
 
 # ---- the card's script -----------------------------------------------------------------------------------------------------------------------------------
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_card_reorders_by_arrow_and_by_drop_and_keeps_jobs_that_are_not_drawn(tmp_path):
-    from tests.test_routing_tab import HARNESS
-    import routing_ui
-    script = HARNESS.replace("hows: [{ id: 'order'", "priority: ['dialogue', 'hidden_job', 'memory', 'meta', 'narrative_engine_composer'], hows: [{ id: 'order'") + routing_ui.ROUTING_JS + r"""
-rtView = view;
-view.settings.aging_s = 5; view.settings.priority = [];
-(async () => {
-  console.log(JSON.stringify(rtPrioItems()));
-  await rtPrioMove(1, -1);                                          // memory earlier than dialogue? (index 1 is memory) -> memory first
-  await rtPrioMove(0, -1);                                          // the first can't go earlier: nothing sent
-  rtPDrag = 2; await rtPDrop({ preventDefault() {} }, 0);           // the 3rd dropped on the 1st goes to the front
-  await rtSetAging('10');
-  console.log(JSON.stringify(posts.map(p => ({ priority: p.priority, aging: p.aging_s }))));
-})();
-"""
-    f = tmp_path / "h.js"
-    f.write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    lines = r.stdout.strip().splitlines()
-    assert json.loads(lines[0]) == ["memory", "meta", "narrative_engine_composer"], "only the jobs the tab draws are reordered"
-    posts = json.loads(lines[-1])
-    assert len(posts) == 3, "the move that can't happen sent nothing"
-    assert posts[0]["priority"][-1] == "hidden_job", "a job that isn't drawn keeps its place, after the ones that are"
-    assert posts[2]["aging"] == 10

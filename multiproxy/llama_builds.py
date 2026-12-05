@@ -76,22 +76,22 @@ def files_for(release: dict, kind: str, system: str) -> list[tuple[str, int, str
     Raises BuildError with a plain reason when the release does not hold it, or does not publish a checksum for a file."""
     patterns = SYSTEMS.get(system, {}).get(kind)
     if not patterns:
-        raise BuildError("That version isn't available for this computer.")
+        raise BuildError("Version not available · That version isn't available for this computer.")
     tag = str(release.get("tag_name") or "")
     if not build_number(tag):
-        raise BuildError("That isn't a numbered build.")
+        raise BuildError("Invalid build version · That isn't a numbered build.")
     assets = [a for a in (release.get("assets") or []) if isinstance(a, dict)]
     out = []
     for pat in patterns:
         rx = re.compile("^" + pat.replace("{b}", re.escape(tag)) + "$")
         hit = [a for a in assets if rx.match(str(a.get("name") or ""))]
         if len(hit) != 1:
-            raise BuildError(f"{tag} doesn't have the {kind} version for this computer.")
+            raise BuildError(f"Build version unavailable · `{tag}` doesn't have the {kind} version for this computer.")
         a = hit[0]
         size = a.get("size")
         m = DIGEST.match(str(a.get("digest") or ""))
         if not isinstance(size, int) or size <= 0 or not m:
-            raise BuildError(f"{tag} doesn't list a safety check for {a['name']}, so it wasn't used.")
+            raise BuildError(f"Missing safety check · `{tag}` doesn't list a safety check for `{a['name']}`, so it wasn't used.")
         out.append((a["name"], size, m.group(1)))
     return out
 

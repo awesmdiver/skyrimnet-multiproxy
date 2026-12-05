@@ -19,7 +19,8 @@ MODELS_CSS = r"""
   /* Models tab -- md-* classes; the ov-table / ov-fixed table, the ov-dot dots, lm-* text and the op-modal pop-up are reused */
   .md-pick { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 12px }
   .md-table { table-layout:fixed; width:100% }
-  .md-table col.c-size { width:6rem } .md-table col.c-used { width:14rem } .md-table col.c-st { width:8.5rem } .md-table col.c-act { width:13.5rem }
+  .md-table col.c-size { width:6rem } .md-table col.c-used { width:14rem } .md-table col.c-st { width:11.5rem } .md-table col.c-act { width:13.5rem }
+  .md-table col.c-note { width:22rem }
   .md-table td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .md-table td.md-act { overflow:visible; text-align:right }
   .md-table th.md-act { text-align:right }
@@ -28,28 +29,59 @@ MODELS_CSS = r"""
   .md-slot button { min-width:5.5rem }
   .md-own { color:var(--muted); font-size:0.78rem }
   .md-foot { margin:10px 0 0; display:flex; gap:12px; flex-wrap:wrap; align-items:center; color:var(--muted); font-size:0.85rem }
+  .md-files-head { margin-bottom:14px }
   .md-note { color:var(--muted); font-size:0.85rem; margin:8px 0 0 }
   .md-st { white-space:nowrap }
+  /* One card (2026-11-24, design/mockup-models-page.html): the Speeds card, header, count, tag and table styles (sk-*) and lc-* are reused; only what is new is here */
+  .md-top { display:flex; align-items:center; justify-content:space-between; gap:10px 16px; flex-wrap:wrap; margin:0 0 12px }
+  .md-seg { display:inline-flex; gap:4px; flex-wrap:wrap; padding:3px; border:1px solid var(--line); border-radius:10px; background:var(--panel) }
+  .md-seg button { display:inline-flex; align-items:center; gap:7px; border:1px solid transparent; background:transparent; color:var(--muted); border-radius:8px; padding:4px 12px; font:inherit; font-size:0.85rem; cursor:pointer }
+  .md-seg button:hover { color:var(--text) }
+  .md-seg button.on { border-color:var(--accent); color:var(--text); font-weight:600 }
+  .md-seg button:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+  .md-seg .md-n { color:var(--muted); font-size:0.78rem; font-variant-numeric:tabular-nums }
+  .md-card .sk-table td.num, .md-card .sk-table th.num { font-variant-numeric:tabular-nums }
+  .md-card .sk-table td { vertical-align:middle }
+  .md-kind { margin-left:8px }
+  .md-used { margin:0 6px 0 0; cursor:pointer; font:inherit; font-size:0.75rem; color:var(--text) }
+  .md-used:hover, .md-used:focus-visible { border-color:var(--accent) }
+  span.md-used { cursor:default; color:var(--muted) }
+  tr.md-dim { opacity:0.72; transition:opacity .15s }
+  tr.md-dim:hover, tr.md-dim:focus-within { opacity:1 }
+  .md-slot { width:6.5rem } .md-slot button { min-width:6rem }
+  .md-card .md-foot { margin:0; padding:11px 16px; background:var(--panel2, var(--bg)); border-top:1px solid var(--line) }
+  .md-card .md-foot code { font-size:0.74rem; padding:1px 7px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--accent-text) }
+  .md-card .md-note { padding:0 16px 12px }
 """
 
 MODELS_JS = r"""// ---------------- Models tab (every downloaded model on each PC) ----------------
 const MD_WORDS = {
   heads: { model: 'Model', size: 'Size', used: 'Used by', status: 'Status' },
   notUsed: 'Not used', ownTag: '(your file)',
-  start: 'Start', stop: 'Stop', remove: 'Remove', add: 'Add', del: 'Delete',
-  folder: 'Models folder:', openFolder: 'Open folder',
+  start: 'Start', stop: 'Shut down', remove: 'Remove', add: 'Add', del: 'Delete',
+  removeTip: 'Takes it out of MultiProxy. You choose whether the files stay on this PC.', delTip: 'Deletes the files from this PC.',
+  kinds: { chat: 'Chat', decision: 'Decisions', voice: 'Voice', engine: 'Engine' },
+  filters: { all: 'All', added: 'Added', notAdded: 'Not added' }, addModel: '+ Add model', cardTitle: 'Downloaded models',
+  folder: 'Models folder', openFolder: 'Open folder',
   usedFree: (used, free, drive) => (used ? used + ' used, ' : '') + (free ? free + ' free' + (drive ? ' on ' + drive : '') : ''),
-  runnerInUse: 'MultiProxy is using this engine right now.',
+  runnerInUse: 'Engine still in use · MultiProxy is using this engine right now.',          // Gemini's words (2026-12-04), "Lead-in · details" (a hover: shown as plain words)
+  filesTitle: total => 'Engine and download files' + (total ? ', ' + total : ''), show: 'Show', hide: 'Hide', filesHead: 'File', noteHead: 'Note',
+  filesFolder: 'Downloads folder:', deleteUnused: 'Delete all unused',
+  deleteUnusedAsk: size => 'Delete unused files? · Frees ' + size + ' and can\u2019t be undone. Files used by an installed model or engine aren\u2019t touched.',
+  deleteUnusedGo: 'Delete files',
   noModels: 'No models are downloaded on this PC yet.',
-  offline: 'This PC is offline.',
+  offline: 'This PC is offline',
 };
-let mdSt = null, mdTimer = null, mdPc = 'this', mdErr = '', mdBusy = false;
+let mdSt = null, mdTimer = null, mdPc = 'this', mdErr = '', mdBusy = false, mdFilesOpen = false, mdFilter = 'all';
 function mdOpened() { mdLoad(); if (!mdTimer) mdTimer = setInterval(mdLoad, 5000); }
 function mdClosed() { if (mdTimer) { clearInterval(mdTimer); mdTimer = null; } }
+let mdLoading = false;
 async function mdLoad() {
-  if (mdBusy) return;
-  try { mdSt = await (await fetch('/config/models-tab')).json(); } catch (e) { return; }
-  mdRender();
+  if (mdBusy || mdLoading) return;                           // (a slow answer is never joined by a new request every 5 s)
+  mdLoading = true;
+  try { mdSt = await (await fetchWithin('/config/models-tab')).json(); } catch (e) { mdLoading = false; if (!mdSt) (typeof reportDrawFailure === 'function' && reportDrawFailure('models', e, 'mdBody', "🛑 Couldn't load models · Couldn't read the models. Check that MultiProxy is still running.")); return; }
+  mdLoading = false;
+  try { mdRender(); } catch (e) { (typeof reportDrawFailure === 'function' && reportDrawFailure('models', e, 'mdBody', "🛑 Couldn't load models · Couldn't read the models. Check that MultiProxy is still running.")); }
 }
 // After any action: ask the page again, and the Local device tab too if it is there (the same list is drawn on both).
 async function mdAct(fn) {
@@ -61,13 +93,29 @@ async function mdAct(fn) {
 }
 // "Dialogue, Actions, Memory" for three or fewer; "Dialogue, Actions and 8 more" for a long list (the full list is the hover).
 function mdNames(list) { return list.length <= 3 ? list.join(', ') : list.slice(0, 2).join(', ') + ' and ' + (list.length - 2) + ' more'; }
+// Where a job's tab is: Quick decisions and Voice have their own; every other job is set on the Routing tab (it falls back to the Overview while Quick Switch hides Routing).
+function mdUsedTab(n) { return n === 'Quick decisions' ? 'decisions' : (n === 'Voice' ? 'voice' : 'routing'); }
 function mdUsedCell(r) {
-  if (!(r.usedBy || []).length) return '<td><span class="soft">' + esc(MD_WORDS.notUsed) + '</span></td>';
-  return '<td title="' + esc(r.usedBy.join(', ')) + '">' + esc(mdNames(r.usedBy)) + '</td>';
+  const u = r.usedBy || [];
+  if (!u.length) return '<td><span class="soft">' + esc(MD_WORDS.notUsed) + '</span></td>';
+  const tag = n => '<button type="button" class="sk-tag md-used" title="Open the ' + esc(n) + ' settings" onclick="showMainTab(\'' + mdUsedTab(n) + '\')">' + esc(n) + '</button>';
+  return '<td title="' + esc(u.join(', ')) + '">' + u.slice(0, 2).map(tag).join('') + (u.length > 2 ? '<span class="sk-tag md-used">+' + (u.length - 2) + '</span>' : '') + '</td>';
 }
+// The kind of a model, from what it is (the row's own kind, or what a kept download is for): a chat model, the decision model, a voice model, or an engine build.
+function mdKind(r) {
+  if (r.kind === 'decision' || (r.kind === 'kept-dl' && r.what === 'decision')) return 'decision';
+  if (r.kind === 'voice' || (r.kind === 'kept-dl' && r.what === 'voice')) return 'voice';
+  if (r.kind === 'llama-runner') return 'engine';
+  return 'chat';
+}
+function mdIsAdded(r) { return r.kind !== 'kept' && r.kind !== 'kept-dl'; }
 function mdLevel(s) { return s === 'running' || s === 'inuse' ? 'ok' : (s === 'loading' ? 'warn' : (s === 'error' ? 'bad' : 'off')); }
 // The first button (Start / Stop / Add) and the second (Remove / Delete) each have a fixed slot, so they line up down the table.
-function mdBtn(label, onclick, primary, off) { return '<button class="' + (primary ? 'primary' : 'ghost') + '"' + (off ? ' disabled title="' + esc(LM_OFF.hover) + '"' : '') + ' onclick="' + onclick + '">' + esc(label) + '</button>'; }
+function mdBtn(label, onclick, primary, off) {
+  const danger = label === MD_WORDS.remove || label === MD_WORDS.del || label === MD_WORDS.stop;
+  const tip = off ? LM_OFF.hover : (label === MD_WORDS.remove ? MD_WORDS.removeTip : (label === MD_WORDS.del ? MD_WORDS.delTip : ''));
+  return '<button class="ghost' + (danger ? ' lc-del' : '') + '"' + (off ? ' disabled' : '') + (tip ? ' title="' + esc(tip) + '"' : '') + ' onclick="' + onclick + '">' + esc(label) + '</button>';
+}
 function mdActions(pc, r) {
   const q = s => "'" + jsq(s) + "'";
   let a = '', b = '';
@@ -76,7 +124,7 @@ function mdActions(pc, r) {
     b = mdBtn(MD_WORDS.del, 'mdDeleteKept(' + q(r.id) + ', ' + q(r.name) + ', ' + q(r.sizeText || '') + ')');
   } else if (r.kind === 'llama-runner') {        // a llama.cpp runner build: the one in use is greyed (it can't be deleted from here)
     b = r.canDelete ? mdBtn(MD_WORDS.del, 'mdDeleteRunner(' + q(r.dirName) + ', ' + q(r.name) + ', ' + q(r.sizeText || '') + ')')
-      : '<button class="ghost" disabled title="' + esc(MD_WORDS.runnerInUse) + '">' + esc(MD_WORDS.del) + '</button>';
+      : '<button class="ghost lc-del" disabled title="' + esc(MD_WORDS.runnerInUse) + '">' + esc(MD_WORDS.del) + '</button>';
   } else if (r.kind === 'kept-dl' || r.kind === 'runner' || r.kind === 'orphan') {        // a download in the kept store: a decision or voice model (Add + Delete), a runner or a leftover file (Delete)
     if (r.kind === 'kept-dl') a = mdBtn(MD_WORDS.add, 'mdAddDownload(' + q(r.what) + ', ' + q(r.modelKey) + ')', true);
     b = mdBtn(MD_WORDS.del, 'mdDeleteDownload(' + q(r.names.join('|')) + ', ' + q(r.name) + ', ' + q(r.sizeText || '') + ', ' + q((r.usedBy || []).join('|')) + ')');
@@ -90,25 +138,68 @@ function mdActions(pc, r) {
   return '<td class="md-act"><div class="md-slots"><div class="md-slot">' + a + '</div><div class="md-slot">' + b + '</div></div></td>';
 }
 function mdRow(pc, r) {
-  return '<tr><td title="' + esc(r.name) + '"><b>' + esc(r.name) + '</b>' + (r.kind === 'own' ? ' <span class="md-own">' + esc(MD_WORDS.ownTag) + '</span>' : '') + '</td>' +
-    '<td>' + (r.sizeText ? esc(r.sizeText) : '<span class="soft">-</span>') + '</td>' + mdUsedCell(r) +
+  const k = mdKind(r);
+  return '<tr' + (mdIsAdded(r) ? '' : ' class="md-dim"') + '><td title="' + esc(r.name) + '"><b>' + esc(r.name) + '</b><span class="sk-tag md-kind" data-kind="' + k + '">' + esc(MD_WORDS.kinds[k]) + '</span>' +
+    (r.kind === 'own' ? ' <span class="md-own">' + esc(MD_WORDS.ownTag) + '</span>' : '') + '</td>' +
+    '<td class="num">' + (r.sizeText ? esc(r.sizeText) : '<span class="soft">-</span>') + '</td>' + mdUsedCell(r) +
     '<td class="md-st" title="' + esc(r.word) + '">' + ovDot(mdLevel(r.status)) + esc(r.word) + '</td>' + mdActions(pc, r) + '</tr>';
 }
+function mdFilterBar(rows) {
+  const n = { all: rows.length, added: rows.filter(mdIsAdded).length, notAdded: rows.filter(r => !mdIsAdded(r)).length };
+  const key = { all: 'all', added: 'added', notAdded: 'notadded' };
+  return '<span class="md-seg" role="group" aria-label="Filter the list">' + Object.keys(key).map(f =>
+    '<button type="button" class="' + (mdFilter === key[f] ? 'on' : '') + '" aria-pressed="' + (mdFilter === key[f]) + '" onclick="mdSetFilter(\'' + key[f] + '\')">' + esc(MD_WORDS.filters[f]) + ' <span class="md-n">' + n[f] + '</span></button>').join('') + '</span>';
+}
+function mdSetFilter(f) { mdFilter = f; mdRender(); }
 function mdTable(pc) {
   const rows = pc.rows || [];
-  let h = '<table class="ov-table md-table"><colgroup><col><col class="c-size"><col class="c-used"><col class="c-st"><col class="c-act"></colgroup><tr><th>' + esc(MD_WORDS.heads.model) + '</th><th>' + esc(MD_WORDS.heads.size) +
+  const shown = rows.filter(r => mdFilter === 'all' || (mdFilter === 'added') === mdIsAdded(r));
+  let h = '<div class="sk-card md-card"><div class="sk-ch"><h3 class="sk-ct">' + esc(MD_WORDS.cardTitle) + ' · ' + esc(pc.name) + '</h3><span class="sk-count">' + rows.length + '</span><span class="lc-grow"></span>' + (rows.length ? mdFilterBar(rows) : '') + '</div>';
+  h += '<table class="sk-table md-table"><colgroup><col><col class="c-size"><col class="c-used"><col class="c-st"><col class="c-act"></colgroup><tr><th>' + esc(MD_WORDS.heads.model) + '</th><th class="num">' + esc(MD_WORDS.heads.size) +
     '</th><th>' + esc(MD_WORDS.heads.used) + '</th><th>' + esc(MD_WORDS.heads.status) + '</th><th class="md-act"></th></tr>';
-  for (const r of rows) h += mdRow(pc, r);
+  for (const r of shown) h += mdRow(pc, r);
   h += '</table>';
-  if (!rows.length) h += '<div class="md-note">' + esc(pc.online === false ? MD_WORDS.offline : MD_WORDS.noModels) + '</div>';
-  if (pc.note) h += '<div class="md-note">' + esc(pc.note) + '</div>';
+  if (!rows.length) h += '<div class="md-note">' + (pc.online === false ? mpWarnText(MD_WORDS.offline) : esc(MD_WORDS.noModels)) + '</div>';
+  if (pc.note) { const p = mpWarnParts(pc.note); h += '<div class="md-note">' + (p.lead && p.rest ? '<b>' + esc(p.lead) + '</b> ' + esc(p.rest) : esc(pc.note)) + '</div>'; }          // a plain status (no amber): its lead-in in bold
   if (pc.folder || pc.freeBytes || pc.usedBytes) {
     const fmt = n => n ? lmFmt(n) : '';
     h += '<div class="md-foot">' + (pc.folder ? '<span>' + esc(MD_WORDS.folder) + ' <code>' + esc(pc.folder) + '</code></span>' : '') +
       (pc.this && pc.folder ? '<button class="ghost" onclick="mdOpenFolder()">' + esc(MD_WORDS.openFolder) + '</button>' : '') +
       '<span>' + esc(MD_WORDS.usedFree(fmt(pc.usedBytes), fmt(pc.freeBytes), pc.drive)) + '</span></div>';
   }
+  return h + mdFiles(pc) + '</div>';
+}
+// + Add model: this PC's Pick a model card on Local device; another PC's own card on Other devices.
+function mdAddModel(id) {
+  if (id === 'this') { showMainTab('local'); setTimeout(() => { const el = document.getElementById('lmPick') || document.getElementById('localCard'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80); return; }
+  showMainTab('other');
+  if (typeof opOpenAt === 'function') opOpenAt(id);
+}
+// "Engine and download files": closed by default, one line with the total; opened it lists the kept downloads that are not models (engine builds, leftovers).
+function mdFilesRow(pc, r) {
+  const q = s => "'" + jsq(s) + "'";
+  return '<tr><td title="' + esc(r.name) + '"><b>' + esc(r.name) + '</b></td><td>' + (r.sizeText ? esc(r.sizeText) : '<span class="soft">-</span>') + '</td>' +
+    '<td title="' + esc(r.note || '') + '">' + esc(r.note || '') + '</td><td class="md-st" title="' + esc(r.word) + '">' + ovDot(mdLevel(r.status)) + esc(r.word) + '</td>' +
+    '<td class="md-act"><div class="md-slots"><div class="md-slot"></div><div class="md-slot">' +
+    mdBtn(MD_WORDS.del, 'mdDeleteDownload(' + q(r.names.join('|')) + ', ' + q(r.name) + ', ' + q(r.sizeText || '') + ', ' + q((r.usedBy || []).join('|')) + ')') + '</div></div></td></tr>';
+}
+function mdFiles(pc) {
+  const f = pc.files;
+  if (!pc.this || !f || !(f.rows || []).length) return '';
+  const toggle = '<button type="button" class="ghost" onclick="mdToggleFiles()">' + esc(mdFilesOpen ? MD_WORDS.hide : MD_WORDS.show) + '</button>';
+  let h = '<div class="md-foot md-files-head"><b>' + esc(MD_WORDS.filesTitle(f.totalText)) + '</b>' + toggle + '</div>';
+  if (!mdFilesOpen) return h;
+  h += '<table class="sk-table md-table"><colgroup><col><col class="c-size"><col class="c-note"><col class="c-st"><col class="c-act"></colgroup><tr><th>' + esc(MD_WORDS.filesHead) + '</th><th>' + esc(MD_WORDS.heads.size) +
+    '</th><th>' + esc(MD_WORDS.noteHead) + '</th><th>' + esc(MD_WORDS.heads.status) + '</th><th class="md-act"></th></tr>';
+  for (const r of f.rows) h += mdFilesRow(pc, r);
+  h += '</table><div class="md-foot">' + (f.folder ? '<span>' + esc(MD_WORDS.filesFolder) + ' <code>' + esc(f.folder) + '</code></span><button class="ghost" onclick="mdOpenDownloads()">' + esc(MD_WORDS.openFolder) + '</button>' : '') +
+    ((f.unusedNames || []).length ? '<button class="ghost" onclick="mdDeleteUnused(' + "'" + jsq(f.unusedText || '') + "'" + ')">' + esc(MD_WORDS.deleteUnused) + '</button>' : '') + '</div>';
   return h;
+}
+function mdToggleFiles() { mdFilesOpen = !mdFilesOpen; mdRender(); }
+function mdOpenDownloads() { mdAct(() => lmPost('/config/settings/open-folder', { what: 'downloads' })); }
+function mdDeleteUnused(sizeText) {
+  ownAsk(MD_WORDS.deleteUnusedAsk(sizeText), MD_WORDS.deleteUnusedGo, { lead: true }).then(ok => { if (ok) mdAct(() => lmPost('/config/models-tab/delete-unused-downloads', {})); });
 }
 function mdRender() {
   const box = document.getElementById('mdBody');
@@ -116,10 +207,12 @@ function mdRender() {
   const pcs = mdSt.pcs || [];
   if (!pcs.some(p => p.id === mdPc)) mdPc = 'this';
   let h = '';
-  if (pcs.length > 1) h += '<div class="md-pick">' + pcs.map(p => '<button class="' + (p.id === mdPc ? 'primary' : 'ghost') + '" onclick="mdPick(\'' + jsq(p.id) + '\')">' + esc(p.name) + '</button>').join('') + '</div>';
   const pc = pcs.find(p => p.id === mdPc);
+  h += '<div class="md-top">' + (pcs.length > 1 ? '<span class="md-seg" role="group" aria-label="Choose a PC">' + pcs.map(p => '<button type="button" class="' + (p.id === mdPc ? 'on' : '') + '" aria-pressed="' + (p.id === mdPc) +
+    '" onclick="mdPick(\'' + jsq(p.id) + '\')">' + ovDot(p.online === false ? 'bad' : 'ok') + esc(p.name) + ' <span class="md-n">' + (p.rows || []).length + '</span></button>').join('') + '</span>' : '<span></span>') +
+    '<button class="ghost" onclick="mdAddModel(\'' + (pc ? jsq(pc.id) : 'this') + '\')">' + esc(MD_WORDS.addModel) + '</button></div>';
   if (pc) h += mdTable(pc);
-  if (mdErr) h += '<div class="lm-err">' + esc(mdErr) + '</div>';
+  if (mdErr) h += mpWarn(mdErr, { err: true, cls: 'lm-err' });
   box.innerHTML = h;
 }
 function mdPick(id) { mdPc = id; mdRender(); }

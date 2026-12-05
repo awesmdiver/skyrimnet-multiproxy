@@ -25,7 +25,7 @@ def test_the_fourth_choice_has_the_asked_for_words_and_the_same_row_look():
 
 
 def test_the_skip_row_comes_after_the_versions_and_the_button_becomes_skip_while_it_is_picked():
-    assert LM.index("h += lmSkipOption();") > LM.index("lmEngineOption(o);")
+    assert LM.index("body += lmSkipOption();") > LM.index("body += lmEngineOption(o);")          # (the box is built in `body` now)
     assert "(lmSkipPicked ? '<button onclick=\"lmSetSkip(true)\">' + esc(LM_SKIP_WORDS.button)" in LM
     assert "button: 'Skip'" in LM and "lmDownloadEngine()\">Download</button>" in LM, "Download stays for the real versions"
 

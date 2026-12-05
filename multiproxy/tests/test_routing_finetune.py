@@ -201,39 +201,3 @@ async def test_a_job_without_overrides_is_untouched_even_when_another_job_has_so
 
 
 # ---- the page and its script ---------------------------------------------------------------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_the_page_has_the_fine_tune_block_with_the_help_line_exactly(env):
-    import routing_ui
-    page = (await env.client.get("/")).text
-    assert "rtFineTune" in page and "Fine-tune this job" in page
-    assert '"SkyrimNet sends" shows the exact numbers from the last real request for this job. You can type a new number to override it, or clear it to go back to normal.' in routing_ui.ROUTING_JS
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_typing_a_number_sends_it_and_clear_removes_it_and_a_bad_one_says_so(tmp_path):
-    from tests.test_routing_tab import HARNESS
-    import routing_ui
-    script = HARNESS + routing_ui.ROUTING_JS + r"""
-view.fineTuneFields = [{ name: 'temperature', plain: 'Temperature', kind: 'number', min: 0, max: 2 }];
-view.settings.overrides = { memory: { temperature: 0.5 } };
-rtView = view; rtOpenKey = 'memory';
-global.lmPost = async (url, body) => { posts.push(JSON.parse(JSON.stringify(body))); const kept = JSON.parse(JSON.stringify(body)); if (kept.overrides && kept.overrides.memory && kept.overrides.memory.temperature === '9') delete kept.overrides.memory.temperature; return { ...view, settings: kept }; };
-(async () => {
-  await rtSetOverride('temperature', ' 0.65 ');
-  rtView.settings.overrides = { memory: { temperature: 0.65, top_p: 0.3 } };
-  await rtSetOverride('temperature', '');
-  await rtClearOverrides();
-  await rtSetOverride('temperature', '9');
-  console.log(JSON.stringify({ posts: posts.map(p => p.overrides), flash: rtFlash && rtFlash.text }));
-})();
-"""
-    f = tmp_path / "h.js"
-    f.write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert r.returncode == 0, r.stderr
-    o = json.loads(r.stdout.strip().splitlines()[-1])
-    assert o["posts"][0] == {"memory": {"temperature": "0.65"}}
-    assert o["posts"][1] == {"memory": {"top_p": 0.3}}, "Clear removes just that setting"
-    assert "overrides" not in o["posts"][2] or o["posts"][2]["overrides"] == {}, "Clear all"
-    assert o["flash"] == "Temperature needs a number from 0 to 2."

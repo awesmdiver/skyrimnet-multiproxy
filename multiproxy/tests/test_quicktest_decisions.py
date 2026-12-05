@@ -74,15 +74,15 @@ def test_answers_read_the_way_a_person_reads_them():
 def test_unavailable_choices_say_why_and_a_press_does_nothing(proxy_module, test_client, no_keys):
     o = test_client.get("/quicktest/decision/options").json()
     by = {c["id"]: c for c in o["choices"]}
-    assert [c["id"] for c in o["choices"]] == ["local", "typesafe", "nanogpt", "ollama", "perplexity", "google", "setup"] and len(o["scenarios"]) == 4
-    assert by["google"]["reason"] == "You haven't added a Google (Gemini) key, so this choice is turned off."
-    assert by["typesafe"]["reason"] == "You haven't added a TypeSafe key, so this choice is turned off."
-    assert by["nanogpt"]["reason"] == "You haven't added a Nano-GPT key, so this choice is turned off."
-    assert by["local"]["reason"] in ("The local model isn't installed, so that choice is off.", "The local model isn't running, so that choice is off.")
+    assert [c["id"] for c in o["choices"]] == ["local", "typesafe", "nanogpt", "ollama", "perplexity", "google", "inworld", "setup"] and len(o["scenarios"]) == 4
+    assert by["google"]["reason"] == "Google key needed · No Google (Gemini) key is added, so this choice is turned off."
+    assert by["typesafe"]["reason"] == "TypeSafe key needed · No TypeSafe key is added, so this choice is turned off."
+    assert by["nanogpt"]["reason"] == "Nano-GPT key needed · No Nano-GPT key is added, so this choice is turned off."
+    assert by["local"]["reason"] in ("Model not installed · The local model isn't installed, so this choice is off.", "Model not running · The local model isn't running, so this choice is off.")
     assert by["setup"]["reason"] == "" and by["typesafe"]["paid"] and by["nanogpt"]["paid"] and not by["local"]["paid"]
     with patch.object(proxy_module, "call_typesafe_systemone", AsyncMock()) as ts:
         r = run(test_client, "typesafe")
-    assert r == {"ok": False, "error": "You haven't added a TypeSafe key, so this choice is turned off."} and ts.await_count == 0
+    assert r == {"ok": False, "error": "TypeSafe key needed · No TypeSafe key is added, so this choice is turned off."} and ts.await_count == 0
 
 
 def test_a_bad_request_is_refused(test_client):
@@ -114,9 +114,9 @@ def test_a_nano_gpt_refusal_says_so_plainly_and_names_the_next_step(proxy_module
     not_installed(proxy_module, monkeypatch)
     nano.status, nano.body = 401, {"error": {"message": "bad key"}}
     r = run(test_client, "nanogpt")
-    assert r["ok"] is False and r["error"] == "Nano-GPT said no (your key may not be right)." and r["next"] == "Next in line: another AI standing in."
+    assert r["ok"] is False and r["error"] == "Key not accepted · Nano-GPT said no (your key may not be right)." and r["next"] == "Next in line: another AI standing in."
     nano.status = 402
-    assert run(test_client, "nanogpt")["error"] == "Nano-GPT said no (your balance may be empty)."
+    assert run(test_client, "nanogpt")["error"] == "No Nano-GPT balance · Nano-GPT said no (your balance may be empty)."
 
 
 def test_typesafe_goes_through_its_real_call(proxy_module, test_client, no_keys, monkeypatch):
@@ -130,7 +130,7 @@ def test_typesafe_goes_through_its_real_call(proxy_module, test_client, no_keys,
     bad = AsyncMock(return_value=(401, json.dumps({"error": {"message": "Invalid API key"}}).encode(), "application/json"))
     with patch.object(proxy_module, "call_typesafe_systemone", bad):
         r = run(test_client, "typesafe")
-    assert r["ok"] is False and r["error"] == "TypeSafe said no (Invalid API key)." and r["next"] == "Nothing else is set up to answer.", "with a TypeSafe key and no local model nothing follows it, as for SkyrimNet"
+    assert r["ok"] is False and r["error"] == "TypeSafe refused request · TypeSafe said no (Invalid API key)." and r["next"] == "No backup AI · Nothing else is set up to answer.", "with a TypeSafe key and no local model nothing follows it, as for SkyrimNet"
 
 
 def test_the_local_model_answers_through_the_real_handler(proxy_module, test_client, no_keys, local_ready):
@@ -139,7 +139,7 @@ def test_the_local_model_answers_through_the_real_handler(proxy_module, test_cli
     assert r["ok"] and r["line"].startswith("Answered by Kev-4B on this device in ") and local_ready.answer.await_count == 1
     local_ready.answer = AsyncMock(side_effect=proxy_module.decision_wiring.de.DecisionNotReady())
     r = run(test_client, "local")
-    assert r["ok"] is False and "The local model couldn't answer" in r["error"]
+    assert r["ok"] is False and "Local model didn't answer" in r["error"]
 
 
 def test_as_set_up_follows_the_real_order_and_a_stand_in_is_never_called_jev(proxy_module, test_client, no_keys, monkeypatch):
@@ -172,9 +172,10 @@ def test_it_changes_no_setting_and_saves_nothing(proxy_module, test_client, nano
 def test_the_card_is_on_the_quick_test_tab_with_its_words_and_the_cost_line(test_client):
     h = test_client.get("/").text
     pane = h[h.index('<div id="paneQuick"'):h.index('<div id="paneSpeeds"')]
-    assert "Try a provider before you play." in pane and 'id="dqCard"' in pane and "Try Quick decisions" not in pane, "the chat test is still there; the section title replaces the card's heading"
-    for w in ("Pick who should answer.", "Keep the sample scenario or pick another.", "Press Send.", "Read the answers below.", ">Who answers<", ">Scenario<"):
-        assert w in decision_test_ui.PANE_HTML.replace("<li>", ">").replace("</li>", "<"), w
+    assert "sendQuickTest()" in pane and 'id="dqWho"' in pane and "Try Quick decisions" not in pane, "the chat test is still there; the card title replaces the old heading"
+    for w in (">Who answers<", ">Scenario<", ">Answers<", "The answers show here."):
+        assert w in decision_test_ui.PANE_HTML, w
+    assert "Start here" not in decision_test_ui.PANE_HTML and "dqWhoHint" not in decision_test_ui.PANE_HTML
     assert "const DQ_COST = 'This sends one real request.';" in decision_test_ui.JS
     assert "'What was asked'" in decision_test_ui.JS and "'Answers'" in decision_test_ui.JS and "if (which === 'quick') dqOpened();" in h
     assert "innerHTML" not in decision_test_ui.JS, "what the server sent goes in as text"

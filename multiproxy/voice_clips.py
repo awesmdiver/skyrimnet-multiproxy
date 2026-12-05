@@ -27,7 +27,7 @@ from typing import Callable, Optional
 
 from voice_engine import REFERENCE_MAX_BYTES, VoiceEngineError
 
-BAD_CLIP = "That voice clip's format isn't supported."
+BAD_CLIP = "Format not supported · That voice clip's format isn't supported."
 REFERENCE_MAX_SECONDS = 30            # longer clips are cut: the engine only needs a few seconds of a voice and encoding time grows with length
 CLIP_MAX_BYTES = 24 * 1024 * 1024     # the biggest file taken as a clip (the engine gets at most 30 s of it)
 SOUND_EXTENSIONS = (".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".wma", ".opus", ".aif", ".aiff", ".mp4", ".webm")
@@ -320,6 +320,7 @@ class ClipStore:
         self._checked: dict = {}           # (path, mtime_ns, size) -> (prepared bytes or None, seconds or None)
         self._told: set = set()            # a clip that can't be used is mentioned in the log once
         self._failed: dict = {}            # (voice, clip checksum) -> when its words last couldn't be worked out
+        self._facts: dict = {}             # ("yours"|"kept", path, mtime_ns, size) -> what the list needs of that clip file (listing)
 
     # ---- places ----
     @property
@@ -447,6 +448,7 @@ class ClipStore:
             except OSError:
                 pass
         self._checked.clear()
+        self._facts.clear()
         self._told = {t for t in self._told if not (isinstance(t, tuple) and t[0] == key)}
         return True
 
@@ -499,10 +501,27 @@ class ClipStore:
             if prepared is not None:
                 return prepared
         kept = self._kept().get(key)
+        if kept is None:
+            return None
+        ready = self._kept_ready(key, kept)          # (the cleaned copy, as `resolve` hands it to the engine: a kept clip with a streamed WAV header is cleaned, and its words were saved for the
+        if ready is not None:                        #  cleaned bytes; comparing them with the raw file never matched, so the words were worked out again for every line, 2026-12-03)
+            return ready
         try:
-            return kept.read_bytes() if kept is not None else None
+            return kept.read_bytes()
         except OSError:
             return None
+
+    def _clip_hashes(self, key: str, clip: Optional[bytes]) -> set:
+        """The checksums words for this voice's clip may have been saved under: the clip the engine gets now (cleaned) and, for a kept SkyrimNet clip, the file as it was kept
+        (the very first line of a new voice is made with the clip just as it came, before it is cleaned)."""
+        out = {self.clip_hash(clip)} if clip is not None else set()
+        kept = self._kept().get(key) if key not in self._yours() else None
+        if kept is not None:
+            try:
+                out.add(self.clip_hash(kept.read_bytes()))
+            except OSError:
+                pass
+        return out
 
     def _read_words(self, p: Path) -> tuple:
         """(words, sha256 the automatic words were made for or "", typed?) from one words file."""
@@ -529,7 +548,8 @@ class ClipStore:
                 continue
             if clip is None:
                 clip = self.current_clip(key)
-            if not auto and text and clip is not None and made_for == self.clip_hash(clip):
+                hashes = self._clip_hashes(key, clip)
+            if not auto and text and made_for in hashes:
                 auto = text
         return (auto, "auto") if auto else ("", "")
 
@@ -578,23 +598,120 @@ class ClipStore:
         return at is not None and time.monotonic() - at < self.RETRY_AFTER_SECONDS
 
     # ---- the list on the Voice tab ----
+    # Making it used to cost the square of the number of voices (Courier 35, 2026-12-03): for each voice, both clip folders were listed again (words_info ->
+    # current_clip -> _yours/_kept) and each kept clip read, cleaned and checksummed again, and _check's memory (200 entries) emptied itself on every list once a
+    # device had more voices than that (8 to 11 s on a device with a few hundred voices). Now the folders are listed once per list, and what the list needs of
+    # each clip file (can it be used, seconds, checksums) is remembered by path + size + modified time, so only a changed file is read again. Same rows as before.
+    _FACTS_KEEP = 20000
+
+    @staticmethod
+    def _sig(path: Path) -> Optional[tuple]:
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        return (str(path), st.st_mtime_ns, st.st_size)
+
+    def _remember(self, sig: tuple, value: tuple) -> tuple:
+        if len(self._facts) > self._FACTS_KEEP:
+            self._facts.clear()
+        self._facts[sig] = value
+        return value
+
+    def _yours_facts(self, path: Path) -> tuple:
+        """(usable?, seconds, checksum of the clip as the engine gets it or None) for one of the player's files."""
+        sig = self._sig(path)
+        hit = self._facts.get(("yours",) + sig) if sig else None
+        if hit is not None:
+            return hit
+        prepared, seconds = self._check(path)
+        value = (prepared is not None, seconds, self.clip_hash(prepared) if prepared is not None else None)
+        return self._remember(("yours",) + sig, value) if sig else value
+
+    def _kept_facts(self, path: Path) -> tuple:
+        """(seconds or None, checksum of the file as kept or None) for a kept SkyrimNet clip, worked out once per file."""
+        sig = self._sig(path)
+        hit = self._facts.get(("kept",) + sig) if sig else None
+        if hit is not None:
+            return hit
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            return None, None
+        value = (seconds_of(raw), self.clip_hash(raw))
+        return self._remember(("kept",) + sig, value) if sig else value
+
+    def _kept_clip_hash(self, key: str, path: Path) -> Optional[str]:
+        """The checksum of the clip a line for this voice gets from a kept SkyrimNet clip (current_clip: the cleaned copy, else the file as kept). Cleaning takes the
+        most time of anything in the list, so it is only done for a voice whose words or failed words need it, once per file."""
+        sig = self._sig(path)
+        hit = self._facts.get(("kept-clip",) + sig) if sig else None
+        if hit is not None:
+            return hit[0]
+        ready = self._kept_ready(key, path)            # (the cleaned copy, written beside it once, as on a spoken line)
+        if ready is None:
+            try:
+                ready = path.read_bytes()
+            except OSError:
+                return None
+        value = (self.clip_hash(ready),)
+        return (self._remember(("kept-clip",) + sig, value) if sig else value)[0]
+
+    @staticmethod
+    def _names(folder: Path) -> set:
+        """The file names in a folder, as the system compares them (so `FemaleNord.txt` is found for `femalenord.txt` on Windows, as is_file() would)."""
+        try:
+            with os.scandir(folder) as it:
+                return {os.path.normcase(e.name) for e in it if e.is_file()}
+        except OSError:
+            return set()
+
     def listing(self) -> list:
         """Every voice SkyrimNet has asked for, plus every voice the player has a file for, as dicts the screen shows."""
         yours, kept = self._yours(), self._kept()
+        here, kept_here = self._names(self.folder), self._names(self.kept_folder)
+        failed_keys = {k for k, _ in self._failed}
         out = []
         for key in sorted(set(yours) | set(kept)):
-            words, words_from = self.words_info(key)
-            row = {"voice": key, "source": "skyrimnet", "hasWords": bool(words), "words": words, "wordsFrom": words_from, "wordsFailed": not words and self.words_failed(key), "file": None, "seconds": None, "supported": True, "hasSkyrimNet": key in kept, "skyrimnetSeconds": None}
-            if key in kept:
-                try:
-                    row["skyrimnetSeconds"] = seconds_of(kept[key].read_bytes())
-                except OSError:
-                    pass
+            mine = self._yours_facts(yours[key]) if key in yours else None
+            theirs = self._kept_facts(kept[key]) if key in kept else None
+            hashes = None
+
+            def clip_hash() -> Optional[str]:                                                                           # current_clip, worked out only when needed
+                if mine is not None and mine[0]:
+                    return mine[2]
+                return self._kept_clip_hash(key, kept[key]) if theirs is not None and theirs[1] is not None else None
+
+            words, words_from, auto = "", "", ""
+            files = [p for p, names in ((self.folder / f"{key}.txt", here), (self.kept_folder / f"{key}.txt", kept_here)) if os.path.normcase(p.name) in names]
+            for p in files:                                                                                             # words_info
+                text, made_for, typed = self._read_words(p)
+                if typed:
+                    if text:
+                        words, words_from = text, "typed"
+                        break
+                    continue
+                if hashes is None:                                                                                      # _clip_hashes
+                    h = clip_hash()
+                    hashes = {h} if h is not None else set()
+                    if mine is None and theirs is not None and theirs[1] is not None:
+                        hashes.add(theirs[1])
+                if not auto and text and made_for in hashes:
+                    auto = text
+            if not words and auto:
+                words, words_from = auto, "auto"
+            failed = False
+            if not words and key in failed_keys:                                                                        # words_failed
+                h = clip_hash()
+                at = self._failed.get((key, h)) if h is not None else None
+                failed = at is not None and time.monotonic() - at < self.RETRY_AFTER_SECONDS
+            row = {"voice": key, "source": "skyrimnet", "hasWords": bool(words), "words": words, "wordsFrom": words_from, "wordsFailed": failed, "file": None, "seconds": None, "supported": True, "hasSkyrimNet": key in kept, "skyrimnetSeconds": None}
+            if theirs is not None:
+                row["skyrimnetSeconds"] = theirs[0]
                 row["seconds"] = row["skyrimnetSeconds"]
-            if key in yours:
-                prepared, seconds = self._check(yours[key])
-                row.update(source="yours", file=yours[key].name, supported=prepared is not None, seconds=seconds)
-                if prepared is None:
+            if mine is not None:
+                row.update(source="yours", file=yours[key].name, supported=mine[0], seconds=mine[1])
+                if not mine[0]:
                     row["seconds"] = None
             out.append(row)
         return out
@@ -632,9 +749,9 @@ class ClipStore:
         "format not supported" when the engine couldn't use it: nothing is changed then."""
         key = voice_key(voice)
         if not key:
-            raise VoiceEngineError(400, "Which voice is this clip for?")
+            raise VoiceEngineError(400, "Voice needed · Choose which voice this clip is for.")
         if len(data) > CLIP_MAX_BYTES:
-            raise VoiceEngineError(400, "That clip is too big. A clear recording of 8 to 15 seconds is plenty.")
+            raise VoiceEngineError(400, "Clip too large · That clip is too big. A short, clear recording is plenty.")
         prepare_reference(data)                                   # raises ClipFormatError (BAD_CLIP) when it can't be used
         old = self._yours().get(key)
         if old is not None:
@@ -642,6 +759,8 @@ class ClipStore:
         _write_atomic(self.folder / f"{key}.wav", data)
         if words is not None:                                     # a new clip says new words: the old words never stay behind for it
             self.set_words(key, words)
+        elif (self.folder / f"{key}.txt").is_file():              # no words came with it: the words typed for the old sound go aside with it, so the new sound's are worked out
+            self._move_aside(self.folder / f"{key}.txt")          # (or typed) again, never spoken with the old ones (2026-12-04)
         self.log(f"A voice clip was added for {key}.")
         return next(r for r in self.listing() if r["voice"] == key)
 
@@ -657,12 +776,15 @@ class ClipStore:
 
     def enroll(self, voice: str, data: bytes, words: str = "") -> None:
         """A voice SkyrimNet's OpenAI-Compatible engine registered (`POST /v1/audio/voices`): its clip kept as the SkyrimNet clip for the voice (replacing an earlier one),
-        with the words it said the clip speaks written beside it as typed words (so no Qwen3-ASR step is needed). Without words, an old words file for the old clip goes."""
+        with the words it said the clip speaks written beside it as typed words (so no Qwen3-ASR step is needed). Without words, an old words file for the old clip goes.
+        Words for the SkyrimNet clip written beside the player's clips (how a device before Courier 40 was sent them) go too, unless the player has a clip of their own."""
         key = voice_key(voice)
         if not key:
-            raise VoiceEngineError(400, "Which voice is this clip for?")
+            raise VoiceEngineError(400, "Voice needed · Choose which voice this clip is for.")
         prepare_reference(data)                                   # raises ClipFormatError (BAD_CLIP) when it can't be used
         words = " ".join((words or "").split())[: self.WORDS_MAX]
+        if key not in self._yours():
+            (self.folder / f"{key}.txt").unlink(missing_ok=True)
         _write_atomic(self.kept_folder / f"{key}.wav", data)
         if words:
             _write_atomic(self.kept_folder / f"{key}.txt", words.encode("utf-8"))

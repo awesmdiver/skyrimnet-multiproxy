@@ -33,13 +33,15 @@ def _yaml(accent, bg, text, preset="custom"):
 
 class TestReadTheme:
     def test_reads_the_three_colours(self, proxy_module, tmp_path):
-        root = _link(tmp_path, _yaml("#d4a855", "#18181c", "#e8e6e1", "dragonborn"))
+        root = _link(tmp_path, _yaml("#d4a855", "#18181c", "#e8e6e1", "custom"))
         assert proxy_module._read_skyrimnet_theme(root) == {
             "accent": "#d4a855", "bg": "#18181c", "text": "#e8e6e1"}
 
-    def test_custom_colours_are_used_not_the_preset_name(self, proxy_module, tmp_path):
-        root = _link(tmp_path, _yaml("#ff00aa", "#101820", "#f0f0f0", "dragonborn"))
-        assert proxy_module._read_skyrimnet_theme(root)["accent"] == "#ff00aa"
+    def test_the_colour_fields_are_used_for_a_custom_or_unknown_preset_and_an_old_file(self, proxy_module, tmp_path):
+        for preset in ("custom", "some-future-theme"):
+            assert proxy_module._read_skyrimnet_theme(_link(tmp_path / preset, _yaml("#ff00aa", "#101820", "#f0f0f0", preset)))["accent"] == "#ff00aa"
+        old = "\n".join(["accent_color: '#ff00aa'", "bg_color: '#101820'", "text_color: '#f0f0f0'", ""])          # an older SkyrimNet: no theme_preset at all
+        assert proxy_module._read_skyrimnet_theme(_link(tmp_path / "old", old)) == {"accent": "#ff00aa", "bg": "#101820", "text": "#f0f0f0"}
 
     def test_short_and_uppercase_hex_are_normalised(self, proxy_module, tmp_path):
         root = _link(tmp_path, _yaml("#F0A", "#ABCDEF", "#000", "x"))
@@ -142,3 +144,75 @@ class TestDashboardPage:
         monkeypatch.setattr(proxy_module, "skyrim_install_path", "")
         res = test_client.get("/")
         assert res.status_code == 200 and "--accent:#c9a84c" in res.text
+
+
+STALE_GOLD = ("#d4a855", "#18181c", "#e8e6e1")          # what a Dashboard.yaml still holds in its colour fields after the player picks a built-in theme
+
+
+class TestPresetNames:
+    @pytest.mark.parametrize("name", list(PRESETS))
+    def test_a_builtin_theme_uses_its_own_colours_whatever_the_stale_fields_hold(self, proxy_module, tmp_path, name):
+        accent, bg, text, _ = PRESETS[name]
+        root = _link(tmp_path, _yaml(*STALE_GOLD, preset=name))
+        assert proxy_module._read_skyrimnet_theme(root) == {"accent": accent, "bg": bg, "text": text}
+
+    def test_the_real_stormcloak_file(self, proxy_module, tmp_path):
+        root = _link(tmp_path, "\n".join(["theme_preset: stormcloak", 'accent_color: "#d4a855"', 'bg_color: "#18181c"', 'text_color: "#e8e6e1"', ""]))
+        assert proxy_module._read_skyrimnet_theme(root)["accent"] == "#5b9bf5"
+        assert "--accent:#5b9bf5" in proxy_module._dashboard_theme_css(root) and "color-scheme:dark" in proxy_module._dashboard_theme_css(root)
+
+    def test_both_spellings_and_any_case_of_silver_blood_work(self, proxy_module, tmp_path):
+        for i, name in enumerate(("silverblood", "silver-blood", "Silverblood")):
+            assert proxy_module._read_skyrimnet_theme(_link(tmp_path / str(i), _yaml(*STALE_GOLD, preset=name)))["bg"] == "#d3d8df"
+
+    def test_the_table_is_the_six_themes_skyrimnet_ships(self, proxy_module):
+        assert set(proxy_module._SKYRIMNET_PRESETS) == {"dragonborn", "parchment", "stormcloak", "silverblood", "imperial", "terminal"}
+
+    def test_a_light_builtin_theme_gets_the_light_page(self, proxy_module, tmp_path):
+        css = proxy_module._dashboard_theme_css(_link(tmp_path, _yaml(*STALE_GOLD, preset="parchment")))
+        assert "--bg:#eae6df" in css and "color-scheme:light" in css and "--ok:#136b33" in css
+
+
+class TestCustomThemes:
+    @staticmethod
+    def _doc(active, themes=None):
+        import json
+        themes = themes if themes is not None else [{"id": "a", "accent": "#112233", "bg": "#000000", "text": "#ffffff"}, {"id": "b", "accent": "#aabbcc", "bg": "#eeeeee", "text": "#111111"}]
+        return "\n".join(["theme_preset: custom", "accent_color: '#d4a855'", "bg_color: '#18181c'", "text_color: '#e8e6e1'", f"active_custom_theme: {active}", f"custom_themes: '{json.dumps(themes)}'", ""])
+
+    def test_the_active_custom_theme_is_used(self, proxy_module, tmp_path):
+        assert proxy_module._read_skyrimnet_theme(_link(tmp_path, self._doc("b"))) == {"accent": "#aabbcc", "bg": "#eeeeee", "text": "#111111"}
+
+    def test_the_first_one_is_used_when_the_active_id_names_none(self, proxy_module, tmp_path):
+        assert proxy_module._read_skyrimnet_theme(_link(tmp_path, self._doc("gone")))["accent"] == "#112233"
+
+    def test_a_list_with_nothing_valid_falls_back_to_the_colour_fields(self, proxy_module, tmp_path):
+        got = proxy_module._read_skyrimnet_theme(_link(tmp_path, self._doc("a", [{"id": "a", "accent": "red", "bg": "#000000", "text": "#ffffff"}])))
+        assert got == {"accent": "#d4a855", "bg": "#18181c", "text": "#e8e6e1"}
+
+    def test_broken_custom_themes_text_never_raises(self, proxy_module, tmp_path):
+        text = "\n".join(["theme_preset: custom", "accent_color: '#d4a855'", "bg_color: '#18181c'", "text_color: '#e8e6e1'", "custom_themes: '{not json'", ""])
+        assert proxy_module._read_skyrimnet_theme(_link(tmp_path, text))["accent"] == "#d4a855"
+
+
+class TestReadability:
+    @pytest.mark.parametrize("name", list(PRESETS))
+    def test_text_and_button_labels_read_on_every_builtin_theme(self, proxy_module, name):
+        m = proxy_module
+        accent, bg, text, _ = PRESETS[name]
+        t = {"accent": accent, "bg": bg, "text": text}
+        assert m._contrast_ratio(text, bg) >= 9
+        assert m._contrast_ratio(m._on_accent_color(t), accent) >= 4.5
+        share = m._text_share(accent, t)
+        mixed = m._mix_hex(accent, share, text) if share < 100 else accent
+        assert m._contrast_ratio(mixed, bg) >= 4.6 and m._contrast_ratio(mixed, m._mix_hex(text, 6, bg)) >= 4.6
+
+
+def test_the_theme_is_not_cached_between_reads(proxy_module, tmp_path):
+    root = _link(tmp_path, _yaml(*STALE_GOLD, preset="stormcloak"))
+    assert proxy_module._read_skyrimnet_theme(root)["accent"] == "#5b9bf5"
+    import os
+    cfg = proxy_module._resolve_skyrimnet_dir_cached(root)
+    with open(os.path.join(cfg, "config", "Dashboard.yaml"), "w", encoding="utf-8") as f:
+        f.write(_yaml(*STALE_GOLD, preset="imperial"))
+    assert proxy_module._read_skyrimnet_theme(root)["accent"] == "#c44040"

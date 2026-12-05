@@ -29,11 +29,11 @@ PROTOCOL = 1
 SYNC_KEY = "local_engine_sync"           # in the device's own settings file: {"managed", "hash", "at", "error", "pinnedBuild"}
 GATE_WAIT_SECONDS = 20.0                 # how long a model start waits for the settings of a device that has not been told yet since it connected
 
-WAIT_MESSAGE = "This device is waiting for your main device to send its model settings. Check that MultiProxy is running there, then try again."
+WAIT_MESSAGE = "Waiting for model settings · Check that MultiProxy is running on your main device, then try again."
 
 
 def mismatch_message(mine: str, theirs: str) -> str:
-    return f"This device runs engine {mine}, but your main device sent settings made for {theirs}. On the main device, open Other devices and press Update engine for this device, then try again."
+    return f"Engine version mismatch · Device has `{mine}`, settings need `{theirs}`. Open **Other devices** on your main device and press **Update engine**."
 
 
 class SyncError(Exception):
@@ -95,10 +95,10 @@ class DeviceReceiver:
     # -- receiving
     def apply(self, payload) -> dict:
         if not isinstance(payload, dict) or not isinstance(payload.get("settings"), dict):
-            raise SyncError(400, "Received an invalid request.")
+            raise SyncError(400, "Invalid request · The device received a request it couldn't understand.")
         proto = payload.get("protocol")
         if isinstance(proto, int) and proto > PROTOCOL:
-            raise SyncError(409, "The Courier on this device needs an update.")
+            raise SyncError(409, "Courier needs update · The Courier on this device needs an update.")
         theirs = str(payload.get("pinnedBuild") or "")
         if theirs and theirs != self.pinned_build:
             msg = mismatch_message(self.pinned_build, theirs)
@@ -172,11 +172,11 @@ class SettingsSender:
         import other_pcs
         remote = self.remote_for(device)
         if remote is None or getattr(remote, "client", None) is None:
-            return {"sent": False, "reason": "That device isn't connected."}
+            return {"sent": False, "reason": "Device not connected · That device isn't connected right now."}
         if getattr(remote, "online", None) is False:
-            return {"sent": False, "reason": "That device is offline. It gets its settings when it connects."}
+            return {"sent": False, "reason": "Waiting for device · That device is offline and will get its settings when it connects."}
         if device in self._busy:
-            return {"sent": False, "reason": "Already sending."}
+            return {"sent": False, "reason": "Already sending"}
         self._busy.add(device)
         try:
             payload = payload_for(self.store, device, self.pinned_build, restart)

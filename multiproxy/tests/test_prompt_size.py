@@ -155,7 +155,7 @@ class TestRoute:
 class TestPage:
     def test_the_page_has_the_view_the_route_and_still_parses(self, test_client):
         html = test_client.get("/").text
-        assert "optSpeedsSize" in html and "/config/prompt-size" in html and "pszLocalWarn" in html
+        assert "optSpeedsSize" not in html and "/config/prompt-size" in html and "pszLocalWarn" in html
 
     @pytest.mark.skipif(NODE is None, reason="Node isn't installed")
     def test_the_local_models_line_shows_only_when_close(self, tmp_path):
@@ -172,6 +172,6 @@ class TestPage:
         r = subprocess.run([NODE, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         assert r.returncode == 0, r.stderr[:600]
         close, fine, over, none = json.loads(r.stdout)
-        assert "biggest prompt today was 29.2K" in close and "close to 32K" in close and "See Prompt size" in close
+        assert "Biggest prompt today was 29.2K" in close and "Large SkyrimNet prompt" in close and "close to 32K" in close and "See this model" in close
         assert fine == "" and none == "", "all is well: nothing is drawn"
         assert "larger than 32K" in over

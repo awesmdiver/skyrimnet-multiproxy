@@ -31,9 +31,9 @@ class Trouble:
 
 
 EMPTY_CLAUSE = "answered with nothing"
-EMPTY_SENTENCE = "It answered with nothing."
-THOUGHT_CLAUSE = "wrote nothing (it only thought)"
-THOUGHT_SENTENCE = "It spent the whole time thinking and wrote nothing."
+EMPTY_SENTENCE = "Empty reply"
+THOUGHT_CLAUSE = "wrote nothing—it only thought"
+THOUGHT_SENTENCE = "Only thought, no reply · It spent the whole time thinking and wrote nothing."
 SLOW_CLAUSE = "took too long to start answering"
 
 _MEMORY = re.compile(r"out of memory|unable to allocate|failed to allocate|cudamalloc|cuda_host|requires more (system )?memory|insufficient (memory|vram)|not enough (memory|vram)|\boom\b")
@@ -42,7 +42,8 @@ _TOO_BIG = re.compile(r"too (big|large) for|does not fit|doesn't fit|exceeds .{0
 _NOT_LOADED = re.compile(r"no models? (are )?loaded|model (is )?not loaded|no model loaded")
 _MISSING = re.compile(r"not found|try pulling|no such model|unknown model|does not exist|model_not_found")
 _LOADING = re.compile(r"still loading|is loading|loading model|model is being loaded")
-_LOAD_FAILED = re.compile(r"failed to load|unable to load|runner process|has terminated|exit status|llama runner|model load")
+_BROKE_LOADING = re.compile(r"error (while )?loading|failed|unable to|has terminated|exit status")      # "error loading model" holds the words of "loading" but is not it
+_LOAD_FAILED = re.compile(r"failed to load|unable to load|error (while )?loading|runner process|has terminated|exit status|llama runner|model load")
 
 
 def explain(provider: str, status: Optional[int], body: str = "") -> Optional[Trouble]:
@@ -50,34 +51,34 @@ def explain(provider: str, status: Optional[int], body: str = "") -> Optional[Tr
     text = (body or "").lower()
     p = provider
     if _MEMORY.search(text):
-        return Trouble("couldn't load (ran out of memory while starting)", f"{p} couldn't load this model because it ran out of memory.", "memory")
+        return Trouble("couldn't load (ran out of memory while starting)", f"Out of memory · `{p}` couldn't load this model because it ran out of memory.", "memory")
     if _TOO_BIG.search(text):
-        return Trouble("couldn't load (too big for the graphics card)", f"{p} couldn't load this model because it's too big for your graphics card.", "too-big")
+        return Trouble("couldn't load (too big for the graphics card)", f"Not enough graphics memory · `{p}` couldn't load this model because it's too big for your graphics card.", "too-big")
     if _NOT_LOADED.search(text):
-        return Trouble("has no model loaded", f"{p} has no model loaded.", "not-loaded")
+        return Trouble("has no model loaded", f"No model loaded · `{p}` has no model loaded.", "not-loaded")
     if status == 404 or _MISSING.search(text):
-        return Trouble("doesn't have this model", f"{p} doesn't have this model.", "missing")
-    if _LOADING.search(text):
-        return Trouble("is still loading this model", f"{p} is still loading this model. Try again in a moment.", "loading")
+        return Trouble("doesn't have this model", f"Model not found · `{p}` doesn't have this model.", "missing")
+    if _LOADING.search(text) and not _BROKE_LOADING.search(text):
+        return Trouble("is still loading this model", f"Model still loading · `{p}` is still loading this model. Try again in a moment.", "loading")
     if _MAYBE_MEMORY.search(text):
-        return Trouble("couldn't load (it may have run out of memory)", f"{p} couldn't load this model (it may have run out of memory).", "maybe-memory")
+        return Trouble("couldn't load (may have run out of memory)", f"Model didn't start · `{p}` couldn't load this model (may have run out of memory).", "maybe-memory")
     if _LOAD_FAILED.search(text):
-        return Trouble("couldn't load (it stopped while starting)", f"{p} couldn't load this model (it stopped while starting).", "load-failed")
+        return Trouble("couldn't load (stopped while starting)", f"Model didn't start · `{p}` couldn't load this model (stopped while starting).", "load-failed")
     if status is not None and status >= 500:
-        return Trouble("couldn't answer (its own log may say why)", f"{p} couldn't answer. Its log may say why.", "unknown")
+        return Trouble("couldn't answer—its own log may say why", f"Model didn't answer · `{p}` couldn't answer—its log may say why.", "unknown")
     return None
 
 
 def not_running(provider: str) -> Trouble:
-    return Trouble("isn't running", f"{provider} isn't running.", "not-running")
+    return Trouble("isn't running", f"{provider} isn't running", "not-running")
 
 
 def dropped(provider: str) -> Trouble:
-    return Trouble("stopped answering", f"{provider} stopped answering.", "dropped")
+    return Trouble("stopped answering", f"{provider} stopped answering", "dropped")
 
 
 def too_slow(provider: str) -> Trouble:
-    return Trouble(SLOW_CLAUSE, f"{provider} took too long to answer. If the model is still loading, wait a moment and try again.", "slow")
+    return Trouble(SLOW_CLAUSE, f"No reply in time · `{provider}` took too long to answer. If still loading, wait and try again.", "slow")
 
 
 def empty(thought: bool = False) -> Trouble:
@@ -121,6 +122,34 @@ def event_facts(event: str) -> tuple:
     content = delta.get("content")
     thought = delta.get("reasoning_content") or delta.get("reasoning")
     return (content if isinstance(content, str) else ""), bool(thought), bool(delta.get("tool_calls") or delta.get("function_call")), None
+
+
+def end_words(finish=None, refusal=None) -> Optional[str]:
+    """What a service itself said about how a reply ended, when it says more than a normal end: its finish reason ("content_filter", "length" ...) and its refusal text."""
+    parts = []
+    if isinstance(finish, str) and finish.strip() and finish.strip().lower() not in ("stop", "end_turn"):
+        parts.append(f"finish reason: {finish.strip()[:60]}")
+    if isinstance(refusal, str) and refusal.strip():
+        parts.append(refusal.strip())
+    return "; ".join(parts) or None
+
+
+def event_end(event: str) -> tuple:
+    """(finish reason or None, refusal text or None, the numeric code inside an error or None) of one `data: {...}` stream event."""
+    stripped = event.strip()
+    if not stripped.startswith("data: {") or "\n" in stripped:
+        return None, None, None
+    try:
+        obj = json.loads(stripped[6:])
+    except (json.JSONDecodeError, ValueError):
+        return None, None, None
+    err = obj.get("error")
+    code = err.get("code") if isinstance(err, dict) else None
+    code = code if isinstance(code, int) and 400 <= code <= 599 else None
+    choices = obj.get("choices")
+    first = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    delta = first.get("delta") if isinstance(first.get("delta"), dict) else {}
+    return first.get("finish_reason"), delta.get("refusal"), code
 
 
 # ---- what is known about each model right now ----

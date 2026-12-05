@@ -112,6 +112,7 @@ import uvicorn
 import model_groups_ui  # long model lists grouped by family (strings spliced into the page)
 import model_transfer  # sending local models from this device to a Courier device ("download once")
 import courier_update_sender  # sending the signed Courier update from this device to a Courier device (the Update Courier buttons)
+import courier_restarts  # after a Courier update, the services that ran on that device start again and say so
 import local_models_ui  # the dashboard's Local models card (strings spliced into the page)
 import local_settings_ui  # the Local models tab's settings screens (local_settings_ui.py)
 import gpu_choice  # which cards this device has (the memory guard finds the card a model uses)
@@ -125,7 +126,7 @@ import quit_sequence  # what a quit does, in an order that frees the port at onc
 import modpacer_link_ui  # the "Track with ModPacer" link on the header line and its pop-up
 import add_a_pc  # Add a PC: one address opened on the other PC pairs it (a small door, open only while an address is live)
 import other_pcs  # local models, part 2: other devices on your home network -- see that file's docstring
-import safe_paths
+import readable_json
 import courier_adapters  # LM Studio's server start for the LM Studio provider (the same code the Courier uses)
 import courier_client  # the Other devices tab's live connection to each Courier (the small program on those devices)
 import help_content  # the Help tab's pages, built from docs/help/help-content.md
@@ -136,43 +137,93 @@ import setup_file  # Settings > Share your setup: Save my setup / Load a setup
 import gpu_choice_ui  # Settings card: which graphics card each local AI uses
 import gpu_choice_wiring  # its routes and saved choices (/config/gpu-choice)
 import benchmarks_wiring  # the Benchmarks tab's routes and test runner (/config/benchmarks/*)
+import layers_pop_ui  # the layers icon and its popover, one shared definition
 import benchmarks_ui  # the dashboard's Benchmarks tab (strings spliced into the page)
 import get_started_ui  # the five-step first-run flow (also reopened from Settings)
 import set_me_up  # Set me up: one button installs the engine and a small set of models that fit this PC (set_me_up.py)
 import set_me_up_ui
+import steps_ui  # one look for every set of steps: the shared CSS and helper (steps_ui.py)
 import start_here_ui  # the hide button every Start here box shares (and Settings' Show all again)
+import quick_switch_tab_ui  # the Quick switch tab, right after Overview (quick_switch_tab_ui.py)
+import new_tasks_ui  # the Quick switch tab's quiet new-task notice (new_tasks_ui.py)
+import skyrimnet_setup_ui  # the "set SkyrimNet up once" form, top of the Quick switch tab and the SkyrimNet setup link (skyrimnet_setup_ui.py)
+import use_model_ui  # which uses a model has (use_model_ui.py); the row's one action is providers_page_ui.py's
+import providers_page_ui  # the Providers page in the new look: pills, provider block, Models strip, row actions (providers_page_ui.py)
 import live_feed  # the Live view: request lines and reasoning as they happen, in memory only (live_feed.py)
 import tested_settings  # tested settings per job and model family (settings_presets.json)
 import fine_tune  # what SkyrimNet last sent for a job and the per-job overrides (fine_tune.py)
 import job_names  # the names and descriptions of SkyrimNet's jobs, read from SkyrimNet itself (job_names.py)
 import speeds_time  # the time breakdown, per job and model (speeds_time.py)
-import speeds_time_ui  # the Speeds tab's Time breakdown view (speeds_time_ui.py)
-import speeds_local_ui  # the Speeds tab's Local models side by side view (speeds_local_ui.py)
+import context_windows  # the largest prompt each cloud model takes, from a small table kept by hand (context_windows.py)
+import history_purge_ui  # the Settings page's Stored history section (history_purge_ui.py)
+import history_purge  # stored history: sizes, keep for how long, delete older (history_purge.py)
+import benchmarks_store  # the benchmark runs folder (read here only to size, list and remove old runs)
+import warning_limits  # what counts as quick or slow, for one model, one kind of service or all (warning_limits.py)
+import speeds_tokens_ui  # the Tokens view's page strings (speeds_tokens_ui.py)
+import speeds_failures_ui  # the Failures view (speeds_failures_ui.py)
+import speeds_characters_ui  # the Characters view: who talked, the busiest moments, where the AI went (speeds_characters_ui.py)
+import speed_tokens  # where your tokens go: the Speeds tab's Tokens view (speed_tokens.py)
+import speeds_kinds_ui  # the Speeds tab's By model view: one table per kind of service (speeds_kinds_ui.py)
 import prompt_size  # how big SkyrimNet's prompts are for each job, against the model's context (prompt_size.py)
 import prompt_size_ui  # the Speeds tab's Prompt size view and the Local models warning (prompt_size_ui.py)
 import selection_ui  # text can be selected and copied: a redraw and a click leave a selection alone (selection_ui.py)
 import speed_store  # the Speeds history file: background writer, WAL, indexes, shared answer cache (speed_store.py)
 import speed_queries  # the Speeds tab's reads, done inside SQLite (speed_queries.py)
 import model_kinds  # what kind each model is (chat, decisions, vision, embeddings), from each provider's own list (model_kinds.py)
+import speed_record  # the shared record the Overview and Speeds screens read (jobs, service entries, measures)
 import quick_stats  # the Overview's quick stats of the last hour, and the count of requests in flight (quick_stats.py)
 atexit.register(speed_store.stop)   # a normal shutdown writes the rows still queued
 import routing_view  # what the Routing tab shows (routing_view.py)
 import routing_ui  # the dashboard's Routing tab (routing_ui.py)
 import jump_ui  # the "Jump to" row every long tab shares (jump_ui.py)
 import routing  # which job a request is, which AIs may answer it, hand-over (routing.py)
+import character_models  # a character's own model in SkyrimNet wins over the job's route (character_models.py, 2026-12-04)
+import quiet_line  # "Why is it quiet?": the line under the voice saying what MultiProxy is waiting for (quiet_line.py, 2026-12-04)
+import quiet_line_ui  # ... and its look on the Voice tab and a voice's Speeds page (quiet_line_ui.py)
+import routing_live  # what the new Routing page reads: state words, the map's states, SkyrimNet's other choices (routing_live.py)
+import routing_log  # the routing history and its counts (routing_log.py)
+import routing_map_ui  # the Routing tab's Flow map (routing_map_ui.py)
+import routing_move  # the move of 4.x saved Routing data to the 5.0 shape, at start (routing_move.py)
+import routing_presets  # Routing presets: every task set in Routing, saved under a name (routing_presets.py)
+import routing_presets_ui  # the Routing preset bar and its pop-ups (routing_presets_ui.py)
+import routing_shapes  # the saved shapes Routing 5.0 adds (routing_shapes.py)
+import routing_advanced
+import routing_advanced_ui
+import routing_store  # task setups, task settings per service, each service's waiting order, Routing presets' file (routing_store.py)
+import task_choices  # what answers each task, one shared setting with a version stamp and undo (task_choices.py)
+import task_presets  # Quick switch presets: the whole picture saved under a name (task_presets.py)
+import new_tasks  # a new SkyrimNet task appears: detect it, check it, tell the player once (new_tasks.py)
+import new_tasks_preset  # ...and make a SkyrimNet preset that adds them (new_tasks_preset.py)
+import welcome_ui  # the welcome pop-up (welcome_ui.py)
+import welcome_state  # what the welcome pop-up remembers, and the Quick switch on/off setting (welcome_state.py)
+import preset_flag  # the flag when SkyrimNet uses the MultiProxy preset but Quick Switch is not set up, and the notes shown when switching (preset_flag.py)
+import skyrimnet_import  # Welcome: read SkyrimNet's setup, build the two presets and the restore point (skyrimnet_import.py)
+import provider_model_lists  # Check for models on the key providers that had fixed rows (provider_model_lists.py)
+import nano_subscription  # which models a Nano-GPT subscription includes, and the default (nano_subscription.py)
 import ai_costs  # what a request cost, and local timings (ai_costs.py)
 import request_facts  # what SkyrimNet sent along, and one record of what happened to each request (log lines; later response headers)
 import claude_courier as _cc  # the clean text blocks Anthropic takes and the cap on cache markers (shared with the Courier's Claude)
 import thinking_off  # SkyrimNet's "reasoning off" said the way Ollama and LM Studio understand it (thinking_off.py)
+import provider_failures_ui  # the failing service's card: its recent failures and a way to change the model (provider_failures_ui.py)
+import failure_reasons  # why a request failed, in plain words, and the service's own error words made safe to keep (failure_reasons.py)
 import engine_trouble  # why a local engine (Ollama, LM Studio) did not answer, in one plain sentence; what an empty reply is (engine_trouble.py)
+import slow_requests  # says in the log when a dashboard request takes more than 10 s or never answers (slow_requests.py, 2026-11-20)
+import read_limit  # a time limit for the slow parts of a dashboard answer: a drive that does not answer (read_limit.py, 2026-11-20)
 import loop_lag  # the opt-in probe that says where anything blocks the server (MULTIPROXY_LOOP_LAG_MS)
 import poll_cache  # keeps config.json, PATH lookups and slow program starts off the event loop (2026-10-02)
 import offloop_log  # the log file is written by its own thread, not on the event loop (2026-10-02)
 import gc_tuning  # frees the collector from re-walking the start-up objects (2026-10-02)
 import address_rows_ui  # Settings > SkyrimNet connection: the voice and quick decisions addresses (strings spliced into the page)
 import tab_desc_ui  # the description every tab opens with
+import page_errors_ui  # the page's own script that reports its errors and its browser to the log (page_errors_ui.py, 2026-11-20)
+import page_trace  # what the page tells the log about its own loading: a slow tab, a tab left while loading (page_trace.py, 2026-11-20)
+import slow_page_ui  # the line a page shows when it is still waiting after ten seconds (slow_page_ui.py, 2026-11-20)
 import vision_test  # the known picture the Routing page's Vision test sends, and the check that the AI saw it
 import quicktest_ui  # Quick Test's chat, as a panel on the dashboard (strings spliced into the page)
+import quicktest_voice  # Quick Test's "Show and speak": its routes (/quicktest/voice/*)
+import quicktest_voice_ui  # ...and the page's half of it (strings spliced into the page)
+import fix_voice  # Fix this voice: a new voice for one character, from a voice line (routes: /config/fix-voice/*)
+import fix_voice_ui  # ...and the page's half of it (the dialog; the button on each voice line)
 import quick_sections_ui  # Quick Test as a list of collapsible sections
 import skyrimnet_check  # Check it like SkyrimNet: how the three parts are judged (skyrimnet_check.py)
 import skyrimnet_check_samples as check_samples  # its built-in sample prompts and expected answers
@@ -184,12 +235,17 @@ import overview_ui  # the dashboard's Overview tab, the first page (strings spli
 import models_off  # the Settings switch "Don't run models on this PC": its words and its saved flag (models_off.py)
 import models_tab  # the Models tab's data: every downloaded model on each PC, where it is used (models_tab.py)
 import models_ui  # the dashboard's Models tab (strings spliced into the page)
+import skyrimnet_voice_use  # what SkyrimNet itself uses for speech and listening (read only)
+import skyrimnet_speakers  # who is talking: the speaker of a voice line, from SkyrimNet's own log (read only)
+import skyrimnet_urls  # the four SkyrimNet addresses (one documented way) and the Overview's check of SkyrimNet's saved ones (read only)
 import skyrimnet_finder  # finding SkyrimNet's folder, also for Mod Organizer 2 (skyrimnet_finder.py)
 import fix_it  # Overview's "Check everything" button: a growing list of checks that name what is wrong (fix_it.py)
 import decision_ui  # the dashboard's Decisions tab (strings spliced into the page)
 import decision_providers  # providers that answer a quick decision with a decision model of their own (Ollama, Nano-GPT, ...): one registry, see decision_providers.py
+import decision_stats  # the Decisions page's per-model figures (answered, share, certainty, passed on)
 import decision_wiring  # the local decision model: engine manager + who answers a decision (see decision_engine.py)
 import voice_ui  # the dashboard's Voice tab (strings spliced into the page)
+import voice_emotions  # Breeze's Emotion strength picker and the Hear emotions pop-up (samples made on this PC)
 import voice_which  # the "Which voice?" link and pop-up on the Voice tab (its bundled sample clips are in voice-samples/)
 import claude_ui  # Claude's row on the Other devices tab (a string spliced into the page)
 import claude_wiring  # Claude on another device: the dashboard routes its row calls
@@ -202,7 +258,17 @@ import voice_engine  # the engine manager: also writes the one log line per grap
 import field_log  # (the Settings switch "Log what SkyrimNet sends": voice_service and stt_capture ask it before writing a request's field line)
 import stt_capture  # (body_summary: a non-text request body is logged as its type and size only)
 import voice_service  # (its describe_request writes a voice request into the log by field names only)
+import characters  # the Characters page under Speeds: who talked, the busiest moments, where the AI went (characters.py)
+import playthroughs  # each playthrough kept apart (SkyrimNet's save id), where the player is, who they spend time with
+import routing_custom  # custom routes in Routing: make, rename, delete
+import ready_voices  # Ready voices: pinned voices and the characters around the player get ready in the background
+import ready_voices_wiring
+import skyrim_mod_disk  # the Skyrim mod's file on disk (Vortex's Data folder or Mod Organizer 2's mods): its version, so the warning shows before Skyrim starts
+import skyrim_mod_check  # SkyrimNet is talking but the Skyrim mod never reported in, or reported another version: one warning line on the Voice tab and the Overview
+import ready_voices_ui  # the Ready voices card and Settings > Ready voices (strings spliced into the page)
+import skyrimnet_dashboard
 import local_channel  # the local channel the Skyrim mod and the tray app use (see that file's docstring)
+import dashboard_open  # opens the dashboard once, when its address answers
 import settings_files  # multiproxy.ini / config.json edits and the Start with Windows entry, shared with the tray app
 import lmstudio_ui  # the LM Studio panel's address box and Start button
 import claude_trouble  # the line under an orange Claude card
@@ -210,7 +276,8 @@ import other_pcs_ui  # the dashboard's Other devices tab (strings spliced into t
 import local_engine_api
 import local_engine_settings
 import local_engine_sync
-import ollama_keepwarm  # keeps a route's first-choice local Ollama model loaded (ollama_keepwarm.py)
+import manual_start  # the "Start local models myself" switch (manual_start.py)
+import ollama_keepwarm  #keeps a route's first-choice local Ollama model loaded (ollama_keepwarm.py)
 import model_matches  # is a catalog model already in Ollama or LM Studio (model_matches.py)
 import courier_models  # the finder for model files already on a device (also used by the Other devices page)
 import program_uninstall  # the one place a program folder is removed (confined to that folder)
@@ -239,11 +306,25 @@ def _script_json(value) -> str:
     return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
+# A path under a person's profile (C:\Users\<name>\..., also with doubled backslashes or forward slashes, and /home/<name>/... or /Users/<name>/...): the user name is theirs, and a log is
+# often sent to someone else. Only what is written is changed, never the path the program uses.
+_PROFILE_PATH_RE = re.compile(r'(?i:[A-Z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)|(?<![\w.])/(?:home|Users)/)[^\\/:*?"<>|\r\n]+(?=[\\/])')
+
+
 def _redact_text(text: str) -> str:
     """Masks any credential-shaped substring in arbitrary free-form text (a request/response
     body, say) -- the same pattern _RedactingFormatter already applies to file-log lines, reused
-    here rather than reinvented, so a token can never leak through either path."""
-    return _CREDENTIAL_TOKEN_RE.sub('***REDACTED***', text)
+    here rather than reinvented, so a token can never leak through either path. Also swaps the
+    Windows user name in a profile path for %USERPROFILE%."""
+    for secret in _exact_secrets():
+        text = text.replace(secret, '***REDACTED***')
+    return _PROFILE_PATH_RE.sub('%USERPROFILE%', _CREDENTIAL_TOKEN_RE.sub('***REDACTED***', text))
+
+
+def _exact_secrets() -> list:
+    """The saved keys that have no recognisable start (Inworld's is plain Base64), so the pattern above cannot find them: masked by their exact value (key_sources.redact_key)."""
+    keys = globals().get("_ks_keys") or {}
+    return [k for sid, k in keys.items() if k and len(k) >= 12 and sid in key_sources.BY_ID and key_sources.BY_ID[sid].redact_key]
 
 
 class _RedactingFormatter(logging.Formatter):
@@ -262,13 +343,19 @@ class _SuppressSuccessfulAccessLogs(logging.Filter):
             status_code = record.args[-1]  # uvicorn's access record args end with the status code
         except (TypeError, IndexError):
             return True
-        return str(status_code) != "200"
+        return str(status_code) not in ("200", "304")          # 304 = "nothing changed since you last asked" (the dashboard's polls), the same noise as a 200 (2026-11-22)
 
 
 # Bumped by hand each release (2026-09-20) -- same manual pattern the SKSE plugin's own
 # skse-project.json "Version" field already follows on its side; no attempt at deriving this
 # automatically from anywhere.
-PROXY_VERSION = "4.3.0"
+PROXY_VERSION = "5.0.0"
+# The oldest Skyrim mod this MultiProxy still needs (director, 2026-12-04): the app version in which the mod's CODE last changed. The mod's own version number still
+# follows PROXY_VERSION at every release (RELEASING.md), but a release that only re-stamps it must not ask players to reinstall the mod: the "Mod version mismatch"
+# warning shows only for a mod older than this. A test tag counts as its release ("5.0.0-test38" is 5.0.0). MOD_NEEDED_COMMIT is the mod repo's commit that version
+# carries: when the mod repo has moved on, raise both together (installer/build.py stops a MultiProxy build until they are).
+MOD_NEEDED_VERSION = "5.0.0"
+MOD_NEEDED_COMMIT = "68b3dadf52eae1cf7e5faaabe30cd66ca37464b4"          # the mod repo's master, "An out-of-date Skyrim mod is caught on test builds too (#19)", first packaged with 5.0.0-test38
 import build_info as _build_info          # (the build stamp the package carries, and the one plain line that says which version and build this is)
 BUILD_STAMP = _build_info.read_stamp(os.path.dirname(os.path.abspath(__file__)))
 
@@ -288,6 +375,10 @@ PLUGIN_VERSION: Optional[str] = _arg_parser.parse_known_args()[0].plugin_version
 # Read multiproxy.ini before logging so EnableLogging can control the file handler
 SETTINGS_DIR = settings_files.settings_dir(os.path.dirname(os.path.abspath(__file__)))    # config.json, multiproxy.ini, the logs: next to the program unless the installer says otherwise
 _PROXY_INI = os.path.join(SETTINGS_DIR, "multiproxy.ini")
+import settings_backup                    # (the copy of the settings made before the first start of a new version; settings_backup.py)
+_BACKUP_LOG: list = []                    # what the backup wants said; lifespan() puts it in the log once the log exists
+_SETTINGS_BACKUP: dict = ({"state": "same", "line": ""} if os.environ.get("MULTIPROXY_NO_SETTINGS_BACKUP")
+                          else settings_backup.run(SETTINGS_DIR, PROXY_VERSION, _BACKUP_LOG.append))          # BEFORE anything below reads or changes a settings file
 
 
 def _migrate_legacy_ini(ini_path: str, legacy_path: str) -> Optional[str]:
@@ -419,11 +510,15 @@ _UVICORN_LOG_CFG = copy.deepcopy(_ULC)
 _UVICORN_LOG_CFG.setdefault("filters", {})["suppress_200"] = {"()": _SuppressSuccessfulAccessLogs}
 _UVICORN_LOG_CFG["loggers"]["uvicorn.access"]["filters"] = ["suppress_200"]
 
-_LOG_FILE = os.path.join(SETTINGS_DIR, "multiproxy.log")
+LOGS_DIR = os.path.join(SETTINGS_DIR, settings_files.LOGS_DIRNAME)      # MultiProxy's own logs (2026-11-20): `logs` inside the settings folder, made on first use
+_LOG_FILE = os.path.join(LOGS_DIR, "multiproxy.log")
 # Started by the tray app (it sets MULTIPROXY_TRAY=1): there is no console to read, so the log is ALWAYS written, to a rotating file (1 MB, 3 old
 # copies) that the tray app's "View logs" and "Open live log window" read. A run from a terminal is unchanged (the EnableLogging setting decides).
 _TRAY_MODE = os.environ.get("MULTIPROXY_TRAY", "").strip() == "1"
+_MOVED_OLD_LOGS: list = []          # names moved from the old place (loose in the settings folder) at this start; lifespan() logs one line about them
 if ENABLE_LOGGING or _TRAY_MODE:
+    _MOVED_OLD_LOGS = settings_files.move_old_logs(os.path.dirname(os.path.abspath(__file__)))
+    os.makedirs(LOGS_DIR, exist_ok=True)
     # Redacting formatter for the file — timestamps, no ANSI codes, tokens masked
     _UVICORN_LOG_CFG["formatters"]["file_fmt"] = {
         "()": _RedactingFormatter,
@@ -440,8 +535,8 @@ if ENABLE_LOGGING or _TRAY_MODE:
     } if not _TRAY_MODE else {
         "()": offloop_log.OffLoopFileHandler,
         "filename": _LOG_FILE,
-        "maxBytes": 1_000_000,
-        "backupCount": 3,
+        "maxBytes": settings_files.LOG_MAX_BYTES,
+        "backupCount": settings_files.LOG_BACKUPS,
         "encoding": "utf-8",
         "formatter": "file_fmt",
     }
@@ -478,7 +573,11 @@ def _port_from_env(name: str, default: int) -> int:
 
 # Where to get the SkyrimNet MultiProxy plugin (the public release), and what the dashboard's "?" next to
 # "Mod not detected" says (2026-10-01: a "mod" to every player, never a "plugin"). Casual voice; the last sentence points at Settings.
-PLUGIN_DOWNLOAD_URL = "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/latest"
+# Every place that sends a person to get a new MultiProxy (or the Skyrim mod, which ships in the same release) opens MultiProxy's page on the Fateless hub,
+# not the GitHub release (director, 2026-12-03: "I want to get the views"). The version check itself still reads GitHub's latest release.
+# The Fateless listing is updated at each release (release checklist).
+FATELESS_PAGE_URL = "https://fateless.ai/plugins/awesmdiver/skyrimnet-multiproxy"
+PLUGIN_DOWNLOAD_URL = FATELESS_PAGE_URL
 PLUGIN_HELP_TEXT = ("Open Settings to install the Skyrim mod. MultiProxy will then start and stop "
                     "with the game.")
 SKYRIMNET_PROVIDER_NAME = "SkyrimNet MultiProxy"        # the Name SkyrimNet's custom provider is given (Settings > SkyrimNet connection, and the Get started walk-through)
@@ -522,9 +621,10 @@ def _load_config() -> dict:
 
 
 def _save_config(data: dict) -> None:
-    """Persist config dict to disk: all-or-nothing, and readable by its owner only (safe_paths.write_private_json)."""
-    safe_paths.write_private_json(CONFIG_FILE, data)
+    """Persist config dict to disk: all-or-nothing, readable by its owner only, and laid out to be read (readable_json.write_private)."""
+    readable_json.write_private(CONFIG_FILE, data)
     _config_reader.forget()
+    settings_backup.note_written(SETTINGS_DIR, PROXY_VERSION)       # remember when this version last saved it (an older version rewriting it later gets a new backup)
 
 
 # --- Speed tracking (Speeds tab) ---
@@ -630,7 +730,24 @@ _ROUTING_COLUMNS = (
     ("cold", "INTEGER"),                         # 1 = the first reply since that engine started (slow for reasons unrelated to the settings: never averaged), else 0
     ("in_flight", "INTEGER"),                    # how many requests were being answered when this one started, itself included (the Overview's "Most at once")
     ("stand_in", "TEXT"),                        # who this request's answer stood in for when a backup answered ("TypeSafe", a device's name); None when the first choice answered
+    ("chain_id", "TEXT"),                        # the original request's id: every attempt of one request (first choice, then its backups) shares it, so a job is counted once (speed_record.py)
+    ("fail_status", "INTEGER"),                  # a failed request's HTTP status when it had one (402, 429, 500 ...); None otherwise and on older rows (failure_reasons.py)
+    ("fail_message", "TEXT"),                    # the service's own short error words, cleaned and cut to 300 characters (never a key, header, prompt or reply); None on older rows
     ("fail_note", "TEXT"),                       # a failed request's plain reason from a local engine ("couldn't load (ran out of memory while starting)", engine_trouble.py); None otherwise
+)
+
+# The facts we will want later (2026-11-21), saved with every request row; an old row reads as unknown (NULL). Numbers, names and times only: never the scene text, a prompt, a clip or a key.
+#   device_id / device_name  which machine ran it (this PC's short name, or the other device's id and nickname; none for a cloud service)
+#   ctx_size                 the context size a local model was loaded with; ctx_max the largest prompt a cloud model takes (context_windows.py)
+#   thinking                 what the request asked of thinking: off, minimal, low, medium, high
+#   quant                    a local model's quantisation name (Q4_K_M ...) read from its file name
+#   out_words                the reply's word count (a number: real words, so words per second need not be estimated)
+#   task_kind / request_kind the task normalised (dialogue, action, decision, memory, vision, other) and what kind of request it was (chat, decision)
+#   gpu_used_mb / gpu_total_mb  graphics memory in use on this device when the request arrived (the reading the memory guard already keeps; none when there has been none)
+#   facts_json               anything else worth keeping, as one small JSON object (the readable setup, requests running and waiting when it joined the line, ...), so a fact thought of later needs no new column
+_FACT_COLUMNS = (
+    ("device_id", "TEXT"), ("device_name", "TEXT"), ("ctx_size", "INTEGER"), ("ctx_max", "INTEGER"), ("thinking", "TEXT"), ("quant", "TEXT"), ("out_words", "INTEGER"),
+    ("task_kind", "TEXT"), ("request_kind", "TEXT"), ("gpu_used_mb", "INTEGER"), ("gpu_total_mb", "INTEGER"), ("facts_json", "TEXT"),
 )
 
 _trouble = engine_trouble.TroubleBook()         # what is wrong with each model right now (Routing, Speeds and the Overview read it); cleared when the model answers
@@ -651,6 +768,7 @@ class EngineFailure(HTTPException):
     def __init__(self, status_code: int, trouble: "engine_trouble.Trouble"):
         super().__init__(status_code=status_code, detail=trouble.sentence)
         self.note = trouble.clause
+        self.kind = trouble.kind
 
 
 class EmptyReply(EngineFailure):
@@ -658,8 +776,9 @@ class EmptyReply(EngineFailure):
 
     empty = True
 
-    def __init__(self, thought: bool = False):
+    def __init__(self, thought: bool = False, said: Optional[str] = None):
         super().__init__(502, engine_trouble.empty(thought))
+        self.said = said          # what the service itself said about how the reply ended (engine_trouble.end_words), or None
 
 
 EMPTY = "empty"          # the saved reason for a reply with no words in it
@@ -669,6 +788,46 @@ def _fail_note(exc: BaseException) -> Optional[str]:
     """The plain clause a failure carries (EngineFailure), else None."""
     note = getattr(exc, "note", None)
     return note if isinstance(note, str) and note else None
+
+
+def _saved_keys() -> list:
+    """Every key MultiProxy holds, so a service's message that repeats one never keeps it, whatever the key looks like."""
+    held = [v for k, v in list(globals().items()) if k.endswith("_api_key") and isinstance(v, str)]
+    return held + [v for v in (globals().get("_ks_keys") or {}).values() if isinstance(v, str)]
+
+
+def _safe_words(text) -> Optional[str]:
+    return failure_reasons.clean_message(text, _saved_keys())
+
+
+def _own_cause(exc: BaseException) -> Optional[str]:
+    """For an error that is not an HTTP answer: what kind of trouble it was (failure_reasons), or None when its type doesn't say."""
+    if isinstance(exc, aiohttp.ClientConnectorError) or type(exc).__name__ == "ConnectionTimeoutError":
+        return failure_reasons.NO_CONNECT
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return failure_reasons.NO_ANSWER
+    if isinstance(exc, (aiohttp.ClientError, ConnectionError)):
+        return failure_reasons.DROPPED
+    return None
+
+
+def _fail_facts(exc: BaseException) -> dict:
+    """What a failed request keeps of its error besides the category: the HTTP status when it really was the service's, the service's own short words, cleaned
+    (failure_reasons.clean_message), and what MultiProxy itself knows about it (`fail_why`). Never a request or a reply."""
+    if isinstance(exc, EmptyReply):
+        return {"fail_status": None, "fail_message": _safe_words(exc.said)}
+    if getattr(exc, "kind", None) == "slow":          # MultiProxy's own wait for a local engine ran out
+        return {"fail_status": None, "fail_message": None, "fail_why": failure_reasons.OUR_LIMIT}
+    why = getattr(exc, "why", None)
+    if isinstance(exc, HTTPException):
+        status = getattr(exc, "service_code", None) if why == failure_reasons.STREAM_ERROR else None
+        if status:
+            why = None
+        elif not why:
+            status = exc.status_code
+        return {"fail_status": status, "fail_message": _safe_words(exc.detail), **({"fail_why": why} if why else {})}
+    why = why or _own_cause(exc)
+    return {"fail_status": None, "fail_message": _safe_words(str(exc)), **({"fail_why": why} if why else {})}
 
 
 def _fail_reason(exc: BaseException) -> str:
@@ -683,7 +842,7 @@ def _fail_reason(exc: BaseException) -> str:
         detail = str(exc.detail or "")
         if code == 429:
             return "busy"
-        if code in (401, 403) or detail.startswith("Claude isn't available"):
+        if code in (401, 403) or "Claude isn't available" in detail:
             return "auth"
         if code in (408, 504) or "in time" in detail or "timed out" in detail:
             return "timeout"
@@ -715,7 +874,7 @@ def _init_speed_history_db() -> None:
             if column not in existing_cols:
                 conn.execute(f"ALTER TABLE speed_history ADD COLUMN {column} {sql_type}")
         # Catch-broken-replies: same one-column-at-a-time pattern, one more time.
-        for column, sql_type in _REPAIR_COLUMNS + _ROUTING_COLUMNS:
+        for column, sql_type in _REPAIR_COLUMNS + _ROUTING_COLUMNS + _FACT_COLUMNS:
             if column not in existing_cols:
                 conn.execute(f"ALTER TABLE speed_history ADD COLUMN {column} {sql_type}")
         # Every real query below filters by model and orders by ts -- this is the one index that
@@ -746,7 +905,7 @@ def _insert_speed_history_row(
     reply_repair (queue: catch-broken-replies, 2026-09-29) is one of "fine"/"repaired"/"asked_again",
     or None when this call was never checked (a Jev/Decisions request, or a row from before this
     column existed) -- see _REPAIR_COLUMNS' own comment for why "still broken" isn't a value here."""
-    extra = {k: v for k, v in (extra or {}).items() if k in {c for c, _t in _ROUTING_COLUMNS}}
+    extra = {k: v for k, v in (extra or {}).items() if k in {c for c, _t in _ROUTING_COLUMNS + _FACT_COLUMNS}}
     columns = ["ts", "model", "elapsed", "success", "roles_json", "first_token", "out_tokens", "out_chars", "fail_reason", "provider", "reply_repair"] + list(extra)
     values = [time.time(), model, elapsed, 1 if success else 0, roles_json, first_token, out_tokens, out_chars, fail_reason, provider, reply_repair] + list(extra.values())
     speed_store.enqueue_row(SPEED_HISTORY_DB, columns, values)      # queued for the one background writer (speed_store.py): returns at once, never blocks a request
@@ -763,18 +922,113 @@ def _record_decision(confidence: Optional[float], asked: bool, answered_by: Opti
         logger.warning(f"Decision record write failed (non-fatal): {e}")
 
 
-def _record_voice_line(seconds: float, ok: bool, waited: Optional[float] = None, spoke: Optional[float] = None, audio: Optional[float] = None, chars: Optional[int] = None) -> None:
+def _answer_step(who: Optional[str]) -> str:
+    """The step id ("local", "typesafe", "nano", "perplexity", "google", "ollama") behind an answerer's name, as the Decisions page's list names its rows. A name with no row there
+    (a stand-in AI such as DeepSeek) is kept as typed, lower-cased."""
+    w = str(who or "").strip()
+    if w in ("local", "Local decision model"):
+        return "local"
+    if w == "TypeSafe":
+        return "typesafe"
+    if w == "Nano-GPT":
+        return "nano"
+    for p in decision_providers.REGISTRY.values():
+        if w in (p.id, p.name):
+            return p.id
+    return w.lower()
+
+
+def _answer_confidence(questions: dict, body) -> Optional[float]:
+    """How sure an answer said it was (its least sure choice), None when it reports none or cannot be read. Never raises."""
+    try:
+        data = body if isinstance(body, dict) else json.loads(body)
+        return decision_test.lowest_confidence(questions, (data or {}).get("answers"))
+    except Exception:
+        return None
+
+
+def _record_answer(who: Optional[str], confidence: Optional[float]) -> None:
+    """One small row per decision, for whoever gave the FINAL answer and how sure it said it was (None when it reports none): the Decisions page's Answered, Share and Average certainty
+    for each model. Queued for the background writer: never slows the reply. Names and numbers only."""
+    if not ENABLE_SPEED_TRACKING or not who:
+        return
+    try:
+        speed_store.enqueue_row(SPEED_HISTORY_DB, ("ts", "model", "confidence"), (time.time(), _answer_step(who), confidence), table="decision_answer_log")
+    except Exception as e:
+        logger.warning(f"Decision answer record write failed (non-fatal): {e}")
+
+
+def _record_pass(who: Optional[str], reason: str) -> None:
+    """One small row each time a model was asked and did NOT give the final answer: `reason` is "slow" (past the waiting limit), "unsure" (less sure than the percentage setting) or
+    "failed". The Decisions page's Passed on. Queued for the background writer; names, a reason and a time only."""
+    if not ENABLE_SPEED_TRACKING or not who:
+        return
+    try:
+        speed_store.enqueue_row(SPEED_HISTORY_DB, ("ts", "model", "reason"), (time.time(), _answer_step(who), reason), table="decision_pass_log")
+    except Exception as e:
+        logger.warning(f"Decision pass record write failed (non-fatal): {e}")
+
+
+def _record_voice_line(seconds: float, ok: bool, waited: Optional[float] = None, spoke: Optional[float] = None, audio: Optional[float] = None, chars: Optional[int] = None,
+                       mode: str = "standard", first_chunk: Optional[float] = None, voice: Optional[str] = None, words: Optional[int] = None, result: Optional[str] = None,
+                       reason: Optional[str] = None, said: Optional[str] = None, new_voice: Optional[bool] = None, dry: Optional[int] = None,
+                       who: Optional[str] = None, place: Optional[str] = None) -> None:
     """One small row per spoken line (2026-10-05, for the Overview's Voice row): seconds from SkyrimNet asking to the finished line, and whether it worked; since 2026-10-23
     also how long it stood in the voice queue (`waited`) and how long the engine spent on it (`spoke`), None when it never got that far. Queued for the background writer:
-    never slows a line."""
+    never slows a line. Since 2026-12-04 also where the player was (`place`, from the Skyrim mod), and a played line with a name counts for its playthrough (playthroughs.py)."""
+    if result == "played" and who:
+        try:
+            _playthroughs.note_line(who, place)
+            _characters.voiced(who)                 # the Characters page's "Voiced by MultiProxy"
+            if voice and who != skyrimnet_speakers.NARRATOR:
+                _playthroughs.note_voice(who, voice_service.voice_key(voice))        # who spoke with which voice (Ready voices readies that voice for them)
+        except Exception as e:
+            logger.warning(f"Playthrough count failed (non-fatal): {e.__class__.__name__}")
     if not ENABLE_SPEED_TRACKING:
         return
     try:
-        speed_store.enqueue_row(SPEED_HISTORY_DB, ("ts", "seconds", "ok", "waited", "spoke", "audio", "chars"),
+        dev_id = dev_name = vmodel = take = None
+        facts = None
+        try:                                                    # which machine and which voice setup made this line (names and numbers only: never the text or the clip)
+            h = voice_handles.routed or voice_handles.engine
+            st = h.status()
+            vmodel, take = st.get("model") or None, st.get("take") or None
+            pc = st.get("pc") or ""
+            host = other_pcs.short_hostname()
+            dev_id, dev_name = (pc, _pc_shown(pc)) if pc else (host.lower(), host)
+            strength = getattr(h, "emotion_strength", None)
+            facts = json.dumps({"emotionStrength": strength}, separators=(",", ":")) if strength is not None else None
+        except Exception:
+            pass
+        speed_store.enqueue_row(SPEED_HISTORY_DB, ("ts", "seconds", "ok", "waited", "spoke", "audio", "chars", "device_id", "device_name", "voice_model", "take", "facts_json", "mode", "first_chunk",
+                                                   "voice", "words", "result", "reason", "said", "new_voice", "dry", "who", "place"),
                                 (time.time(), float(seconds), 1 if ok else 0, None if waited is None else float(waited), None if spoke is None else float(spoke),
-                                 None if audio is None else float(audio), None if chars is None else int(chars)), table="voice_log")
+                                 None if audio is None else float(audio), None if chars is None else int(chars), dev_id, dev_name, vmodel, take, facts, mode, None if first_chunk is None else float(first_chunk),
+                                 voice, None if words is None else int(words), result, reason, said, None if new_voice is None else (1 if new_voice else 0), None if dry is None else int(dry),
+                                 (str(who)[:80] or None) if who else None, (str(place)[:200] or None) if place else None), table="voice_log")
     except Exception as e:
         logger.warning(f"Voice line record write failed (non-fatal): {e}")
+
+
+_last_check: dict = {}          # service id -> (state, when it was last written), so a steady state is written now and then, not on every poll
+CHECK_REWRITE_SECONDS = 600
+
+
+def _note_service_checks(rows: list) -> None:
+    """Write one row to `service_checks` for each service or machine whose state changed since it was last written, or that has not been written for ten minutes. `rows` are
+    (service id, device id, state word, plain note). Called from the Overview's own poll with what it already worked out: no new probing. Queued for the background writer."""
+    if not ENABLE_SPEED_TRACKING:
+        return
+    now = time.time()
+    for service_id, device_id, state, note in rows:
+        prev = _last_check.get(service_id)
+        if prev and prev[0] == state and now - prev[1] < CHECK_REWRITE_SECONDS:
+            continue
+        _last_check[service_id] = (state, now)
+        try:
+            speed_store.enqueue_row(SPEED_HISTORY_DB, ("ts", "service_id", "device_id", "state", "note"), (now, str(service_id), device_id, str(state), note), table="service_checks")
+        except Exception as e:
+            logger.warning(f"Service check record write failed (non-fatal): {e}")
 
 
 _intake = request_facts.Intake(_redact_text)    # what SkyrimNet sent along, shown once per new hint (request_facts.py)
@@ -782,7 +1036,7 @@ _intake = request_facts.Intake(_redact_text)    # what SkyrimNet sent along, sho
 
 # Has SkyrimNet (or any program that is not this dashboard) talked to MultiProxy since it started? The dashboard's own pages (Quick Test) call the same routes from the browser, and a
 # browser always says where it comes from (Origin, Referer or Sec-Fetch-Site); a program like SkyrimNet sends none of them. The time of the latest one is kept, so the Overview says Connected only while SkyrimNet is really talking.
-_outside_client = {"at": None, "agent": ""}
+_outside_client = {"at": None, "agent": "", "first": None}          # ("first": the first request this run, so the Skyrim mod gets a fair moment to report in: skyrim_mod_check.py)
 
 
 def _note_outside_client(request) -> None:
@@ -790,12 +1044,25 @@ def _note_outside_client(request) -> None:
         h = {str(k).lower() for k in request.headers.keys()}
         if not ({"origin", "referer", "sec-fetch-site"} & h):
             _outside_client["at"] = time.time()
+            if _outside_client.get("first") is None:
+                _outside_client["first"] = _outside_client["at"]
             _outside_client["agent"] = str(request.headers.get("user-agent") or "")[:80]
     except Exception:
         pass
 
 
-_in_flight = quick_stats.InFlight()       # requests being answered right now: the count each one sees when it starts is saved with its row ("Most at once")
+_quiet = quiet_line.QuietWatch()          # "Why is it quiet?": SkyrimNet's talking requests in flight and when the last one finished (quiet_line.py)
+
+
+class _InFlightWatched(quick_stats.InFlight):
+    """The in-flight count, also telling the quiet line when a request is done (every place that stops counting a request goes through `leave`)."""
+
+    def leave(self, key: str) -> None:
+        super().leave(key)
+        _quiet.left(key)
+
+
+_in_flight = _InFlightWatched()           # requests being answered right now: the count each one sees when it starts is saved with its row ("Most at once")
 
 
 def _leave_when_sent(result, request_id: str) -> bool:
@@ -825,8 +1092,19 @@ def _begin_request(request, request_id: str, kind: str = "chat", extra_settings=
     except Exception:
         pass
     rec = request_facts.begin(request_id, path, kind)
+    try:                                                        # the graphics memory reading the guard already keeps: never a new probe
+        cached = gpu_monitor_svc._cache
+        if cached and cached[1] is not None:
+            rec.gpu_used_mb, rec.gpu_total_mb = int(cached[1].used_mb), int(cached[1].total_mb)
+    except Exception:
+        pass
     if count:
         rec.in_flight = _in_flight.enter(request_id)
+        try:
+            if not routing.is_quick_test(request.headers):
+                _quiet.started(request_id, rec)          # (its job is read when the quiet line asks: it is set a moment later)
+        except Exception:
+            pass
     try:
         for line in _intake.observe(request_id, path, kind, request.headers, extra_settings, capture_all=CAPTURE_PROMPTS):
             logger.info(line)
@@ -862,7 +1140,7 @@ def _note_record(model: str, elapsed: float, success: bool, first_token, out_tok
                     labels.append(extra)
             if labels:
                 rec.job = "/".join(labels)
-        if success and first_token:
+        if success and first_token and not rec.test:
             _routing_engine.first_words.add(speed_queries.card_key(provider, model), first_token)
         logger.info(rec.line())
         _live.request(rec)
@@ -870,14 +1148,40 @@ def _note_record(model: str, elapsed: float, success: bool, first_token, out_tok
         logger.warning(f"Couldn't write this request's summary line ({e.__class__.__name__})")
 
 
-def _speed_extra(model: str, provider: Optional[str], success: bool) -> dict:
-    """The routing facts of this request plus, for a local model, the setup it ran under and whether it was the first reply since its engine started."""
+def _speed_extra(model: str, provider: Optional[str], success: bool, out_words: Optional[int] = None) -> dict:
+    """The routing facts of this request plus, for a local model, the setup it ran under and whether it was the first reply since its engine started, and the facts we keep for later (the
+    device, the context size, the quantisation name, the word count; see _FACT_COLUMNS)."""
     extra = _routing_columns()
+    line = extra.pop("_line", None)
+    facts: dict = {}
+    if line:
+        facts["line"] = line
+    _rec_f = request_facts.current()
+    if _rec_f is not None and _rec_f.token_facts:
+        facts["tokens"] = dict(_rec_f.token_facts)          # cache_read / cache_write / reasoning counts, only when the service reported them (Claude's cache counts are NOT in tokens_in)
+    try:
+        extra["device_id"], extra["device_name"] = _device_of(model, provider)
+    except Exception:
+        pass
     if provider == "Local":
         try:
             extra.update(local_svc.note_request(strip_local_prefix(model), success))
+            setup = local_svc.facts_of_server(strip_local_prefix(model))
+            if setup:
+                extra["ctx_size"], extra["ctx_max"], extra["quant"] = setup.get("ctx"), setup.get("ctx"), setup.get("quant")
+                facts["setup"] = {k: v for k, v in setup.items() if k not in ("ctx", "quant") and v is not None}
         except Exception:
             pass
+    else:
+        extra["ctx_max"] = context_windows.max_tokens(model)
+    if out_words is not None:
+        extra["out_words"] = int(out_words)
+    try:
+        facts["paid"] = _paid_by(provider, model)          # how this request is paid for, as the provider is set up now (the Tokens view; older rows are looked up instead)
+    except Exception:
+        pass
+    if facts:
+        extra["facts_json"] = json.dumps(facts, separators=(",", ":"))
     return extra
 
 
@@ -885,7 +1189,10 @@ async def _record_speed(
     model: str, elapsed: float, success: bool, *,
     first_token: Optional[float] = None, out_tokens: Optional[int] = None, out_chars: Optional[int] = None,
     fail_reason: Optional[str] = None, provider: Optional[str] = None, extra_roles: Optional[list] = None,
-    reply_repair: Optional[str] = None, fail_note: Optional[str] = None,
+    reply_repair: Optional[str] = None, fail_note: Optional[str] = None, out_words: Optional[int] = None,
+    fail_status: Optional[int] = None, fail_message: Optional[str] = None,
+    fail_why: Optional[str] = None, left: Optional[dict] = None, partway: bool = False,
+    log_only: bool = False, row_only: bool = False,
 ) -> None:
     """The one place a completed call's timing gets recorded -- both into the in-memory
     _SpeedTracker (unchanged, still exactly right for "Today") and as a row in speed_history.db
@@ -901,6 +1208,10 @@ async def _record_speed(
     might never get scheduled before the process exits) -- which also happens to be exactly what
     makes this reliably testable. A failed write is caught and logged, never raised: it must never
     break the actual chat response this timing came from.
+
+    `log_only` / `row_only` (2026-12-03): a decision the local model passed on (busy, too slow, an engine error) is not a failure
+    when the next in line answers it. Its log line is written at once (`log_only`: nothing counted); its Speeds row only if nobody
+    after it answered (`row_only`: the same call again, without a second log line). See _handle_jev_in_order.
 
     Gated on ENABLE_SPEED_TRACKING (2026-09-20) -- checked first and cheaply, before touching
     _SpeedTracker OR the database, so "tracking off" costs one boolean check per call, not a
@@ -922,8 +1233,32 @@ async def _record_speed(
     broken is never passed here -- it gets its own separate failed _record_speed call instead
     (fail_reason="broken reply"), so it counts against reliability like any other real failure.
     """
+    _rec_test = request_facts.current()
+    fail = {} if success else {k: v for k, v in (("why", fail_why), ("left", left), (failure_reasons.PARTWAY, partway)) if v}
+    if _rec_test is not None:
+        _rec_test.fail_words, _rec_test.caller_left = None, False
+        if not success and _rec_test.kind == "chat":
+            said = {"fail_reason": fail_reason, "fail_note": fail_note, "fail_status": fail_status, "fail_message": fail_message, "elapsed": elapsed,
+                    "queue_wait": _rec_test.queue_wait_s, "job": _rec_test.job_key, "provider": provider, "facts_json": json.dumps({"fail": fail})}
+            try:
+                _rec_test.fail_words, _rec_test.caller_left = failure_reasons.full_words(said), failure_reasons.describe(said)["left"]
+            except Exception:
+                pass
+    if _rec_test is not None and _rec_test.test:          # a test changes nothing: its reply's log line is written, and nothing is counted or remembered
+        if not row_only:
+            _note_record(model, elapsed, success, first_token, out_tokens, fail_reason, provider, reply_repair, extra_roles)
+        if fail_note and not success:
+            _rec_test.test_notes[speed_queries.card_key(provider, model)] = fail_note
+        return
+    if log_only:
+        _note_record(model, elapsed, success, first_token, out_tokens, fail_reason, provider, reply_repair, extra_roles)
+        return
+    if out_tokens is None and success:            # the record holds what the service reported (decisions, a usage event read elsewhere, a CLI's result): the Speeds row gets it too
+        _rec_t = request_facts.current()
+        out_tokens = _rec_t.tokens_out if _rec_t is not None else None
     await _finish_cost(model, provider, success, out_tokens)
-    _note_record(model, elapsed, success, first_token, out_tokens, fail_reason, provider, reply_repair, extra_roles)
+    if not row_only:
+        _note_record(model, elapsed, success, first_token, out_tokens, fail_reason, provider, reply_repair, extra_roles)
     if success:
         _trouble.clear(speed_queries.card_key(provider, model))        # it answered: whatever was wrong with it is over
     elif fail_note:
@@ -942,10 +1277,14 @@ async def _record_speed(
             role_labels.append(extra)
     roles_json = json.dumps(role_labels) if role_labels else None
     try:
+        extra = _speed_extra(model, provider, success, out_words)
+        if fail:
+            extra["facts_json"] = json.dumps({**json.loads(extra.get("facts_json") or "{}"), "fail": fail}, separators=(",", ":"))
         _insert_speed_history_row(      # only queues the row (the background writer saves it): a slow disk can't delay this reply
             model, elapsed, success, roles_json,
             first_token, out_tokens, out_chars, None if success else fail_reason, provider, reply_repair,
-            {**_speed_extra(model, provider, success), **({"fail_note": fail_note} if fail_note and not success else {})},
+            {**extra, **({"fail_note": fail_note} if fail_note and not success else {}),
+             **({"fail_status": fail_status, "fail_message": fail_message} if not success and (fail_status is not None or fail_message) else {})},
         )
     except Exception as e:
         logger.warning(f"Speed history write failed (non-fatal, Today's view is unaffected): {e}")
@@ -956,27 +1295,45 @@ async def _record_speed(
 _WHOLE_REPLY_PROVIDERS = {"Codex"}
 
 
+class _WordCounter:
+    """Counts the words in a reply that arrives in pieces (a word cut by a piece boundary counts once). Keeps only a number: never the text."""
+
+    def __init__(self) -> None:
+        self.words = 0
+        self._open = False                  # the last piece ended in the middle of a word
+
+    def add(self, text: str) -> None:
+        if not text:
+            return
+        n = len(text.split())
+        if self._open and not text[0].isspace() and n:
+            n -= 1
+        self.words += n
+        self._open = not text[-1].isspace()
+
+
 def _stream_event_facts(event: str) -> tuple:
-    """(characters of reply text in this SSE event, output-token count if the event reports one)."""
+    """(characters of reply text in this SSE event, output-token count if the event reports one, the reply text in this event)."""
     stripped = event.strip()
     if not stripped.startswith("data: {"):
-        return 0, None
+        return 0, None, ""
     try:
         obj = json.loads(stripped[6:])
     except (json.JSONDecodeError, ValueError):
-        return 0, None
+        return 0, None, ""
     if not isinstance(obj, dict):
-        return 0, None
+        return 0, None, ""
     chars = 0
+    text = ""
     choices = obj.get("choices")
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         delta = choices[0].get("delta")
         content = delta.get("content") if isinstance(delta, dict) else None
         if isinstance(content, str):
-            chars = len(content)
+            chars, text = len(content), content
     usage = obj.get("usage")
     tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
-    return chars, tokens if isinstance(tokens, int) else None
+    return chars, tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0 else None, text      # (zero is a service saying nothing, never a count)
 
 
 def _timed_stream(source, model: str, start: float, *, provider: Optional[str] = None, state: Optional[dict] = None):
@@ -1042,9 +1399,12 @@ async def _timed_stream_impl(source, model: str, start: float, provider: Optiona
     first_token = None
     out_chars = 0
     out_tokens = None
+    facts: dict = {}
+    words = _WordCounter()
     try:
         async for chunk in source:
-            chars, tokens = _stream_event_facts(chunk)
+            chars, tokens, text = _stream_event_facts(chunk)
+            words.add(text)
             if chars:
                 if first_token is None and provider not in _WHOLE_REPLY_PROVIDERS:
                     first_token = time.time() - start
@@ -1058,17 +1418,19 @@ async def _timed_stream_impl(source, model: str, start: float, provider: Optiona
         if state.get("ended_early"):  # failed partway: the stream was closed cleanly, but it did fail
             success = False
             fail_reason = state.get("reason") or "other"
+            facts = state.get("facts") or {}
     except Exception as e:
         success = False
         finished = True
         fail_reason = _fail_reason(e)
+        facts = {**_fail_facts(e), "fail_note": _fail_note(e), "partway": bool(out_chars)}
         raise
     finally:
         if finished:
             await _record_speed(
                 model, time.time() - start, success, first_token=first_token, out_tokens=out_tokens,
                 out_chars=out_chars, fail_reason=fail_reason, provider=provider,
-                reply_repair=state.get("reply_repair") if success else None,
+                reply_repair=state.get("reply_repair") if success else None, out_words=words.words if out_chars else None, **facts,
             )
         aclose = getattr(source, "aclose", None)
         if aclose:
@@ -1291,6 +1653,13 @@ def _active_voice_vocab() -> dict[str, str]:
     if higgs is None:
         return _DEFAULT_VOICE_VOCAB
     return _build_voice_vocab(higgs["tags"]) if higgs["enabled"] else {}
+
+
+def _quick_test_voice_tags() -> list:
+    """The voice tags Quick Test may ask the AI for: the player's own list in SkyrimNet's Higgs.yaml (read only) when it has one, else Beta 25's whole catalog. A list that is
+    empty there means "all of them" to SkyrimNet. (Its on/off switch is not read: Quick Test asks because the player picked "Show and speak".)"""
+    higgs = _read_higgs_yaml(skyrim_install_path)
+    return list(higgs["tags"]) if higgs and higgs["tags"] else list(_HIGGS_CATALOG)
 
 
 def _resolve_voice(inner: str, *, allow_bare: bool, vocab: dict[str, str]) -> Optional[str]:
@@ -1874,11 +2243,14 @@ class _RequestLineTimeout(Exception):
 
 
 class _Waiter:
-    """One request standing in a line: who it is (its job's place in the order), since when, and the jobs that went ahead of it though they came later."""
-    __slots__ = ("fut", "rank", "at", "seq", "label", "behind", "aging")
+    """One request standing in a line: who it is (the task(s) it is, or a fixed place), since when, and the jobs that went ahead of it though they came later."""
+    __slots__ = ("fut", "rank", "at", "seq", "label", "behind", "aging", "keys", "talking", "held", "timer")
 
-    def __init__(self, fut, rank: int, at: float, seq: int, label: str, aging: float):
-        self.fut, self.rank, self.at, self.seq, self.label, self.behind, self.aging = fut, rank, at, seq, label, [], max(0.001, aging)
+    def __init__(self, fut, rank: int, at: float, seq: int, label: str, aging: float, keys: Optional[tuple] = None, talking: bool = False):
+        self.fut, self.rank, self.at, self.seq, self.label, self.behind, self.aging, self.keys = fut, rank, at, seq, label, [], max(0.001, aging), keys
+        self.talking = talking          # a talking job (routing.is_talking): goes before every waiting background request (voice goes first)
+        self.held = False               # a background request a later talking one went ahead of: its wait may be longer (routing.VOICE_FIRST_LIMIT_S), never dropped for it
+        self.timer = None               # the timer set again for that longer wait (_RequestLine._expire), cancelled when the wait ends
 
 
 class _RequestLine:
@@ -1891,13 +2263,26 @@ class _RequestLine:
     that has waited moves up one place in that order for every `aging_s` seconds (so its effective place is `rank - waited // aging_s`): any request, whatever its
     job, outranks every request that arrives after it once it has waited `aging_s * (rank + 1)` seconds, so nothing waits forever (the line's own QueueTimeoutSeconds
     still ends a wait with a 429 first when that is shorter). Requests with no job (rank equal for all) are served exactly in the order they came, as before.
-    A request that is already running is never touched."""
+    A request that is already running is never touched.
 
-    def __init__(self, limit: int):
+    Voice goes first (5.0): a waiting request for a talking job (`routing.is_talking`: Dialogue, Combat) is let in before every waiting background request, whatever the
+    order says; the order and the moving up decide only within the talking ones and within the background ones. A background request that has waited
+    `routing.VOICE_FIRST_LIMIT_S` goes before the talking ones again (nothing starves), and one a talking request went ahead of has its timeout extended by that much, so
+    it is never refused because of them. A line with no talking request waiting works exactly as before. `name` is only for the one log line about a long hold.
+
+    `live(keys)` -> (rank_of(keys), aging seconds) is read each time a spot frees, so the order and the move-up setting that count are the ones saved NOW: editing them moves
+    waiting requests without changing since when they have waited. `limit` 0 is no limit: nothing waits, and what is running is still counted. `set_limit` changes it while
+    requests run and wait: running ones always finish."""
+
+    def __init__(self, limit: int, live: Optional[Callable] = None, name: str = ""):
         self.limit = limit
+        self.live = live
+        self.name = name
         self.active = 0
         self._waiters: list = []
         self._seq = 0
+        self._long_hold_logged = -1e9          # when the "background work waited because of voice" line was last written (at most one a minute per line)
+        self._long_holds = 0                   # such waits since that line
 
     @property
     def queued(self) -> int:
@@ -1905,50 +2290,112 @@ class _RequestLine:
 
     @property
     def is_full(self) -> bool:
-        return self.active >= self.limit or bool(self._waiters)
+        return self.limit > 0 and (self.active >= self.limit or bool(self._waiters))
 
-    async def acquire(self, timeout: float, rank: int = 0, label: str = "", aging_s: float = 5.0) -> list:
+    def set_limit(self, limit: int) -> None:
+        """A new limit. More room (or no limit) lets that many waiting requests in at once, each exactly once; less room cuts nothing off: as running ones finish, their spots
+        are not handed on until the count is under the new limit."""
+        self.limit = max(0, int(limit))
+        while self.limit <= 0 or self.active < self.limit:
+            w = self._next()
+            if w is None:
+                break
+            self._let_in(w)
+            self.active += 1
+
+    async def acquire(self, timeout: float, rank: int = 0, label: str = "", aging_s: float = 5.0, keys: Optional[tuple] = None, talking: Optional[bool] = None) -> list:
         """Wait for a place. Returns the labels of the jobs that were served ahead of this request although they arrived after it (empty when it never waited
-        or was served in its turn)."""
+        or was served in its turn). `talking`: a talking job (by default worked out from `keys`)."""
         if not self.is_full:
             self.active += 1
             return []
         fut = asyncio.get_running_loop().create_future()
         self._seq += 1
-        w = _Waiter(fut, rank, time.monotonic(), self._seq, label, aging_s)
+        w = _Waiter(fut, rank, time.monotonic(), self._seq, label, aging_s, keys, routing.is_talking(keys) if talking is None else bool(talking))
         self._waiters.append(w)
+        # The wait is the waiter's own future, awaited directly: a place handed on (`_let_in`) reaches it on the next loop step, as before 5.0. Running out of time is a
+        # timer that fails that same future (`_expire`), never a cancel of the wait, so no shield is needed and a place handed over at the last moment is still taken.
+        timer = asyncio.get_running_loop().call_later(max(0.0, timeout), self._expire, w, timeout) if timeout and timeout > 0 else None
         try:
-            await asyncio.wait_for(fut, timeout if timeout and timeout > 0 else None)
-        except asyncio.TimeoutError:
-            if fut.done() and not fut.cancelled():
-                return list(w.behind)  # the slot was handed to us at the very last moment -- take it
-            with suppress(ValueError):
-                self._waiters.remove(w)
-            raise _RequestLineTimeout()
+            await fut
+        except _RequestLineTimeout:
+            raise
         except BaseException:
-            if fut.done() and not fut.cancelled():
+            if fut.done() and not fut.cancelled() and fut.exception() is None:
                 self.release()  # we were handed a slot but are being cancelled -- pass it on
             else:
                 with suppress(ValueError):
                     self._waiters.remove(w)
+                fut.cancel()
             raise
+        finally:
+            for t in (timer, w.timer):
+                if t is not None:
+                    t.cancel()
         return list(w.behind)
+
+    def _expire(self, w, timeout: float) -> None:
+        """A waiter's time is up (its own timer): refused with a timeout, unless it was handed a place already, or it was held back for talking and its longer wait
+        (`routing.VOICE_FIRST_LIMIT_S` more) isn't over yet, when the timer is set again for the rest."""
+        if w.fut.done():
+            return
+        left = timeout + (routing.VOICE_FIRST_LIMIT_S if w.held else 0.0) - (time.monotonic() - w.at)
+        if left > 0:
+            w.timer = asyncio.get_running_loop().call_later(left, self._expire, w, timeout)
+            return
+        with suppress(ValueError):
+            self._waiters.remove(w)
+        w.fut.set_exception(_RequestLineTimeout())
 
     def _next(self):
         now = time.monotonic()
         live = [w for w in self._waiters if isinstance(w, _Waiter) and not w.fut.done()]
         if not live:
             return None
-        return min(live, key=lambda w: (w.rank - int((now - w.at) // w.aging), w.seq))
+        talkers = [w for w in live if w.talking]
+        if talkers and len(talkers) < len(live):          # voice goes first: talking before background, unless a background one has waited its limit
+            overdue = [w for w in live if not w.talking and now - w.at >= routing.VOICE_FIRST_LIMIT_S]
+            live = overdue or talkers
+        rank_of = aging = None
+        if self.live is not None and any(w.keys for w in live):
+            try:
+                rank_of, aging = self.live([k for w in live for k in w.keys or ()])
+            except Exception as e:                    # the saved order can't be read right now: each keeps the place it came with
+                logger.warning(f"Couldn't read the waiting order ({e.__class__.__name__}); using the order each request arrived with")
+
+        def place(w):
+            current = rank_of is not None and bool(w.keys)
+            return ((rank_of(w.keys) if current else w.rank) - int((now - w.at) // max(0.001, aging if current else w.aging)), w.seq)
+        return min(live, key=place)
+
+    def _let_in(self, w) -> None:
+        self._waiters = [x for x in self._waiters if x is not w and not (isinstance(x, _Waiter) and x.fut.done())]
+        for other in self._waiters:                    # everyone who came before it was passed over: they learn who went first
+            if isinstance(other, _Waiter) and other.seq < w.seq:
+                if w.label and w.label not in other.behind:
+                    other.behind.append(w.label)
+                if w.talking and not other.talking:
+                    other.held = True                  # held back for talking: never refused for it (acquire waits the longer time)
+        if isinstance(w, _Waiter) and w.held and not w.talking:
+            waited = time.monotonic() - w.at
+            if waited > routing.VOICE_FIRST_LIMIT_S:
+                self._note_long_hold(w, waited)
+        w.fut.set_result(None)
+
+    def _note_long_hold(self, w, waited: float) -> None:
+        """One log line when background work waited past the limit because talking went first: at most one a minute for a line, with how many since the last one."""
+        self._long_holds += 1
+        now = time.monotonic()
+        if now - self._long_hold_logged < 60.0:
+            return
+        n, self._long_holds, self._long_hold_logged = self._long_holds, 0, now
+        more = f" ({n} background requests since the last note)" if n > 1 else ""
+        logger.info(f"{self.name or 'A model'}: background work ({w.label or 'a job'}) waited {waited:.0f}s while voice and talking went first{more}")
 
     def release(self) -> None:
-        w = self._next()
+        w = None if 0 < self.limit < self.active else self._next()      # (over a lowered limit: the freed spot is given up, not handed on)
         if w is not None:
-            self._waiters = [x for x in self._waiters if x is not w and not (isinstance(x, _Waiter) and x.fut.done())]
-            for other in self._waiters:                    # everyone who came before it was passed over: they learn who went first
-                if isinstance(other, _Waiter) and other.seq < w.seq and w.label and w.label not in other.behind:
-                    other.behind.append(w.label)
-            w.fut.set_result(None)  # slot handed to the next in line; `active` stays as it was
+            self._let_in(w)  # slot handed to the next in line; `active` stays as it was
             return
         self._waiters = [x for x in self._waiters if not (isinstance(x, _Waiter) and x.fut.done())]
         self.active = max(0, self.active - 1)
@@ -1970,24 +2417,102 @@ class _Slot:
 _request_lines: dict[str, _RequestLine] = {}
 
 
+def _live_line_order(service: str, waiting: list) -> tuple:
+    """(rank_of(keys), move-up seconds) for one service, from what is saved now: the service's own order, else the one every service shares."""
+    block = _routing_settings()
+    own = (block.get("service_order") or {}).get(service)
+    order = routing_store.order_for_service(block, service, list(routing.JOB_ORDER) + waiting) if own else routing.priority_order(block)
+    where = {k: i for i, k in enumerate(order)}
+
+    def rank_of(keys) -> int:                  # tasks that can't be told apart rank as the best of them; one not in the order comes after all that are
+        return min((where[k] for k in keys if k in where), default=len(order))
+    return rank_of, block["aging_s"]
+
+
 def _get_request_line(provider_id: str, limit: int) -> _RequestLine:
+    """The one line of a provider, made on first use. It stays the same line when the limit changes, so nothing running or waiting is ever lost."""
     line = _request_lines.get(provider_id)
-    if line is None or line.limit != limit:
-        line = _request_lines[provider_id] = _RequestLine(limit)
+    if line is None:
+        line = _request_lines[provider_id] = _RequestLine(limit, live=lambda waiting, service=provider_id: _live_line_order(service, waiting),
+                                                          name=_REQUEST_LINE_LABELS.get(provider_id, provider_id))
+    elif line.limit != limit:
+        line.set_limit(limit)
     return line
 
 
-async def _acquire_request_slot(provider_id: str, request_id: str, rank: Optional[int] = None, job_label: str = "", aging_s: Optional[float] = None) -> Optional[_Slot]:
-    """Wait for a place in this provider's line. None when the provider has no limit set. Raises a
+def _apply_request_limits() -> None:
+    """A limit was changed: let in whoever may go now."""
+    for provider_id, line in _request_lines.items():
+        line.set_limit(REQUEST_LIMITS.get(provider_id, 0))
+
+
+def _service_counts() -> dict:
+    """{service: {"label", "limit" (0 = no limit), "running", "waiting"}} for every service that has a waiting line, as it is right now."""
+    out = {}
+    for _ini, pid, label, _default in _REQUEST_LINE_PROVIDERS:
+        line = _request_lines.get(pid)
+        out[pid] = {"label": label, "limit": REQUEST_LIMITS.get(pid, 0), "running": line.active if line else 0, "waiting": line.queued if line else 0}
+    return out
+
+
+# Voice goes first on this PC's own models (5.0, 2026-12-04). llama.cpp works on as many requests at once as it was started with ("requests at the same time", -np) and
+# queues the rest itself, first come first served. MultiProxy now keeps that queue instead, one line per running model with the same number of places, so talking jobs
+# go first there too (routing.is_talking). No 429 after QueueTimeoutSeconds here: before this a request simply waited in the engine, so it waits up to
+# LOCAL_LINE_WAIT_S (SkyrimNet hangs up long before that; leaving takes it out of the line). A model MultiProxy did not start (no known number) has no line, as before.
+LOCAL_LINE_WAIT_S = 60.0
+_local_lines: dict = {}
+
+
+def _local_slots(model: str) -> int:
+    """How many requests this PC's running `model` works on at once (0: not known, or not running here)."""
+    try:
+        n = int((local_svc.facts_of_server(strip_local_prefix(model) if is_local_model(model) else model) or {}).get("parallel") or 0)
+    except Exception:
+        n = 0
+    return max(0, n)
+
+
+def _local_line(model: str) -> Optional[_RequestLine]:
+    """The waiting line of one of this PC's models, sized to its places now; None when the places aren't known."""
+    limit = _local_slots(model)
+    key = (model or "").lower()
+    line = _local_lines.get(key)
+    if limit <= 0:
+        if line is not None and line.limit:
+            line.set_limit(0)            # (no longer known: let everyone waiting go to the engine, which queues them itself)
+        return None
+    if line is None:
+        line = _local_lines[key] = _RequestLine(limit, live=lambda waiting: _live_line_order("local", waiting), name=f"This PC's {model}")
+    elif line.limit != limit:
+        line.set_limit(limit)
+    return line
+
+
+async def _acquire_request_slot(provider_id: str, request_id: str, rank: Optional[int] = None, job_label: str = "", aging_s: Optional[float] = None,
+                                keys: Optional[tuple] = None, wait: Optional[float] = None, model: Optional[str] = None) -> Optional[_Slot]:
+    """Wait for a place in this provider's line. None when the provider has no line (a subscription's own program, this PC, another device). With no limit set the place is
+    given at once, and still counted. `keys`: the task(s) to stand in line as (by default this request's own); `wait`: seconds to wait instead of the usual timeout. Raises a
     429 (with Retry-After) if the wait outlasts QueueTimeoutSeconds. 429, not 503 and not a long
     wait: SkyrimNet's smart routing treats 429 as a rate limit and moves on to another provider,
     whereas a request that just sits there for a minute only looks slow to it -- it races a second
-    request against it, which lengthens the line further."""
-    limit = REQUEST_LIMITS.get(provider_id, 0)
-    if limit <= 0:
-        return None
-    line = _get_request_line(provider_id, limit)
-    label = _REQUEST_LINE_LABELS.get(provider_id, provider_id)
+    request against it, which lengthens the line further.
+    `model`: for "local" (this PC's own models), the model asked for: its line has as many places as the model works on at once (`_local_line`)."""
+    if provider_id == "local":
+        line = _local_line(model or "")
+        if line is None:
+            return None
+        limit, label = line.limit, line.name
+        wait = LOCAL_LINE_WAIT_S if wait is None else wait
+    else:
+        limit = REQUEST_LIMITS.get(provider_id, 0)
+        if limit <= 0 and provider_id not in _REQUEST_LINE_LABELS:
+            return None
+        line = _get_request_line(provider_id, limit)
+        wait = QUEUE_TIMEOUT_SECONDS if wait is None else wait
+        label = _REQUEST_LINE_LABELS.get(provider_id, provider_id)
+    _rec_l = request_facts.current()
+    if limit > 0 and _rec_l is not None and _rec_l.line_active is None:
+        _rec_l.line_active, _rec_l.line_waiting = line.active, line.queued          # how many were running and waiting when this request joined the line
     waited_from = time.time()
     if line.is_full:
         logger.info(f"[{request_id}] {label} is busy ({line.active} of {limit}) -- waiting for a free spot")
@@ -1997,16 +2522,17 @@ async def _acquire_request_slot(provider_id: str, request_id: str, rank: Optiona
             rank = rec.queue_rank if rec is not None and rec.queue_rank is not None else 1_000_000
             job_label = job_label or (rec.job if rec is not None and rec.queue_rank is not None else "")
             aging_s = aging_s or (rec.queue_aging_s if rec is not None else None)
-        behind = await line.acquire(QUEUE_TIMEOUT_SECONDS, rank, job_label, aging_s or routing.DEFAULT_AGING_S)
+            keys = keys or (rec.queue_keys if rec is not None else None)
+        behind = await line.acquire(wait, rank, job_label, aging_s or routing.DEFAULT_AGING_S, keys)
     except _RequestLineTimeout:
-        logger.error(f"[{request_id}] {label} line timed out after {QUEUE_TIMEOUT_SECONDS:g}s ({limit} spots, all busy)")
+        limit = line.limit
+        logger.error(f"[{request_id}] {label} line timed out after {wait:g}s ({limit} spots, all busy)")
         spots = "its only spot" if limit == 1 else f"all {limit} of its spots"
         raise HTTPException(
             status_code=429,
             detail=(
-                f"{label} is busy right now. {spots} stayed full for "
-                f"{QUEUE_TIMEOUT_SECONDS:g} seconds, so this request stepped aside. Try again in a "
-                f"few seconds, or raise the {label} limit under Advanced in Settings."
+                f"Provider busy · {label} is busy right now ({spots} stayed full for {wait:g} seconds), so this request stepped aside. "
+                + ("Try again." if provider_id == "local" else f"Try again or raise the {label} limit under Advanced in Settings.")
             ),
             headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
         )
@@ -2044,10 +2570,21 @@ def _request_line_snapshot() -> dict:
 #   - after the first event: the status can't change any more, so the stream is simply ended with
 #     `data: [DONE]` -- no error text is ever added to the reply (_guarded_events).
 _DONE_EVENT = "data: [DONE]\n\n"
-DISCONNECT_POLL_SECONDS = 0.5
+DISCONNECT_POLL_SECONDS = 0.1          # how late a caller that left can be noticed: the wait that is saved, and how long an AI keeps working for nobody (2026-11-29, was 0.5)
 
 
-GAVE_UP = "gave up"          # the saved reason for a request SkyrimNet stopped waiting for before the AI answered
+GAVE_UP = failure_reasons.GAVE_UP          # the saved reason for a request SkyrimNet stopped waiting for before the AI answered
+TEST_LEFT = failure_reasons.TEST_LEFT      # ... and for one the dashboard's Quick Test stopped waiting for
+
+
+def _left_facts(request, words: bool = False) -> dict:
+    """What a request keeps when its caller left before an answer, as _record_speed's arguments: who it was, how long they had waited since the request arrived here, and
+    whether the AI had started writing."""
+    test = request is not None and routing.is_quick_test(request.headers)
+    rec = request_facts.current()
+    after = round(time.time() - rec.started, 2) if rec is not None and rec.started else None
+    return {"fail_reason": TEST_LEFT if test else GAVE_UP,
+            "left": {"caller": failure_reasons.QUICK_TEST if test else failure_reasons.SKYRIMNET, "words": words, **({"after": after} if after else {})}}
 
 
 class _ClientGone(Exception):
@@ -2075,25 +2612,27 @@ async def _await_unless_disconnected(request, awaitable, cleanup: Optional[Calla
     if request is None:
         return await awaitable
     task = asyncio.ensure_future(awaitable)
-    hung_up = False
+    handed_back = False
     try:
         while True:
             done, _ = await asyncio.wait({task}, timeout=DISCONNECT_POLL_SECONDS)
             if done:
-                return task.result()
+                result = task.result()
+                handed_back = True
+                return result
             try:
                 gone = await request.is_disconnected()
             except Exception:
                 gone = False
             if gone:
-                hung_up = True
                 raise _ClientGone()
     finally:
         if not task.done():
             task.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await task
-        if hung_up and cleanup and task.done() and not task.cancelled() and task.exception() is None:
+        # Leaving without handing the result on (the client hung up, or this attempt was cancelled, by a slow limit for one) just as it arrived: let go of what it holds.
+        if not handed_back and cleanup and task.done() and not task.cancelled() and task.exception() is None:
             cleanup(task.result())
 
 
@@ -2107,18 +2646,23 @@ async def _prime_stream(gen, request_id: str) -> list:
     held: list = []
     said = ""
     thought = False
+    finish = refusal = None
     try:
         while True:
             try:
                 event = await gen.__anext__()
             except StopAsyncIteration:
                 if not held:
-                    raise HTTPException(status_code=502, detail="The AI sent back an empty reply.")
+                    raise HTTPException(status_code=502, detail="Empty reply · The AI sent back an empty reply.")
                 break
             held.append(event)
             text, reasoned, tool, err = engine_trouble.event_facts(event)
+            ended, refused, code = engine_trouble.event_end(event)
+            finish, refusal = ended or finish, (refusal or "") + refused if isinstance(refused, str) else refusal
             if err and not said.strip():
-                raise HTTPException(status_code=502, detail=_clean_stream_error(err))
+                failure = HTTPException(status_code=502, detail=_clean_stream_error(err))
+                failure.why, failure.service_code = failure_reasons.STREAM_ERROR, code          # (502 is MultiProxy's own answer; the service's code, when its error has one, is kept apart)
+                raise failure
             thought = thought or reasoned
             said += text
             if tool or not engine_trouble.says_nothing(said) or len(held) >= PRIME_MAX_EVENTS:
@@ -2129,9 +2673,9 @@ async def _prime_stream(gen, request_id: str) -> list:
         raise
     except Exception:
         logger.exception(f"[{request_id}] Unexpected error starting a stream")
-        raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+        raise HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
     logger.warning(f"[{request_id}] the AI answered with nothing" + (" (it only wrote its thoughts)" if thought else ""))
-    raise EmptyReply(thought)
+    raise EmptyReply(thought, engine_trouble.end_words(finish, refusal))
 
 
 def _clean_stream_error(err: str) -> str:
@@ -2155,13 +2699,14 @@ async def _guarded_events(source, first: Optional[str], request_id: str, model: 
     except Exception as e:
         state["ended_early"] = True
         state["reason"] = _fail_reason(e)
+        state["facts"] = {**_fail_facts(e), "fail_note": _fail_note(e), "partway": True}
         detail = e.detail if isinstance(e, HTTPException) else f"{type(e).__name__}: {e}"
         if state.get("pc_error") and not saw_done:
             # Another device (with a backup set) stopped partway: no switch (words are already out), a real error instead, so
             # SkyrimNet's own retry acts. The device is marked offline already, so the next request goes to the backup.
             logger.warning(f"[{request_id}] {state['pc_error']} stopped answering partway ({detail}) -- ended the reply with an error; "
                            "the next request goes to the backup")
-            yield "data: " + json.dumps({"error": {"message": f"{state['pc_error']} stopped answering partway.", "type": "api_error", "code": None}}) + "\n\n"
+            yield "data: " + json.dumps({"error": {"message": f"Stopped answering mid-reply · `{state['pc_error']}` stopped answering partway through.", "type": "api_error", "code": None}}) + "\n\n"
             return
         logger.warning(f"[{request_id}] {model} stream stopped partway ({detail}) -- ended it cleanly")
         if not saw_done:
@@ -2192,18 +2737,25 @@ async def _finish_stream_impl(
     parts: list[str] = []
     hung_up = False
     dashes = 0
+    try:                                  # a talking reply: its words are kept for a moment, in memory only, for the Characters page's "AI replies"
+        _rec_now = request_facts.current()
+        talking = _rec_now is not None and quick_stats.kind_of(_rec_now.job_key) == "Dialogue"
+    except Exception:
+        talking = False
     try:
         async for event in stream:
             if REPLACE_FANCY_DASHES:          # per chunk, no state: a dash is one character and cannot straddle two chunks
                 event, nd = fancy_dashes.fix_event(event)
                 dashes += nd
-            if log_replies:
+            if log_replies or talking:
                 content = _sse_delta_content(event)
                 if content:
                     parts.append(content)
             yield event
         if log_replies and parts and not state["ended_early"]:
             _log_reply(model, request_id, "".join(parts))
+        if talking and parts and not state["ended_early"]:
+            _note_talking_reply("".join(parts))
     except (GeneratorExit, asyncio.CancelledError):
         hung_up = True
         raise
@@ -2226,7 +2778,7 @@ def _real_output_tokens(usage: Optional[dict], openai_shaped: bool) -> Optional[
     if not isinstance(usage, dict):
         return None
     value = usage.get("completion_tokens" if openai_shaped else "output_tokens")
-    return value if isinstance(value, int) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
 async def _acquire_slot_recorded(request, line_key, request_id, stats_model, provider):
@@ -2236,7 +2788,7 @@ async def _acquire_slot_recorded(request, line_key, request_id, stats_model, pro
     _pc0 = time.perf_counter()
     try:
         slot = await _await_unless_disconnected(
-            request, _acquire_request_slot(line_key, request_id), cleanup=_release_slot,
+            request, _acquire_request_slot(line_key, request_id, model=stats_model), cleanup=_release_slot,
         )
         rec = request_facts.current()
         if rec is not None:
@@ -2249,7 +2801,7 @@ async def _acquire_slot_recorded(request, line_key, request_id, stats_model, pro
         if _rec_w is not None:
             _rec_w.waited_s += time.perf_counter() - _pc0
         if e.status_code == 429:
-            await _record_speed(stats_model, time.time() - started, False, fail_reason="busy", provider=provider)
+            await _record_speed(stats_model, time.time() - started, False, fail_reason="busy", provider=provider, fail_why=failure_reasons.LINE_FULL)
         raise
 
 
@@ -2278,42 +2830,130 @@ async def _within(awaitable, budget: Optional[float], provider: Optional[str]):
 ENGINE_PROBES = True                  # tests turn this off: a probe is a real request to a real engine
 _probing: dict = {}                   # model card key -> when its last load check started (time.monotonic)
 _background: set = set()              # the load checks under way (held so they aren't collected while they run)
+_checking: dict = {}                  # model card key -> (its check's task, the latest it can still be running). While one runs, a slow start doesn't count toward resting.
+_check_loaded: set = set()            # model card keys whose last check ended with the model answering
+CHECK_GRACE_S = 10.0                  # past the check's own patience plus this, it no longer counts as running, whatever became of its task
+
+
+def _can_check(provider: Optional[str]) -> bool:
+    """Whether a load check can be run for this engine at all: Ollama on this device or LM Studio, with checks on."""
+    return ENGINE_PROBES and provider in engine_trouble.LOCAL_ENGINES and not (provider == "Ollama" and ollama_api_key)
+
+
+def _check_running(key: str) -> bool:
+    """Asked of the task itself and the clock, so a check that ended in any way (an error, a cancel, a closed loop) can never keep a model from resting."""
+    entry = _checking.get(key)
+    return entry is not None and not entry[0].done() and time.monotonic() < entry[1]
+
+
+def _says_loading(provider: Optional[str], e: BaseException) -> bool:
+    """The engine's own answer was "still loading" (as an error answer, or as an error inside its stream)."""
+    if provider not in engine_trouble.LOCAL_ENGINES or not isinstance(e, HTTPException):
+        return False
+    if isinstance(e, EngineFailure):
+        return e.kind == "loading"
+    trouble = engine_trouble.explain(provider, None, str(e.detail))
+    return trouble is not None and trouble.kind == "loading"
+
+
+def _not_started(provider: Optional[str], e: BaseException, budget: Optional[float]) -> bool:
+    """A failure that a model which is only loading would give: MultiProxy's own wait for a local engine ran out, or the engine said "still loading". Anything else is a real error."""
+    return bool(budget and getattr(e, "kind", None) == "slow") or _says_loading(provider, e)
+
+
+async def _engine_says_unloaded(provider: str, model: str) -> bool:
+    """True only when the engine positively says this model is not in memory. False when it is, or when it can't tell (an older LM Studio lists models without saying)."""
+    try:
+        if provider == "Ollama":
+            return await _engine_is_loaded(OLLAMA_PREFIX + model) is False
+        listed = await _fetch_lmstudio_models(lmstudio_base_url, force=True)
+        entry = next((m for m in listed or [] if m["id"] == model), None)
+        return entry is not None and "context" in entry and not entry["loaded"]
+    except Exception:
+        return False
+
+
+async def _gave_up_on_start(provider: Optional[str], model: str, error: Optional[BaseException] = None) -> None:
+    """A local engine's request was given up on before its first word, or the engine said it is still loading. A load check is started when one is due; while one runs, `error` is
+    marked so the Routing engine passes the request on without counting it toward resting (routing.run_route).
+
+    A check is also due early when the last one found the model working and the engine now says it is no longer in memory (it was unloaded again). Never early after a check that
+    failed: a broken model's failures keep counting."""
+    if not _can_check(provider) or getattr(request_facts.current(), "test", False):
+        return
+    key = speed_queries.card_key(provider, model)
+    last = _probing.get(key)
+    if key in _check_loaded and not _check_running(key) and last is not None and time.monotonic() - last < engine_trouble.PROBE_EVERY_S:
+        if await _engine_says_unloaded(provider, model) and key in _check_loaded and _probing.get(key) == last:      # (many ask at once: only the first makes it due)
+            _check_loaded.discard(key)
+            _probing.pop(key, None)
+    _after_silence(provider, model)
+    if error is not None and _check_running(key):
+        error.still_loading = True
 
 
 def _after_silence(provider: Optional[str], model: str) -> None:
     """A request to a local engine was given up on before its first word (SkyrimNet hung up, or the time ran out). The engine's own answer arrives long after the game stopped waiting
     (the real case: a model that could not load said so after nearly three minutes), so the reason is found by one small, patient check of its own: it asks the model for a single
     word and waits. The answer is kept as the model's note (or, if the model loads, its trouble is cleared). At most one check per model every few minutes."""
-    if not ENGINE_PROBES or provider not in engine_trouble.LOCAL_ENGINES or (provider == "Ollama" and ollama_api_key):
+    if not _can_check(provider):
+        return
+    if getattr(request_facts.current(), "test", False):          # a test changes nothing, the model's own trouble note included
         return
     key = speed_queries.card_key(provider, model)
     now = time.monotonic()
-    if now - _probing.get(key, -1e9) < engine_trouble.PROBE_EVERY_S:
+    if _check_running(key) or now - _probing.get(key, -1e9) < engine_trouble.PROBE_EVERY_S:
         return
     _probing[key] = now
+    _check_loaded.discard(key)
     task = asyncio.ensure_future(_probe_engine(provider, model, key))
+    _checking[key] = (task, now + engine_trouble.PROBE_PATIENCE_S + CHECK_GRACE_S)
     _background.add(task)
     task.add_done_callback(_background.discard)
 
 
+PROBE_LOADING_AGAIN_S = 5.0           # an engine that answers the check itself with "still loading" is asked again this much later, inside the check's patience
+
+
 async def _probe_engine(provider: str, model: str, key: str) -> None:
+    """One load check. Its request is its own: nothing a given-up request does cancels it. It ends when the model answers (nothing is counted), or when it fails or its patience runs
+    out (one failure toward resting)."""
     call = call_ollama_direct if provider == "Ollama" else call_lmstudio_direct
     t0 = time.time()
+
+    async def ask():
+        while True:
+            try:
+                return await call(None, [{"role": "user", "content": "Hi"}], model, 1)
+            except HTTPException as e:
+                if not _says_loading(provider, e):
+                    raise
+            await asyncio.sleep(PROBE_LOADING_AGAIN_S)
+
+    note = why = None                 # why: what resting is told; None when the failure says nothing about the model (the check's own request was refused)
     try:
-        await asyncio.wait_for(call(None, [{"role": "user", "content": "Hi"}], model, 1), engine_trouble.PROBE_PATIENCE_S)
+        await asyncio.wait_for(ask(), engine_trouble.PROBE_PATIENCE_S)
     except asyncio.TimeoutError:
-        note = engine_trouble.too_slow(provider).clause
+        note, why = engine_trouble.too_slow(provider).clause, "timed out"
     except HTTPException as e:
         note = _fail_note(e)
         if note is None:
             t = engine_trouble.explain(provider, e.status_code, str(e.detail))
             note = t.clause if t else None
-    except Exception:
-        return
+        if isinstance(e, EngineFailure) or routing.failure_kind(e.status_code, str(e.detail)) == "failed":
+            why = f"error {e.status_code}"
+    except Exception as e:
+        logger.warning(f"{provider} {model}: the load check stopped on an unexpected error ({e.__class__.__name__})")
+        why = "dropped"
     else:
+        _checking.pop(key, None)
+        _check_loaded.add(key)
         _trouble.clear(key)
         logger.info(f"{provider} loaded {model} for a check in {time.time() - t0:.0f} s")
         return
+    _checking.pop(key, None)
+    if why:                           # (the requests given up on while it ran were not counted: the check's own result is)
+        _routing_engine.rest.fail(key, why, _routing_settings()["rest"])
     if note:
         _trouble.set(key, note)
         logger.warning(f"{provider} {model}: {note}")
@@ -2346,12 +2986,12 @@ async def _open_stream(
             slot.release()
         await _aclose_quietly(gen)
         if isinstance(e, _ClientGone):
-            await _record_speed(stats_model, time.time() - start, False, fail_reason=GAVE_UP, provider=provider)     # asked, and SkyrimNet gave up before it answered
+            await _record_speed(stats_model, time.time() - start, False, provider=provider, **_left_facts(request))     # asked, and SkyrimNet gave up before it answered
             _after_silence(provider, stats_model)
         elif isinstance(e, Exception):
-            await _record_speed(stats_model, time.time() - start, False, fail_reason=_fail_reason(e), provider=provider, fail_note=_fail_note(e))
-            if first_word_budget and _fail_note(e) == engine_trouble.SLOW_CLAUSE:
-                _after_silence(provider, stats_model)
+            await _record_speed(stats_model, time.time() - start, False, fail_reason=_fail_reason(e), provider=provider, fail_note=_fail_note(e), **_fail_facts(e))
+            if _not_started(provider, e, first_word_budget):
+                await _gave_up_on_start(provider, stats_model, e)
         raise
     state: dict = {"pc_error": pc_error} if pc_error else {}  # shared: lets the speed timer see a stream that failed partway
     return StreamingResponse(
@@ -2362,13 +3002,13 @@ async def _open_stream(
     )
 
 
-async def _drain_sse_stream(source) -> tuple:
+async def _drain_sse_stream(source, parts: Optional[list] = None) -> tuple:
     """Fully drains a provider's raw SSE async generator into (full_text, usage_dict) -- the
     JSON-hold path's own equivalent of just reading a non-streaming call's return value. Used only
     for a request whose own prompt asked for JSON back (see _expects_json_reply): that reply has to
     be checked whole before anything reaches SkyrimNet, same as a non-streaming reply already is,
     so there is no live per-chunk pass-through to build here."""
-    parts: list[str] = []
+    parts = [] if parts is None else parts
     usage: dict = {}
     async for event in source:
         content = _sse_delta_content(event)
@@ -2403,16 +3043,19 @@ async def _open_json_stream(
     task asked for regardless of how often it currently happens.
     """
     start = time.time()
+    arrived: list = []                    # the pieces of the held reply so far (only whether there are any is ever kept)
     try:
-        text, usage = await _await_unless_disconnected(request, _drain_sse_stream(gen))
+        text, usage = await _await_unless_disconnected(request, _drain_sse_stream(gen, arrived))
     except BaseException as e:
         if slot:
             slot.release()
         await _aclose_quietly(gen)
         if isinstance(e, _ClientGone):
-            await _record_speed(stats_model, time.time() - start, False, fail_reason=GAVE_UP, provider=provider)     # asked, and SkyrimNet gave up before it answered
+            await _record_speed(stats_model, time.time() - start, False, provider=provider, **_left_facts(request, words=bool(arrived)))     # asked, and SkyrimNet gave up before it answered
         elif isinstance(e, Exception):
-            await _record_speed(stats_model, time.time() - start, False, fail_reason=_fail_reason(e), provider=provider, fail_note=_fail_note(e))
+            await _record_speed(stats_model, time.time() - start, False, fail_reason=_fail_reason(e), provider=provider, fail_note=_fail_note(e), **_fail_facts(e))
+            if _says_loading(provider, e):
+                await _gave_up_on_start(provider, stats_model, e)
         raise
     if slot:
         slot.release()
@@ -2429,10 +3072,11 @@ async def _open_json_stream(
         )
     except _StillBrokenJsonReply:
         await _record_speed(stats_model, time.time() - start, False, fail_reason="broken reply", provider=provider)
-        raise HTTPException(status_code=502, detail="The AI gave a broken answer, even after asking again.")
+        raise HTTPException(status_code=502, detail="Broken AI answer · The AI gave a broken answer, even after asking again.")
 
+    _usage_to_record(usage)               # the held stream's usage: both sides, like a plain reply
     await _record_speed(
-        stats_model, time.time() - start, True, provider=provider, out_chars=len(final_text),
+        stats_model, time.time() - start, True, provider=provider, out_chars=len(final_text), out_words=len(final_text.split()),
         out_tokens=_real_output_tokens(usage, True), reply_repair=reply_repair,
     )
     if extra_failure:
@@ -2622,6 +3266,8 @@ DEFAULT_STARTS_TALKING_THRESHOLDS = {
     "background": {"good": 6.0, "slow": 12.0},
 }
 starts_talking_thresholds: dict = _cfg.get("starts_talking_thresholds") or copy.deepcopy(DEFAULT_STARTS_TALKING_THRESHOLDS)
+# Limits kept for one model or for one kind of service on top of the per-task-kind sets above (warning_limits.py). A config saved before this has none and reads as it always did.
+speed_limit_overrides: dict = warning_limits.normalise(_cfg.get("speed_limit_overrides"))
 
 # GLM (z.ai) -- the general OpenAI-compatible endpoint (api/paas/v4), not the narrower
 # api/coding/paas/v4 "Coding Plan" endpoint some other forks use -- that one is scoped to
@@ -2688,6 +3334,8 @@ PERPLEXITY_DECISION_MODELS = ("pplx-decider-latest", "pplx-decider-flash-latest"
 # (the Gemini key MultiProxy already stores). Only the input is billed; its page lists no price, so the cost is shown as unknown rather than guessed.
 GOOGLE_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 GOOGLE_DECISION_MODELS = ("gemini-decision-1",)
+# TypeSafe's own Jev ids (docs.typesafe.ai/models, named above and on the Providers tab): the models Quick Switch offers for TypeSafe. `jev-1.13` is the short name SkyrimNet sends for jev-1.13.0.
+TYPESAFE_DECISION_MODELS = ("jev-latest", "jev-1.13.0", "jev-preview")
 GOOGLE_ANSWER_LIMIT_BYTES = 4 * 1024 * 1024         # an answer bigger than this is not read (data from the internet is read with a limit)
 # How long a decision may wait on a paid answerer (TypeSafe, Nano-GPT) before it is given up on and the next answerer in the order takes it (2026-10-05). SkyrimNet gives
 # decisions about 10 seconds, and a stand-in needs time of its own after a miss. The player's setting is `paid_limit_seconds` on the Quick decisions card (2 to 9).
@@ -2908,6 +3556,7 @@ def _forbidden_loopback_ports() -> set:
 
 remote_svc = other_pcs.RemoteServers(_load_config, _save_config, logger, lambda n: _nickname_problem(n), lambda: _forbidden_loopback_ports(),
                                      client_factory=courier_client.CourierClient)
+courier_restarts.of(remote_svc).log = logger          # (made before the voice and decisions register what they start again after a Courier update)
 gpu_monitor_svc = gpu_monitor.GpuMonitor(local_svc, _load_config, _save_config, logger)
 # Wakes on the Skyrim mod's "started" notice, reads nothing while the game is closed, and only stops the built-in chat models (local_svc), never the decision model, the voice or a Courier.
 graphics_guard = gpu_guard.GraphicsGuard(local_svc, gpu_monitor_svc, game_running=lambda: bool(_skyrim_state.running),
@@ -3126,8 +3775,7 @@ _PREFIXED_PROVIDER_CHECKS = _BUILTIN_PREFIX_CHECKS + (is_remote_model,)
 
 
 OPENROUTER_GONE_MESSAGE = (
-    "MultiProxy doesn't connect to OpenRouter anymore. Point SkyrimNet at OpenRouter directly for this "
-    "model, or pick one of MultiProxy's providers."
+    "OpenRouter not supported · MultiProxy no longer connects to OpenRouter. Point SkyrimNet at OpenRouter directly or pick a MultiProxy provider."
 )
 
 
@@ -3951,9 +4599,12 @@ async def call_api_streaming_with_retry(system_prompt: Optional[str], messages: 
                                 continue
 
                             if event.get("type") == "message_start":
-                                input_tokens = event.get("message", {}).get("usage", {}).get("input_tokens", 0)
+                                _start_usage = event.get("message", {}).get("usage", {})
+                                input_tokens = _start_usage.get("input_tokens", 0)
+                                _usage_to_record({k: v for k, v in _start_usage.items() if k != "output_tokens"})      # (its output count is a placeholder: the final one is in message_delta)
                             elif event.get("type") == "message_delta":
                                 output_tokens = event.get("usage", {}).get("output_tokens", 0)
+                                _usage_to_record(event.get("usage"))
                                 stop_reason = event.get("delta", {}).get("stop_reason") or stop_reason
                             elif event.get("type") == "content_block_delta":
                                 delta = event.get("delta", {})
@@ -3990,15 +4641,15 @@ async def call_api_streaming_with_retry(system_prompt: Optional[str], messages: 
                     await session.close()
 
         # If we somehow got here, retry didn't help
-        raise HTTPException(status_code=503, detail=_claude_unavailable_message("its login couldn't be refreshed"))
+        raise HTTPException(status_code=503, detail="Claude login refresh failed · Claude isn't available right now because its login couldn't be refreshed. Pick another provider.")
     except HTTPException:
         raise
     except aiohttp.ClientError as e:
         logger.error(f"Claude connection failed: {e}")
-        raise HTTPException(status_code=502, detail=f"Couldn't reach Claude: {e}")
+        raise HTTPException(status_code=502, detail=f"Can't reach Claude · Couldn't reach Claude: {e}.")
     except Exception:
         logger.exception("Unexpected error in Claude streaming")
-        raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+        raise HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
 
 
 # --- GLM (z.ai) API calls ---
@@ -4022,6 +4673,9 @@ def _build_glm_payload(oai_messages: list, model: str, max_tokens: int, extra_pa
     that's for the retry path below, since glm-5.3+ can't disable thinking at all and rejects the
     `thinking` field outright, needing `reasoning_effort` instead.
     """
+    _rec_t = request_facts.current()
+    if _rec_t is not None and _rec_t.thinking is None:
+        _rec_t.thinking = thinking_off.level_of(extra_params or {})        # what was asked of thinking, for the Speeds history
     extra_params = thinking_off.normalised(extra_params)      # SkyrimNet's six reasoning levels, in any of its spellings, said the way GLM takes them
     glm_params = _clean_extra_params("GLM", extra_params, whitelist=GLM_SUPPORTED_PARAMS)
 
@@ -4054,7 +4708,7 @@ def _glm_oai_messages(system_prompt: Optional[str], messages: list) -> list:
 async def call_glm_direct(system_prompt: Optional[str], messages: list, model: str, max_tokens: int, **extra_params) -> tuple[str, dict]:
     """Forward request to GLM/z.ai (OpenAI-compatible), collect full response."""
     if not glm_api_key:
-        raise HTTPException(status_code=500, detail="No GLM key found. Add one on the Providers tab.")
+        raise HTTPException(status_code=500, detail="GLM key needed · No GLM key found. Add one in the Providers tab.")
 
     headers = {"Authorization": f"Bearer {glm_api_key}", "Content-Type": "application/json"}
     request_id = uuid.uuid4().hex[:8]
@@ -4104,7 +4758,7 @@ async def call_glm_streaming(system_prompt: Optional[str], messages: list, model
     OpenAI-chunk-shaped). Retries once, before yielding anything, if this model can't disable
     thinking -- same reasoning as call_glm_direct."""
     if not glm_api_key:
-        raise HTTPException(status_code=500, detail="No GLM key found. Add one on the Providers tab.")
+        raise HTTPException(status_code=500, detail="GLM key needed · No GLM key found. Add one in the Providers tab.")
 
     headers = {"Authorization": f"Bearer {glm_api_key}", "Content-Type": "application/json"}
     request_id = uuid.uuid4().hex[:8]
@@ -4160,10 +4814,10 @@ async def call_glm_streaming(system_prompt: Optional[str], messages: list, model
             # after SSE headers were already sent, truncating the response instead of ending it
             # cleanly.
             logger.error(f"[{request_id}] GLM connection failed: {e}")
-            raise HTTPException(status_code=502, detail=f"Couldn't reach GLM: {e}")
+            raise HTTPException(status_code=502, detail=f"Can't reach GLM · Couldn't reach GLM: {e}.")
         except Exception:
             logger.exception(f"[{request_id}] Unexpected error in GLM streaming")
-            raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+            raise HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
     finally:
         if owns_session:
             await session.close()
@@ -4175,7 +4829,7 @@ async def call_nano_direct(system_prompt: Optional[str], messages: list, model: 
     """Forward request to Nano-GPT (OpenAI-compatible), collect full response."""
     nano_retried = extra_params.pop("_nano_retried", False)
     if not nano_api_key:
-        raise HTTPException(status_code=500, detail="No Nano-GPT key found. Add one on the Providers tab.")
+        raise HTTPException(status_code=500, detail="Nano-GPT key needed · No Nano-GPT key found. Add one in the Providers tab.")
 
     oai_messages = []
     if system_prompt:
@@ -4229,7 +4883,7 @@ async def call_nano_streaming(system_prompt: Optional[str], messages: list, mode
     """Forward request to Nano-GPT with streaming, passthrough SSE directly (already
     OpenAI-chunk-shaped -- confirmed live 2026-09-13)."""
     if not nano_api_key:
-        raise HTTPException(status_code=500, detail="No Nano-GPT key found. Add one on the Providers tab.")
+        raise HTTPException(status_code=500, detail="Nano-GPT key needed · No Nano-GPT key found. Add one in the Providers tab.")
 
     oai_messages = []
     if system_prompt:
@@ -4239,6 +4893,7 @@ async def call_nano_streaming(system_prompt: Optional[str], messages: list, mode
 
     payload = {"model": model, "messages": oai_messages, "max_tokens": max_tokens, "stream": True}
     payload.update(_clean_extra_params("Nano-GPT", extra_params))
+    ours = _ask_stream_usage("Nano-GPT", payload)          # Nano-GPT sends token counts in a stream only when asked (its documented stream_options.include_usage)
     headers = {"Authorization": f"Bearer {nano_api_key}", "Content-Type": "application/json"}
 
     request_id = uuid.uuid4().hex[:8]
@@ -4258,6 +4913,11 @@ async def call_nano_streaming(system_prompt: Optional[str], messages: list, mode
             ) as resp:
                 if resp.status != 200:
                     error_body = await resp.text()
+                    if ours and resp.status in (400, 422) and _UNKNOWN_FIELD_RE.search(error_body or "") and "stream_options" in (error_body or ""):      # only when the refusal names our usage request: another field it names is handled below
+                        _learn_unknown_fields("Nano-GPT", {"stream_options"}, request_id)
+                        async for chunk in call_nano_streaming(system_prompt, messages, model, max_tokens, _nano_retried=True, **extra_params):
+                            yield chunk
+                        return
                     unknown = None if nano_retried else _unknown_fields_from_error(
                         resp.status, error_body, {k: v for k, v in payload.items() if k not in ("model", "messages", "max_tokens", "stream")})
                     if unknown:
@@ -4275,11 +4935,15 @@ async def call_nano_streaming(system_prompt: Optional[str], messages: list, mode
                     while "\n\n" in buffer:
                         event, buffer = buffer.split("\n\n", 1)
                         event = event.strip()
+                        if event and ours:
+                            event = _take_usage_event(event)
                         if event:
                             yield event + "\n\n"
 
                 if buffer.strip():
-                    yield buffer.strip() + "\n\n"
+                    tail = _take_usage_event(buffer.strip()) if ours else buffer.strip()
+                    if tail:
+                        yield tail + "\n\n"
 
                 elapsed = time.time() - start
                 logger.info(f"[{request_id}] <- stream done ({elapsed:.1f}s, Nano-GPT)")
@@ -4290,10 +4954,10 @@ async def call_nano_streaming(system_prompt: Optional[str], messages: list, mode
             # connection-failure branch. Any failure here used to escape after SSE headers were
             # already sent, truncating the response instead of ending it cleanly.
             logger.error(f"[{request_id}] Nano-GPT connection failed: {e}")
-            raise HTTPException(status_code=502, detail=f"Couldn't reach Nano-GPT: {e}")
+            raise HTTPException(status_code=502, detail=f"Can't reach Nano-GPT · Couldn't reach Nano-GPT: {e}.")
         except Exception:
             logger.exception(f"[{request_id}] Unexpected error in Nano-GPT streaming")
-            raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+            raise HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
     finally:
         if owns_session:
             await session.close()
@@ -4356,7 +5020,7 @@ def _extract_upstream_error_message(raw_text: str, fallback: str = "Unknown erro
 def _provider_error_message(label: str, raw_text: str) -> str:
     """`Continuum: Continuum inference for grok-4.7 is temporarily unavailable. Please try again.` -- the provider's own words, with its name in front
     so the player sees who said it. Every key lane's error goes through here."""
-    return f"{label}: {_extract_upstream_error_message(raw_text)}"
+    return f"{label} error · {label}: {_extract_upstream_error_message(raw_text)}"
 
 
 # --- Extra request fields (2026-10-01): a request must never fail over a setting an AI doesn't understand ---
@@ -4448,6 +5112,46 @@ def _oai_compat_payload(
     return payload
 
 
+# Services whose own public documentation says a streamed reply carries its token counts only when the request sets stream_options.include_usage
+# (OpenAI, DeepSeek, Nano-GPT: documented; Gemini's OpenAI-compatible page and LM Studio's list it; Kilo Gateway adds it itself). Others are left as they are:
+# a service that doesn't document it may refuse the field.
+STREAM_USAGE_PROVIDERS = frozenset({"OpenAI", "DeepSeek", "Nano-GPT", "Gemini", "LM Studio", "Kilo Gateway"})
+
+
+def _ask_stream_usage(provider: str, payload: dict) -> bool:
+    """Ask a streaming service for its token counts (adds stream_options.include_usage to `payload`) unless SkyrimNet already asked or the service refused it earlier.
+    True when WE asked: the extra usage-only chunk it answers with is then kept in the request's record and not forwarded."""
+    if provider not in STREAM_USAGE_PROVIDERS or "stream_options" in _learned_drops.get(provider, ()):
+        return False
+    so = payload.get("stream_options")
+    if isinstance(so, dict) and so.get("include_usage"):
+        return False                      # SkyrimNet wants the usage chunk itself: it is passed on, as before
+    payload["stream_options"] = {**so, "include_usage": True} if isinstance(so, dict) else {"include_usage": True}
+    return True
+
+
+def _take_usage_event(event: str) -> Optional[str]:
+    """For a stream we asked usage of: the event to pass on, with the counts moved into the request's record. None for a usage-only chunk (nothing left to send);
+    a chunk that carries the counts beside its text goes on without them, so SkyrimNet reads the stream it always did."""
+    if '"usage"' not in event:
+        return event
+    stripped = event.strip()
+    if not stripped.startswith("data: {"):
+        return event
+    try:
+        obj = json.loads(stripped[6:])
+    except (json.JSONDecodeError, ValueError):
+        return event
+    usage = obj.get("usage") if isinstance(obj, dict) else None
+    if not isinstance(usage, dict):
+        return event
+    _usage_to_record(usage)
+    if not obj.get("choices"):
+        return None
+    del obj["usage"]
+    return "data: " + json.dumps(obj, ensure_ascii=False)
+
+
 def _oai_compat_headers(api_key: Optional[str], extra_headers: Optional[dict]) -> dict:
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -4509,7 +5213,7 @@ async def _read_oai_compat_reply(resp, provider_name: str, request_id: str) -> d
         return _assemble_sse_reply(await resp.text())
     if ctype and ctype != "application/json" and not ctype.endswith("+json"):
         logger.error(f"[{request_id}] {provider_name} answered 200 with an unexpected type: {ctype}")
-        raise HTTPException(status_code=502, detail=f"{provider_name} answered with a reply type MultiProxy doesn't understand ({ctype}).")
+        raise HTTPException(status_code=502, detail=f"Unexpected reply format · {provider_name} returned a reply type MultiProxy doesn't understand (`{ctype}`).")
     return await resp.json(content_type=None)
 
 
@@ -4523,7 +5227,7 @@ async def _call_openai_compatible_direct(
 ) -> tuple[str, dict]:
     """`engine_errors`: this is a local engine (Ollama, LM Studio) whose own failure is read for its plain meaning (engine_trouble.explain) and raised as an EngineFailure."""
     if require_key and not api_key:
-        raise HTTPException(status_code=500, detail=f"No {provider_name} key found. Add one on the Providers tab.")
+        raise HTTPException(status_code=500, detail=f"{provider_name} key needed · No {provider_name} key found. Add one in the Providers tab.")
 
     headers = _oai_compat_headers(api_key, extra_headers)
 
@@ -4579,6 +5283,8 @@ async def _call_openai_compatible_direct(
                     text = choice["message"].get("content") or ""
                     usage = dict(data.get("usage") or {})
                     usage["finish_reason"] = choice.get("finish_reason")
+                    if not text.strip() and choice["message"].get("refusal"):
+                        usage["refusal"] = choice["message"]["refusal"]
                     thought = bool(choice["message"].get("reasoning_content") or choice["message"].get("reasoning"))
                     if thought and on_thinks:
                         on_thinks()                              # it thought although thinking was turned off: its card says so
@@ -4603,11 +5309,13 @@ async def _call_openai_compatible_direct(
 
 def _unreachable(provider_name: str, e: BaseException, engine_errors: bool) -> HTTPException:
     """The error for a service that could not be reached. A local engine's carries the plain clause for its cards ("isn't running"); the message is the same as ever."""
-    message = f"Couldn't reach {provider_name}: {e}"
+    message = f"Can't reach {provider_name} · Couldn't reach {provider_name}: {e}."
     if not engine_errors:
-        return HTTPException(status_code=502, detail=message)
-    failure = EngineFailure(502, engine_trouble.not_running(provider_name) if isinstance(e, aiohttp.ClientConnectorError) else engine_trouble.dropped(provider_name))
-    failure.detail = message
+        failure = HTTPException(status_code=502, detail=message)
+    else:
+        failure = EngineFailure(502, engine_trouble.not_running(provider_name) if isinstance(e, aiohttp.ClientConnectorError) else engine_trouble.dropped(provider_name))
+        failure.detail = message
+    failure.why = _own_cause(e) or failure_reasons.DROPPED          # (502 is MultiProxy's own answer, so the row keeps what happened instead)
     return failure
 
 
@@ -4624,7 +5332,7 @@ async def _call_openai_compatible_streaming(
     mid-generation without ever sending `data: [DONE]`, which would otherwise hang SkyrimNet
     waiting for a terminator that's never coming. `engine_errors`: see _call_openai_compatible_direct."""
     if require_key and not api_key:
-        raise HTTPException(status_code=500, detail=f"No {provider_name} key found. Add one on the Providers tab.")
+        raise HTTPException(status_code=500, detail=f"{provider_name} key needed · No {provider_name} key found. Add one in the Providers tab.")
 
     headers = _oai_compat_headers(api_key, extra_headers)
 
@@ -4647,9 +5355,13 @@ async def _call_openai_compatible_streaming(
                     max_tokens_cap, param_whitelist, param_blocklist, provider_name, extra_params,
                 )
                 payload["stream"] = True
+                ours = _ask_stream_usage(provider_name, payload)
                 async with _post_with_retry(session, f"{base_url}{path}", provider=provider_name, request_id=request_id, json=payload, headers=headers, **post_kw) as resp:
                     if resp.status != 200:
                         error_body = await resp.text()
+                        if ours and resp.status in (400, 422) and _UNKNOWN_FIELD_RE.search(error_body or "") and "stream_options" in (error_body or ""):      # only when the refusal names our usage request: another field it names is handled below
+                            _learn_unknown_fields(provider_name, {"stream_options"}, request_id)       # this service doesn't take our usage request: asked again without it, and not asked again this run
+                            continue
                         # Nothing has been yielded yet, so a too-long chat can still be re-sent shorter.
                         shorter = trimmer.retry_messages(resp.status, error_body, current_messages)
                         if shorter is not None:
@@ -4684,13 +5396,20 @@ async def _call_openai_compatible_streaming(
                                     saw_done = True
                                 elif _live.watching_thinking():          # the Live view's Thinking: only read out of a reply while somebody is watching it
                                     _live.thinking(request_id, getattr(request_facts.current(), "job", None) or "", live_feed.reasoning_from_event(event))
+                                if ours:
+                                    event = _take_usage_event(event)       # the counts we asked for go to the record, never on (SkyrimNet gets the stream it always got)
+                                    if event is None:
+                                        continue
                                 yield event + "\n\n"
 
                     if buffer.strip():
                         event = buffer.strip()
                         if event == "data: [DONE]":
                             saw_done = True
-                        yield event + "\n\n"
+                        elif ours:
+                            event = _take_usage_event(event)
+                        if event is not None:
+                            yield event + "\n\n"
 
                     if synthesize_done and not saw_done:
                         logger.warning(f"[{request_id}] {provider_name} stream ended without [DONE] -- synthesizing one")
@@ -4707,7 +5426,7 @@ async def _call_openai_compatible_streaming(
             # StreamingResponse starts.
             logger.error(f"[{request_id}] {provider_name} connection failed: {e}")
             raise _unreachable(provider_name, e, engine_errors)
-        except Exception:
+        except Exception as e:
             # Defense in depth, same shape as the Antigravity CLI streaming fix (2026-09-16): only
             # aiohttp.ClientError was ever caught here, so asyncio.TimeoutError, a UnicodeDecodeError
             # on a malformed chunk, or any other surprise mid-stream escaped AFTER FastAPI had
@@ -4715,7 +5434,9 @@ async def _call_openai_compatible_streaming(
             # a clean error. This helper is shared by Gemini/OpenAI/Kilo Gateway/Ollama Cloud, so
             # one fix covers all four call sites at once.
             logger.exception(f"[{request_id}] Unexpected error in {provider_name} streaming")
-            raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+            failure = HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
+            failure.why = _own_cause(e) or failure_reasons.OURS
+            raise failure
     finally:
         if owns_session:
             await session.close()
@@ -4931,7 +5652,7 @@ REMOTE_BLOCKED_PARAMS = {"thinking", "reasoning"}
 def _remote_for(model: str):
     m = remote_svc.match(model)
     if not m:
-        raise HTTPException(status_code=404, detail=f"'{model}' isn't one of your other devices' models.")
+        raise HTTPException(status_code=404, detail=f"Model not on remote devices · `{model}` isn't one of your other devices' models.")
     return m
 
 
@@ -4945,9 +5666,9 @@ class RemoteUnavailable(HTTPException):
 
 
 def _remote_unreachable(r) -> "RemoteUnavailable":
-    what = ("Is that device on and running the Courier?" if r.kind == "courier" else
-            "Is that device on and running MultiProxy?" if r.kind == "multiproxy" else "Is that AI server running?")
-    return RemoteUnavailable(r, f"{r.label} isn't answering. {what}")
+    what = ("Check that it's on and running Courier." if r.kind == "courier" else
+            "Check that it's on and running MultiProxy." if r.kind == "multiproxy" else "Check that its AI server is running.")
+    return RemoteUnavailable(r, f"Can't reach {r.label} · {r.label} isn't answering. {what}")
 
 
 def _remote_failed(r, e: HTTPException, *, streaming: bool = False) -> HTTPException:
@@ -4958,7 +5679,7 @@ def _remote_failed(r, e: HTTPException, *, streaming: bool = False) -> HTTPExcep
     if e.status_code == 503 and ("isn't answering right now" in str(e.detail) or "isn't serving models right now" in str(e.detail)):
         # The device is up but that program is stopped: the same plain 502 as a device that doesn't answer, so a backup (if one is set)
         # takes the request. The device isn't marked offline: its row says which program is stopped.
-        return RemoteUnavailable(r, f"{r.label} isn't serving models right now.")
+        return RemoteUnavailable(r, f"Not serving models · {r.label} isn't serving models right now.")
     gone = (e.status_code == 502 and ("Could not reach" in str(e.detail) or "Couldn't reach" in str(e.detail))) or \
            (streaming and e.status_code == 500 and ("Something went wrong in MultiProxy" in str(e.detail) or "Something went wrong inside MultiProxy" in str(e.detail) or "Unexpected internal error" in str(e.detail)))   # (the new wording, and an older device's))
     if gone:
@@ -5004,7 +5725,7 @@ async def _remote_first_word(gen, r, seconds: float):
         first = await asyncio.wait_for(it.__anext__(), seconds)
     except asyncio.TimeoutError:
         err = _remote_unreachable(r)
-        remote_svc.mark(r, False, f"{r.label} didn't answer in time.")
+        remote_svc.mark(r, False, f"No reply in time · {r.label} didn't answer in time.")
         r.retry_at = time.time() + other_pcs.RETRY_AFTER_SECONDS
         await _aclose_quietly(gen)
         raise err
@@ -5020,7 +5741,7 @@ async def _remote_reply_in_time(coro, r, seconds: float):
         return await asyncio.wait_for(coro, seconds)
     except asyncio.TimeoutError:
         err = _remote_unreachable(r)
-        remote_svc.mark(r, False, f"{r.label} didn't answer in time.")
+        remote_svc.mark(r, False, f"No reply in time · {r.label} didn't answer in time.")
         r.retry_at = time.time() + other_pcs.RETRY_AFTER_SECONDS
         raise err
 
@@ -5170,18 +5891,22 @@ _keepwarm = ollama_keepwarm.KeepWarm(ps=_keepwarm_ps, sizes=_keepwarm_sizes, loa
 _keepwarm_kick = asyncio.Event()
 
 
+def _keepwarm_plan(settings: Optional[dict] = None) -> tuple:
+    """(the Ollama models to look after, those nobody ticks to stay loaded): a model is kept loaded if any task ticks it (routing_store.keep_loaded)."""
+    return routing_store.keep_loaded(settings or _routing_settings(), lambda ai: strip_ollama_prefix(ai) if is_ollama_model(ai) else None, _expand_route_entry)
+
+
 def _keepwarm_wanted() -> list:
-    if ollama_api_key:                                         # Ollama Cloud: nothing to keep loaded
-        return []
-    return ollama_keepwarm.first_choices(_routing_settings().get("routes"), _expand_route_entry, is_ollama_model, strip_ollama_prefix)
+    return _keepwarm_plan()[0]
 
 
 async def _keepwarm_tick() -> None:
     cfg = _load_config()
     ka = cfg.get("ollama_keep_alive", ollama_keepwarm.KEEP_FOREVER)
     ka = ka if isinstance(ka, (int, str)) and not isinstance(ka, bool) else ollama_keepwarm.KEEP_FOREVER
-    off = {ollama_keepwarm.full_name(strip_ollama_prefix(x)) for x in _routing_settings().get("keep_loaded_off", [])}
-    await _keepwarm.tick(_keepwarm_wanted(), off, ka)
+    off = _keepwarm_plan()[1]
+    wanted = [] if manual_start.is_on(cfg) else _keepwarm_wanted()      # "Start local models myself": nothing is loaded for the person (a switched-off model is still put back)
+    await _keepwarm.tick(wanted, off, ka)
 
 
 async def _keepwarm_loop() -> None:
@@ -5283,7 +6008,7 @@ async def _ollama_status(*, force: bool = False) -> dict:
                 # >=1 model OR the key is saved") -- `any` lets Quick Test's "Type your own..." cover
                 # the empty dropdown this branch would otherwise leave with nothing selectable.
                 "testable": True, "any": f"{OLLAMA_PREFIX}MODEL", "live": True, "label": "Cloud models",
-                "empty": "Couldn't load the cloud model list. You can still type a model name into SkyrimNet.",
+                "empty": "Couldn't load cloud models · The cloud model list couldn't load. You can still type a model name into SkyrimNet.",
             }
         rows = sorted((tags.get("models") or []), key=lambda m: (m.get("name") or "").lower())
         rows = [_ollama_model_row(m, cloud=True) for m in rows]
@@ -5298,7 +6023,7 @@ async def _ollama_status(*, force: bool = False) -> dict:
         return {
             "state": "off", "status": "Not running", "models": [], "testable": False,
             "any": None, "live": True, "label": "Installed models",
-            "empty": "Ollama isn't running here. Start it, then press Check for models.",
+            "empty": "Ollama not running · Ollama isn't running here. Start it, then press Check for models.",
         }
     raw = sorted((tags.get("models") or []), key=lambda m: (m.get("name") or "").lower())
     kinds = await _ollama_kinds(OLLAMA_LOCAL_BASE_URL, raw) if raw else {}
@@ -5314,9 +6039,9 @@ async def _ollama_status(*, force: bool = False) -> dict:
     chat_ids = [r[0] for r in rows if model_kinds.can_chat(kinds.get(r[1]))]
     if not rows:
         return {
-            "state": "warn", "status": "Local: no models installed", "models": [], "testable": False,
+            "state": "warn", "status": "No local models", "models": [], "testable": False,
             "any": None, "live": True, "label": "Installed models",
-            "empty": "Ollama is running, but has no models. Add one in Ollama, then press Check for models.",
+            "empty": "No Ollama models · Ollama is running with no models. Add one in Ollama, then press Check for models.",
         }
     n = len(rows)
     return {
@@ -5349,16 +6074,16 @@ def normalize_lmstudio_address(text: str) -> str:
     ending in /v1. Raises ValueError with a plain reason when it doesn't look like an address."""
     t = (text or "").strip()
     if not t:
-        raise ValueError("Type LM Studio's address first, like localhost:1234.")
+        raise ValueError("Address needed · Type LM Studio's address first, like localhost:1234.")
     if "://" not in t:
         t = "http://" + t
     parts = urlsplit(t)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("That address doesn't look right. Try localhost:1234.")
+        raise ValueError("Address doesn't look right · That address doesn't look right. Try localhost:1234.")
     try:
         port = parts.port
     except ValueError:
-        raise ValueError("That address doesn't look right. LM Studio is usually at localhost:1234.")
+        raise ValueError("Address doesn't look right · That address doesn't look right. LM Studio is usually at localhost:1234.")
     host = parts.hostname if ":" not in parts.hostname else f"[{parts.hostname}]"
     return f"{parts.scheme}://{host}{':' + str(port) if port else ''}/v1"
 
@@ -5422,7 +6147,7 @@ async def _lmstudio_status(*, force: bool = False) -> dict:
         rows = [_lmstudio_row(m) for m in sorted(models, key=lambda m: m["id"].lower())]
         if not rows:
             return {**base_entry, "state": "warn", "status": "No models downloaded", "models": [], "testable": False,
-                    "empty": "LM Studio is running, but has no models. Download one in LM Studio, then press Check for models."}
+                    "empty": "No LM Studio models · LM Studio is running with no models. Download one in LM Studio, then press Check for models."}
         loaded = sum(1 for m in models if m["loaded"])
         n = len(rows)
         status = f"{n} {'model' if n == 1 else 'models'}" + (f", {loaded} loaded" if loaded else "")
@@ -5432,15 +6157,15 @@ async def _lmstudio_status(*, force: bool = False) -> dict:
     has_cli = bool(adapter.cli)
     installed = has_cli or (not custom and adapter._app_installed())
     if custom:
-        return {**base_entry, "state": "off", "status": "Can't reach it", "models": [], "testable": False,
-                "empty": "Nothing answered. Make sure LM Studio's server is on, then press Check for models."}
+        return {**base_entry, "state": "off", "status": "Can't reach LM Studio", "models": [], "testable": False,
+                "empty": "Can't reach LM Studio · Nothing answered. Make sure LM Studio's server is on, then press Check for models."}
     if not installed:
         return {**base_entry, "state": "off", "status": "Not installed", "models": [], "testable": False, "empty": ""}
     if has_cli:
-        return {**base_entry, "state": "off", "status": "LM Studio isn't running", "models": [], "testable": False, "canStart": True,
-                "empty": "LM Studio's server is off. Start it here or in LM Studio, then press Check for models."}
-    return {**base_entry, "state": "off", "status": "LM Studio isn't running", "models": [], "testable": False,
-            "empty": "LM Studio's server is off. Turn it on in LM Studio, then press Check for models."}
+        return {**base_entry, "state": "off", "status": "LM Studio not running", "models": [], "testable": False, "canStart": True,
+                "empty": "LM Studio server off · Start the server here or in LM Studio, then press Check for models."}
+    return {**base_entry, "state": "off", "status": "LM Studio not running", "models": [], "testable": False,
+            "empty": "LM Studio server off · Turn the server on in LM Studio, then press Check for models."}
 
 
 def _lmstudio_target() -> tuple[str, Optional[str], bool]:
@@ -5489,7 +6214,7 @@ def _gemini_error_hint(status: int, message: str) -> str:
     reads like something's broken rather than "you've hit a limit that resets in under a minute."
     Appended rather than replacing the upstream text, so the real reason is never lost."""
     if status == 429:
-        return f"{message} (Gemini's free tier has a per-minute rate limit -- wait a moment and try again.)"
+        return f"Gemini rate limit reached · {message.partition(' · ')[2] or message} (Gemini's free tier has a per-minute rate limit—wait a moment and try again.)"
     return message
 
 
@@ -5535,7 +6260,7 @@ _model_list_problems: dict = {}
 
 
 def _key_refused_status(label: str, console: str) -> str:
-    return f"{label} didn't accept this key. Make a new one at {console} and paste it here."
+    return f"Key not accepted · {label} didn't accept this key. Make a new one at {console} and paste it here."
 
 
 def _classify_model_list_failure(status: int, body: str) -> str:
@@ -5547,7 +6272,7 @@ def _classify_model_list_failure(status: int, body: str) -> str:
     return "other"
 
 
-async def _get_key_model_list(provider: str, label: str, url: str, api_key: str, timeout_seconds: float) -> Optional[list]:
+async def _get_key_model_list(provider: str, label: str, url: str, api_key: str, timeout_seconds: float, auth_scheme: str = "Bearer") -> Optional[list]:
     """GET `url` with the key as a bearer token: the raw `data` list, or None when it can't be read. Records WHY in _model_list_problems
     ('unreachable', 'refused', 'other', or None when it worked) and logs one line for each failure (status and the service's own message, never the key)."""
     result: Optional[list] = None
@@ -5555,10 +6280,10 @@ async def _get_key_model_list(provider: str, label: str, url: str, api_key: str,
     try:
         timeout = aiohttp.ClientTimeout(total=timeout_seconds)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(url, headers={"Authorization": f"Bearer {api_key}"}) as resp:
+            async with session.get(url, headers={"Authorization": f"{auth_scheme} {api_key}"}) as resp:
                 if resp.status == 200:
-                    data = await resp.json()
-                    result = data.get("data") or []
+                    data = await resp.json(content_type=None)
+                    result = data if isinstance(data, list) else (data.get("data") or data.get("models") or [])          # (an object with `data` or `models`, or a plain list)
                 else:
                     try:
                         body = await resp.text()
@@ -5577,7 +6302,7 @@ async def _get_key_model_list(provider: str, label: str, url: str, api_key: str,
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         problem = "unreachable"
         logger.warning(f"{label}'s model list: couldn't reach it ({e.__class__.__name__})")
-    except ValueError:
+    except (ValueError, AttributeError):
         problem = "other"
         logger.warning(f"{label}'s model list: the answer wasn't readable")
     _model_list_problems[(provider, api_key)] = problem
@@ -5672,7 +6397,7 @@ async def _gemini_status(*, force: bool = False) -> dict:
         }
     if raw is None:
         return {
-            "state": "warn", "status": "Key saved, but couldn't reach the live model list", "models": GEMINI_STATIC_FALLBACK_MODELS,
+            "state": "warn", "status": "Couldn't reach model list · Key saved, but MultiProxy couldn't reach the live model list.", "models": GEMINI_STATIC_FALLBACK_MODELS,
             "testable": True, "any": f"{GEMINI_PREFIX}MODEL", "live": True,
             "label": "Models", "empty": "",
         }
@@ -5680,7 +6405,7 @@ async def _gemini_status(*, force: bool = False) -> dict:
     rows = sorted((row for row in (_gemini_model_row(m) for m in raw) if row), key=lambda r: r[0])
     if not rows:
         return {
-            "state": "warn", "status": "Key saved, but the live list came back empty", "models": GEMINI_STATIC_FALLBACK_MODELS,
+            "state": "warn", "status": "Model list came back empty · Key saved, but the live model list came back empty.", "models": GEMINI_STATIC_FALLBACK_MODELS,
             "testable": True, "any": f"{GEMINI_PREFIX}MODEL", "live": True,
             "label": "Models", "empty": "",
         }
@@ -5771,13 +6496,13 @@ async def _xai_status(*, force: bool = False) -> dict:
         }
     if raw is None:
         return {
-            "state": "warn", "status": "Key saved, but couldn't reach the live model list", "models": XAI_STATIC_FALLBACK_MODELS,
+            "state": "warn", "status": "Couldn't reach model list · Key saved, but MultiProxy couldn't reach the live model list.", "models": XAI_STATIC_FALLBACK_MODELS,
             "testable": True, "any": f"{XAI_PREFIX}MODEL", "live": True, "label": "Models", "empty": "",
         }
     rows = sorted((row for row in (_xai_model_row(m) for m in raw) if row), key=lambda r: r[0])
     if not rows:
         return {
-            "state": "warn", "status": "Key saved, but the live list came back empty", "models": XAI_STATIC_FALLBACK_MODELS,
+            "state": "warn", "status": "Model list came back empty · Key saved, but the live model list came back empty.", "models": XAI_STATIC_FALLBACK_MODELS,
             "testable": True, "any": f"{XAI_PREFIX}MODEL", "live": True, "label": "Models", "empty": "",
         }
     n = len(rows)
@@ -5803,14 +6528,14 @@ def _ks_call_pair(src):
         base, token = key_sources.split_key(src, _ks_keys.get(src.id))
         return await _call_openai_compatible_direct(
             src.pill, base, "/chat/completions", token, True, system_prompt, messages, model, max_tokens,
-            max_tokens_param=src.max_tokens_param, param_whitelist=set(src.allowed), **extra_params,
+            max_tokens_param=src.max_tokens_param, param_whitelist=set(src.allowed), extra_headers=key_sources.auth_header(src, token) or None, **extra_params,
         )
 
     async def streaming(system_prompt: Optional[str], messages: list, model: str, max_tokens: int, **extra_params):
         base, token = key_sources.split_key(src, _ks_keys.get(src.id))
         stream = _call_openai_compatible_streaming(
             src.pill, base, "/chat/completions", token, True, system_prompt, messages, model, max_tokens,
-            max_tokens_param=src.max_tokens_param, param_whitelist=set(src.allowed), **extra_params,
+            max_tokens_param=src.max_tokens_param, param_whitelist=set(src.allowed), extra_headers=key_sources.auth_header(src, token) or None, **extra_params,
         )
         try:
             async for chunk in stream:
@@ -5837,15 +6562,15 @@ async def _ks_status(src, *, force: bool = False) -> dict:
     if not force and cached and now - cached[0] < KS_MODEL_LIST_CACHE_TTL:
         raw = cached[1]
     else:
-        raw = await _get_key_model_list(src.id, src.pill, address + src.models_path, token, KS_MODEL_LIST_TIMEOUT)
+        raw = await _get_key_model_list(src.id, src.pill, key_sources.list_url(src, address), token, KS_MODEL_LIST_TIMEOUT, src.auth_scheme)
         _ks_models_cache[(src.id, key)] = (now, raw)
     if raw is None and _model_list_problems.get((src.id, token)) == "refused":
         return {**base, "state": "warn", "status": _key_refused_status(src.pill, src.console), "testable": True}
     if raw is None:
-        return {**base, "state": "warn", "status": "Key saved, but couldn't reach the live model list", "testable": True}
+        return {**base, "state": "warn", "status": "Couldn't reach model list · Key saved, but MultiProxy couldn't reach the live model list.", "testable": True}
     found = sorted((row for row in (key_sources.model_row(src, m) for m in raw if isinstance(m, dict)) if row), key=lambda r: r[0])
     if not found:
-        return {**base, "state": "warn", "status": "Key saved, but the live list came back empty", "testable": True}
+        return {**base, "state": "warn", "status": "Model list came back empty · Key saved, but the live model list came back empty.", "testable": True}
     n = len(found)
     return {**base, "state": "ok", "status": f"Key saved: {n} model{'s' if n != 1 else ''} available", "models": found, "any": None, "testable": True}
 
@@ -5946,13 +6671,87 @@ async def _continuum_status(*, force: bool = False) -> dict:
     raw, why = await _fetch_continuum_models(continuum_api_key, force=force)
     if raw is None:
         if why == "refused":
-            return {**base, "state": "warn", "status": "Continuum didn't accept this key", "models": CONTINUUM_STATIC_FALLBACK_MODELS}
-        return {**base, "state": "warn", "status": "Key saved, but couldn't reach Continuum", "models": CONTINUUM_STATIC_FALLBACK_MODELS}
+            return {**base, "state": "warn", "status": "Key not accepted · Continuum didn't accept this key.", "models": CONTINUUM_STATIC_FALLBACK_MODELS}
+        return {**base, "state": "warn", "status": "Can't reach Continuum · Key saved, but MultiProxy couldn't reach Continuum.", "models": CONTINUUM_STATIC_FALLBACK_MODELS}
     rows = sorted((row for row in (_continuum_model_row(m) for m in raw) if row), key=lambda r: r[0])
     if not rows:
-        return {**base, "state": "warn", "status": "Key saved, but the live list came back empty", "models": CONTINUUM_STATIC_FALLBACK_MODELS}
+        return {**base, "state": "warn", "status": "Model list came back empty · Key saved, but the live model list came back empty.", "models": CONTINUUM_STATIC_FALLBACK_MODELS}
     n = len(rows)
     return {**base, "state": "ok", "status": f"Key saved: {n} model{'s' if n != 1 else ''} available", "models": rows, "any": None}
+
+
+# --- Check for models on the key providers that had only fixed rows: OpenAI, DeepSeek, Nano-GPT, Kilo Gateway (provider_model_lists.py) ---
+# Asked only when the person presses Check for models (and once when a key is saved: the page refreshes a live card then); never on a timer and never by a dashboard load.
+# The last good list is kept in a small file with its time, so a restart still shows it. A failed check keeps whatever list was showing.
+_pml_cache = provider_model_lists.ListCache(lambda: os.path.join(SETTINGS_DIR, "provider-model-lists.json"))
+_pml_failure: dict = {}              # provider id -> (key fingerprint, "refused" | "unreachable" | "empty" | "other"): why the last check failed, until a check works or the key changes
+
+
+async def _nano_extra_from_check(raw: list, key: str) -> dict:
+    """What the Nano-GPT check keeps next to its list: which chat models there are (the backup picks from them) and the DECISION models, which Nano-GPT keeps in a list of their own
+    (its normal list leaves them out). Asked in the same press, with the same key, at Nano-GPT only. A failed decision list leaves the one kept before."""
+    pairs = [(str(m["id"]), model_kinds.from_nano(m)) for m in raw if isinstance(m, dict) and m.get("id")]
+    extra = {"chat": [mid for mid, kinds in pairs if kinds and model_kinds.CHAT in kinds]}
+    spec = provider_model_lists.SPECS["nano"]
+    got = await _get_key_model_list("nano-decisions", "Nano-GPT's decision models", spec.decisions_url, key, provider_model_lists.CHECK_TIMEOUT) if spec.decisions_url else None
+    entries = provider_model_lists.decision_entries(got) if got is not None else []
+    if entries:
+        entries.sort(key=lambda e: e[0] != f"typesafe/{NANO_DECISIONS_MODEL}")
+        extra["decisions"] = entries
+    elif _nano_kept_extra().get("decisions"):
+        extra["decisions"] = _nano_kept_extra()["decisions"]
+    return extra
+
+
+def _nano_kept_extra() -> dict:
+    key = nano_api_key
+    kept = _pml_cache.get("nano", key) if key else None
+    return (kept or {}).get("extra") or {}
+
+
+def _pml_key(pid: str) -> Optional[str]:
+    return {"openai": openai_api_key, "deepseek": deepseek_api_key, "nano": nano_api_key, "kilo": kilo_api_key}.get(pid)
+
+
+async def _pml_check(pid: str) -> None:
+    """Ask that provider's own list address, with its own key and nowhere else. A good list replaces the kept one; a failure is remembered and the kept list stays."""
+    spec, key = provider_model_lists.SPECS[pid], _pml_key(pid)
+    if not key:
+        return
+    fp = provider_model_lists.fingerprint(key)
+    raw = await _get_key_model_list(pid, spec.label, spec.url, key, provider_model_lists.CHECK_TIMEOUT)
+    rows = provider_model_lists.rows_from(spec, raw) if raw is not None else []
+    if raw is not None and rows:
+        extra = await _nano_extra_from_check(raw, key) if pid == "nano" else None
+        _pml_cache.put(pid, key, rows, extra)
+        _pml_failure.pop(pid, None)
+        return
+    problem = _model_list_problems.get((pid, key))
+    _pml_failure[pid] = (fp, problem if raw is None and problem in ("refused", "unreachable") else ("empty" if raw is not None else "other"))
+
+
+def _pml_view(pid: str, fixed_rows: list, included: Optional[list] = None) -> dict:
+    """What the card shows for one of these providers, with no network call: the kept list (read with this key) or the fixed rows, and the one status line."""
+    spec, key = provider_model_lists.SPECS[pid], _pml_key(pid)
+    base = {"live": True, "label": "Models", "empty": "", "longList": True, "refreshEndpoint": f"/config/{pid}-models"}
+    if not key:
+        return {**base, "state": "off", "status": "No key yet", "testable": False, "models": fixed_rows}
+    kept = _pml_cache.get(pid, key)
+    rows = kept["rows"] if kept else None
+    if rows is not None and pid == "nano":
+        rows = nano_subscription.mark_rows(NANO_PREFIX, included, rows)
+        rows = [[e[0], e[1], nano_subscription.INCLUDED_NOTE if included is not None and e[2] else "", False, "Decisions"]
+                for e in _nano_decision_entries()] + rows           # (the Decisions group first: Nano-GPT keeps these models in a list of their own; marks only with a subscription)
+    shown = rows if rows is not None else fixed_rows
+    fail = _pml_failure.get(pid)
+    if fail and fail[0] == provider_model_lists.fingerprint(key):
+        line = {"refused": _key_refused_status(spec.label, spec.console), "unreachable": "Couldn't reach model list · Key saved, but MultiProxy couldn't reach the live model list.",
+                "empty": "Model list came back empty · Key saved, but the live model list came back empty."}.get(fail[1], "Couldn't read model list · Key saved, but MultiProxy couldn't read the live model list.")
+        return {**base, "state": "warn", "status": line, "testable": True, "models": shown}
+    if rows is None:
+        return {**base, "state": "ok", "status": "Key saved", "testable": True, "models": shown}
+    n = len(rows)
+    return {**base, "state": "ok", "status": f"Key saved: {n} model{'s' if n != 1 else ''} available", "testable": True, "models": shown}
 
 
 _KILL_TREE_WAIT_TIMEOUT = 5.0  # seconds -- bounds both the taskkill subprocess and the final reap
@@ -6451,7 +7250,7 @@ async def _run_codex_exec(prompt: str, model: str, request_id: str, provider: Op
         proc = await hidden_process.create_subprocess_exec(
             _codex_path(), "exec",
             *image_args,
-            "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
+            "--skip-git-repo-check", "--json", "--ephemeral", "--ignore-user-config",       # --json: the events on stdout carry the token counts (the answer still comes from -o)
             "--sandbox", "read-only",
             *extra_args,
             "-C", tmpdir,
@@ -6477,20 +7276,42 @@ async def _run_codex_exec(prompt: str, model: str, request_id: str, provider: Op
             # immediate child of a multi-level CLI process tree, real-world-confirmed to leave this
             # request hanging 12+ minutes past CODEX_TIMEOUT's own 180s deadline.
             await _kill_process_tree(proc)
-            raise HTTPException(status_code=504, detail="Codex took too long to answer. Make sure it is running and try again.")
+            raise HTTPException(status_code=504, detail="No reply in time · Codex took too long to answer. Make sure it's running and try again.")
 
         if proc.returncode != 0:
             err_text = stderr.decode("utf-8", errors="replace").strip()
             out_text = stdout.decode("utf-8", errors="replace").strip()
             combined = (err_text or out_text)[:500]
             logger.error(f"[{request_id}] Codex CLI failed rc={proc.returncode}: {combined}")
-            raise HTTPException(status_code=502, detail=f"Codex failed: {combined}")
+            raise HTTPException(status_code=502, detail=f"Codex failed · Codex failed: {combined}")
 
         if not os.path.exists(out_file):
-            raise HTTPException(status_code=502, detail="Codex sent back no answer.")
+            raise HTTPException(status_code=502, detail="Empty reply · Codex sent back no answer.")
 
+        _usage_to_record(_codex_usage_of(stdout))
         with open(out_file, "r", encoding="utf-8") as f:
             return f.read().strip()
+
+
+def _codex_usage_of(stdout) -> Optional[dict]:
+    """The token counts of the `turn.completed` event in `codex exec --json` output (input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens), or None
+    when there is none. Never raises: a line that isn't JSON is skipped."""
+    found = None
+    try:
+        text = stdout.decode("utf-8", errors="replace") if isinstance(stdout, (bytes, bytearray)) else str(stdout or "")
+        for line in text.splitlines():
+            line = line.strip()
+            if not line.startswith("{") or "turn.completed" not in line:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(ev, dict) and ev.get("type") == "turn.completed" and isinstance(ev.get("usage"), dict):
+                found = ev["usage"]
+    except Exception:
+        return None
+    return found
 
 
 async def call_codex_direct(system_prompt: Optional[str], messages: list, model: str, max_tokens: int, **extra_params) -> tuple[str, dict]:
@@ -6505,10 +7326,10 @@ async def call_codex_direct(system_prompt: Optional[str], messages: list, model:
     ChatGPT login, so the _codex_logged_in() precondition only applies to the default provider.
     """
     if not _codex_path():
-        raise HTTPException(status_code=500, detail="Codex isn't installed. Check Help to see how to install it.")
+        raise HTTPException(status_code=500, detail="Codex not installed · Check Help to see how to install it.")
     provider, real_model = _codex_resolve_provider(model)
     if provider is None and not await _codex_logged_in():
-        raise HTTPException(status_code=401, detail="You are not signed in to Codex. Sign in, then try again.")
+        raise HTTPException(status_code=401, detail="Sign-in needed · You aren't signed in to Codex. Sign in, then try again.")
 
     prompt = _codex_flatten_prompt(system_prompt, messages)
     images = _codex_pictures(messages)
@@ -6530,10 +7351,10 @@ async def call_codex_streaming(system_prompt: Optional[str], messages: list, mod
     cmpl_id = f"chatcmpl-{uuid.uuid4().hex[:16]}"
     created = int(time.time())
     if not _codex_path():
-        raise HTTPException(status_code=500, detail="Codex isn't installed. Check Help to see how to install it.")
+        raise HTTPException(status_code=500, detail="Codex not installed · Check Help to see how to install it.")
     provider, real_model = _codex_resolve_provider(model)
     if provider is None and not await _codex_logged_in():
-        raise HTTPException(status_code=401, detail="You are not signed in to Codex. Sign in, then try again.")
+        raise HTTPException(status_code=401, detail="Sign-in needed · You aren't signed in to Codex. Sign in, then try again.")
 
     prompt = _codex_flatten_prompt(system_prompt, messages)
     images = _codex_pictures(messages)
@@ -6549,7 +7370,7 @@ async def call_codex_streaming(system_prompt: Optional[str], messages: list, mod
         # Defense in depth: any other subprocess/decode surprise from _run_codex_exec still
         # becomes a proper error response rather than a truncated stream.
         logger.exception(f"[{request_id}] Unexpected error in Codex streaming")
-        raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+        raise HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
 
     role_chunk = {
         "id": cmpl_id, "object": "chat.completion.chunk", "created": created, "model": model,
@@ -6674,7 +7495,7 @@ async def _run_agy_json(prompt: str, model: str, request_id: str, tmpdir: str) -
             result = event.get("result") or {}
 
     if result is None:
-        raise HTTPException(status_code=502, detail="Antigravity sent back no answer.")
+        raise HTTPException(status_code=502, detail="Empty reply · Antigravity sent back no answer.")
 
     # Real, live-found quirk (2026-09-15): a denied tool attempt still reports status
     # "SUCCESS" with an EMPTY response, rather than a distinct failure status -- so an empty
@@ -6685,11 +7506,12 @@ async def _run_agy_json(prompt: str, model: str, request_id: str, tmpdir: str) -
     if result.get("status") != "SUCCESS":
         raise HTTPException(
             status_code=502,
-            detail=f"Antigravity CLI: {result.get('error') or result.get('status') or 'unknown failure'}",
+            detail=f"Antigravity CLI error · Antigravity CLI: {result.get('error') or result.get('status') or 'unknown failure'}",
         )
 
     text = result.get("response") or ""
     real_usage = result.get("usage") or {}
+    _usage_to_record(real_usage)          # (the cache and thinking counts it adds go to the record; the two counts are returned as ever)
     usage = {"input_tokens": real_usage.get("input_tokens"), "output_tokens": real_usage.get("output_tokens")}
     return text, usage
 
@@ -6861,12 +7683,12 @@ async def _stream_agy_events(prompt: str, model: str, request_id: str, tmpdir: s
                 await asyncio.wait_for(stdin_task, timeout=5)
 
     if timed_out:
-        raise HTTPException(status_code=504, detail="Google Antigravity took too long to answer. Make sure it is running and try again.")
+        raise HTTPException(status_code=504, detail="No reply in time · Google Antigravity took too long to answer. Make sure it's running and try again.")
 
     if proc.returncode != 0:
         err_text = bytes(stderr_buf).decode("utf-8", errors="replace").strip()
         logger.error(f"[{request_id}] Antigravity CLI failed rc={proc.returncode}: {err_text[:500]}")
-        raise HTTPException(status_code=502, detail=f"Antigravity failed: {err_text[:500] or 'no error output'}")
+        raise HTTPException(status_code=502, detail=f"Antigravity failed · Antigravity failed: {err_text[:500] or 'no error output'}")
 
 
 def _agy_image_count(messages: list) -> int:
@@ -6881,7 +7703,7 @@ async def call_geminicli_direct(system_prompt: Optional[str], messages: list, mo
     if not _agy_path():
         raise HTTPException(
             status_code=500,
-            detail="Google Antigravity is not installed. Check Help for how to install it.",
+            detail="Antigravity not installed · Google Antigravity isn't installed. Check Help for how to install it.",
         )
     request_id = uuid.uuid4().hex[:8]
     n_images = _agy_image_count(messages)
@@ -6911,7 +7733,7 @@ async def call_geminicli_streaming(system_prompt: Optional[str], messages: list,
     cmpl_id = f"chatcmpl-{uuid.uuid4().hex[:16]}"
     created = int(time.time())
     if not _agy_path():
-        raise HTTPException(status_code=500, detail="Google Antigravity is not installed. Check Help for how to install it.")
+        raise HTTPException(status_code=500, detail="Antigravity not installed · Google Antigravity isn't installed. Check Help for how to install it.")
 
     request_id = uuid.uuid4().hex[:8]
     n_images = _agy_image_count(messages)
@@ -6929,6 +7751,8 @@ async def call_geminicli_streaming(system_prompt: Optional[str], messages: list,
         events = _stream_agy_events(prompt, model, request_id, tmpdir)
         try:
             async for event in events:
+                if event.get("event") == "result" and isinstance(event.get("result"), dict):
+                    _usage_to_record(event["result"].get("usage"))        # the final event reports the counts (the plain path reads them the same way)
                 if event.get("event") != "step_update":
                     continue
                 step = event.get("step_update") or {}
@@ -6956,7 +7780,7 @@ async def call_geminicli_streaming(system_prompt: Optional[str], messages: list,
             # the ASGI response. Logged with its traceback since "some unexpected exception happened" is
             # not actionable without one; the player still gets a readable error instead of a crash.
             logger.exception(f"[{request_id}] Unexpected error in Antigravity CLI streaming")
-            raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+            raise HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
         finally:
             # Closing the CLI reader explicitly is what kills the child process when SkyrimNet hangs up
             # mid-reply (its own `finally` does the killing); otherwise it'd wait for garbage collection.
@@ -7076,15 +7900,15 @@ async def _agy_status(*, force: bool = False) -> dict:
         return {
             "state": "off", "status": "Not installed", "models": [], "testable": False,
             "any": None, "live": True, "label": "Models",
-            "empty": "Google Antigravity is not installed. Check Help for how to install it.",
+            "empty": "Antigravity not installed · Google Antigravity isn't installed. Check Help for how to install it.",
         }
 
     rows = await _fetch_agy_models(force=force)
     if rows is None:
         return {
-            "state": "warn", "status": "Installed, but not usable right now", "models": [], "testable": False,
+            "state": "warn", "status": "Not usable right now · It's installed, but MultiProxy can't use it right now.", "models": [], "testable": False,
             "any": None, "live": True, "label": "Models",
-            "empty": "Sign in to Google Antigravity on your device, then press Check for models.",
+            "empty": "Sign-in needed · Sign in to Google Antigravity on your device, then press Check for models.",
         }
 
     model_rows = [[f"{GEMINICLI_PREFIX}{slug}", name, ""] for slug, name in rows]
@@ -7168,8 +7992,8 @@ def _grok_error(message: str) -> HTTPException:
     """What the player is told when the CLI reports a problem: sign-in gets its own plain answer."""
     low = (message or "").lower()
     if "not signed in" in low or "not authenticated" in low:
-        return HTTPException(status_code=401, detail="Grok isn't signed in. Check Help for the sign-in steps.")
-    return HTTPException(status_code=502, detail=f"Grok failed: {(message or '').strip()[:500] or 'no error output'}")
+        return HTTPException(status_code=401, detail="Sign-in needed · Grok isn't signed in. Check Help for sign-in steps.")
+    return HTTPException(status_code=502, detail=f"Grok failed · Grok failed: {(message or '').strip()[:500] or 'no error output'}")
 
 
 async def _stream_grok_events(prompt: str, model: str, request_id: str, tmpdir: str):
@@ -7260,7 +8084,7 @@ async def _stream_grok_events(prompt: str, model: str, request_id: str, tmpdir: 
                 await asyncio.wait_for(drain_task, timeout=5)
 
     if timed_out:
-        raise HTTPException(status_code=504, detail="Grok took too long to answer. Make sure it is signed in and try again.")
+        raise HTTPException(status_code=504, detail="No reply in time · Grok took too long to answer. Make sure it's signed in and try again.")
     if error_message is not None or proc.returncode != 0:
         err_text = error_message if error_message is not None else bytes(stderr_buf).decode("utf-8", errors="replace").strip()
         logger.error(f"[{request_id}] Grok CLI failed rc={proc.returncode}: {err_text[:500]}")
@@ -7281,11 +8105,11 @@ async def _run_grok_json(prompt: str, model: str, request_id: str, tmpdir: str) 
         usage = _grok_usage_of(ev) or usage
     text = "".join(pieces) or whole
     if not text:
-        raise HTTPException(status_code=502, detail="Grok sent back no answer.")
+        raise HTTPException(status_code=502, detail="Empty reply · Grok sent back no answer.")
     return text, {"input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens")}
 
 
-_GROK_NOT_INSTALLED = "Grok isn't installed. Check Help for how to install it."
+_GROK_NOT_INSTALLED = "Grok not installed · Check Help for how to install it."
 
 
 async def call_grok_direct(system_prompt: Optional[str], messages: list, model: str, max_tokens: int, **extra_params) -> tuple[str, dict]:
@@ -7325,6 +8149,9 @@ async def call_grok_streaming(system_prompt: Optional[str], messages: list, mode
         events = _stream_grok_events(_grok_flatten_prompt(system_prompt, messages), model, request_id, tmpdir)
         try:
             async for ev in events:
+                _grok_u = _grok_usage_of(ev)
+                if _grok_u:
+                    _usage_to_record(_grok_u)
                 piece, full = _grok_event_text(ev)
                 if full:
                     whole = full
@@ -7338,7 +8165,7 @@ async def call_grok_streaming(system_prompt: Optional[str], messages: list, mode
             raise
         except Exception:
             logger.exception(f"[{request_id}] Unexpected error in Grok CLI streaming")
-            raise HTTPException(status_code=500, detail="Something went wrong in MultiProxy. Please try again.")
+            raise HTTPException(status_code=500, detail="Something went wrong · Something went wrong in MultiProxy. Try again.")
         finally:
             await _aclose_quietly(events)          # (closing the reader is what stops the program when SkyrimNet hangs up)
 
@@ -7414,15 +8241,15 @@ async def _grok_status(*, force: bool = False) -> dict:
     info = await _fetch_grok_models(force=force)
     if info is None:
         return {
-            "state": "warn", "status": "Installed, but not usable right now", "models": [], "testable": False,
+            "state": "warn", "status": "Not usable right now · It's installed, but MultiProxy can't use it right now.", "models": [], "testable": False,
             "any": None, "live": True, "label": "Models",
-            "empty": "Sign in to Grok on your device, then press Check for models.",
+            "empty": "Sign-in needed · Sign in to Grok on your device, then press Check for models.",
         }
     if not info["signed_in"]:
         return {
-            "state": "warn", "status": "Installed, but not signed in", "models": [], "testable": False,
+            "state": "warn", "status": "Not signed in · Grok is installed, but you aren't signed in yet.", "models": [], "testable": False,
             "any": None, "live": True, "label": "Models",
-            "empty": "Sign in to Grok on your device, then press Check for models.",
+            "empty": "Sign-in needed · Sign in to Grok on your device, then press Check for models.",
         }
     model_rows = [[f"{GROK_PREFIX}{slug}", name, ""] for slug, name in info["rows"]]
     n = len(model_rows)
@@ -7438,7 +8265,7 @@ def _claude_unavailable_message(reason: Optional[str]) -> str:
     than a bare 'Auth not ready' that doesn't tell a user anything actionable."""
     reason = reason or "Claude auth could not be captured"
     return (
-        f"Claude isn't available right now: {reason}. Pick a model from a different provider."
+        f"Claude unavailable · Claude isn't available right now: {reason}. Pick a model from another provider."
     )
 
 
@@ -7509,6 +8336,17 @@ def _via_text(via: str) -> str:
     return f" via {via}" if via else ""
 
 
+def _typesafe_model_to_send(model: str) -> str:
+    """The TypeSafe model a decision is sent to: the one the player chose for TypeSafe (Quick Switch or the Decisions tab), else the one SkyrimNet asked for (its short name mapped)."""
+    try:
+        picked = str((decision_handles.settings().get("decision_models") or {}).get("typesafe") or "")
+        if picked in TYPESAFE_DECISION_MODELS:
+            return picked
+    except Exception:
+        pass
+    return _resolve_typesafe_model(model)
+
+
 async def call_typesafe_systemone(model: str, state, questions: dict, request_id: str, via: str = "", limit: Optional[float] = None) -> tuple[int, bytes, str]:
     """Calls TypeSafe's real systemone endpoint directly and hands back whatever it said --
     (status_code, raw_response_bytes, content_type), completely unexamined. That's deliberate, not
@@ -7525,7 +8363,7 @@ async def call_typesafe_systemone(model: str, state, questions: dict, request_id
 
     `limit` (2026-10-05, a decision): seconds to wait in all, with no retry; when it runs out the call is cancelled and DECISION_SLOW comes back so the order moves on.
     """
-    resolved_model = _resolve_typesafe_model(model)
+    resolved_model = _typesafe_model_to_send(model)
     payload = {"model": resolved_model, "state": state, "questions": questions}
     headers = {"Authorization": f"Bearer {typesafe_api_key}", "Content-Type": "application/json"}
     logger.info(f"[{request_id}] -> TypeSafe {resolved_model} ({_question_names(questions)}){_via_text(via)}")
@@ -7553,7 +8391,7 @@ async def call_typesafe_systemone(model: str, state, questions: dict, request_id
         # relay, so this is the one case where wrapping through the proxy's own error shape (via
         # HTTPException) is the right call rather than a shortcut.
         logger.error(f"[{request_id}] Couldn't reach TypeSafe: {e}")
-        raise HTTPException(status_code=502, detail=f"Couldn't reach TypeSafe: {e}")
+        raise HTTPException(status_code=502, detail=f"Can't reach TypeSafe · Couldn't reach TypeSafe: {e}.")
     finally:
         if owns_session:
             await session.close()
@@ -7578,8 +8416,21 @@ def _paid_limit() -> Optional[float]:
     return min(max(v, DECISION_PAID_LIMIT_RANGE[0]), DECISION_PAID_LIMIT_RANGE[1])
 
 
+def decision_miss_line(line: str, another_answered: bool) -> str:
+    """A decision provider's miss ("Lead-in · first half", the warning shape: steps_ui.mpWarn) with how it ended (Gemini's words, 2026-12-04). A slow one
+    ("... didn't answer in time.") reads as one sentence: "Backup stepped in · X didn't answer in time, so another AI answered instead." or "No reply in time · X didn't
+    answer in time, and no other AI was ready."; any other adds "Another AI answered instead." or "No other AI was ready to answer."."""
+    lead, _, det = line.partition(" · ")
+    slow = " didn't answer in time."
+    if det.endswith(slow):
+        who = det[: -len(slow)]
+        return (f"Backup stepped in · {who} didn't answer in time, so another AI answered instead." if another_answered
+                else f"No reply in time · {who} didn't answer in time, and no other AI was ready.")
+    return line + (" Another AI answered instead." if another_answered else " No other AI was ready to answer.")
+
+
 def typesafe_slow_line(another_answered: bool) -> str:
-    return "TypeSafe was too slow." + (" Another AI answered instead." if another_answered else " No other AI was ready to answer.")
+    return decision_miss_line("No reply in time · TypeSafe didn't answer in time.", another_answered)
 
 
 def _note_typesafe_slow(another_answered: bool, request_id: str) -> None:
@@ -7588,12 +8439,18 @@ def _note_typesafe_slow(another_answered: bool, request_id: str) -> None:
     logger.info(f"[{request_id}] {line}")
 
 
+def nano_miss_head(status: int) -> str:
+    """What went wrong with Nano-GPT, as one warning line ("Lead-in · first half"): the Quick Test shows it as it is, the card adds how it ended."""
+    if status == DECISION_SLOW:
+        return "No reply in time · Nano-GPT didn't answer in time."
+    return {401: "Key not accepted · Nano-GPT said no (your key may not be right).", 403: "Key not accepted · Nano-GPT said no (your key may not be right).",
+            402: "No Nano-GPT balance · Nano-GPT said no (your balance may be empty).", 404: "Model not found · Nano-GPT couldn't find the decision model.",
+            429: "Nano-GPT is busy · Nano-GPT is too busy right now."}.get(status, "Can't reach Nano-GPT · Nano-GPT didn't answer.")
+
+
 def nano_decision_line(status: int, another_answered: bool) -> str:
     """The one plain line the player sees when Nano-GPT could not answer a decision (the Quick decisions card shows it)."""
-    why = {401: "your key may not be right", 403: "your key may not be right", 402: "your balance may be empty", 404: "it can't find the decision model",
-           429: "it is too busy right now"}.get(status)
-    head = "Nano-GPT was too slow." if status == DECISION_SLOW else f"Nano-GPT said no ({why})." if why else "Nano-GPT didn't answer."
-    return head + (" Another AI answered instead." if another_answered else " No other AI was ready to answer.")
+    return decision_miss_line(nano_miss_head(status), another_answered)
 
 
 async def call_nano_systemone(state, questions: dict, request_id: str, via: str = "", limit: Optional[float] = None) -> tuple[int, bytes, str]:
@@ -7696,7 +8553,7 @@ def _reshape_jev_stand_in_answer(model: str, raw_text: str, questions: dict, usa
             raise ValueError("not a JSON object")
     except (json.JSONDecodeError, ValueError):
         logger.error(f"[{request_id}] Jev stand-in didn't return parseable JSON: {raw_text[:300]!r}")
-        return 502, {"error": {"message": "The backup model gave a broken answer.", "type": "api_error", "code": None}}
+        return 502, {"error": {"message": "Broken backup answer · The backup model returned a broken answer.", "type": "api_error", "code": None}}
 
     answers = {}
     for qid, q in (questions or {}).items():
@@ -7737,6 +8594,72 @@ def _reshape_jev_stand_in_answer(model: str, raw_text: str, questions: dict, usa
 # (It used to have a step between 1 and 2 -- OpenRouter's own "Jev Router" model -- before MultiProxy
 # stopped connecting to OpenRouter. Git history has it.)
 #
+class _LineFullStatus(int):
+    """The 429 a decision step gets when its service's waiting line stayed full: passed on like any 429, but never held against the model (no pass recorded, no line on its
+    card, no failed row in the history)."""
+
+
+DECISION_LINE_FULL = _LineFullStatus(429)
+
+
+class _DecisionLinesFull(HTTPException):
+    """Every AI that could answer this decision is at its limit: a "busy", which says nothing about any of them."""
+
+    def __init__(self):
+        super().__init__(status_code=429, detail="All decision models busy · Every model that can answer this decision is busy right now.", headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+_STAND_IN_LINES = {"DeepSeek": "deepseek", "GLM": "glm", "Gemini": "gemini", "OpenAI": "openai", "Nano-GPT": "nano", "Kilo Gateway": "kilo", "Claude": "claude"}
+
+
+async def _decision_slot(service: str, request_id: str, limit_s: Optional[float]) -> tuple:
+    """A decision's place in a service's waiting line, as "decisions" in that service's order -> (slot or None, whether the line stayed full, seconds waited). Only a service
+    with a limit makes it wait, and never longer than the decision step may take."""
+    if REQUEST_LIMITS.get(service, 0) <= 0 and service not in _REQUEST_LINE_LABELS:
+        return None, False, 0.0
+    t0 = time.time()
+    block = _routing_settings()
+    wait = min(QUEUE_TIMEOUT_SECONDS, limit_s) if limit_s else QUEUE_TIMEOUT_SECONDS
+    try:
+        slot = await _acquire_request_slot(service, request_id, rank=routing.priority_rank(block, "decisions"), job_label=routing.label("decisions"),
+                                           aging_s=block["aging_s"], keys=("decisions",), wait=wait)
+    except HTTPException as e:
+        if e.status_code != 429:
+            raise
+        return None, True, time.time() - t0
+    return slot, False, time.time() - t0
+
+
+def _line_full_reply(name: str) -> tuple:
+    return DECISION_LINE_FULL, json.dumps({"error": {"message": f"{name} is busy · {name} is busy right now.", "type": "api_error", "code": None}}).encode("utf-8"), "application/json"
+
+
+def _left_of(limit: Optional[float], waited: float) -> Optional[float]:
+    return max(1.0, limit - waited) if limit else limit
+
+
+def _stand_in_first_ready() -> Optional[str]:
+    """The line of the AI that would stand in for a decision now (the order of call_jev_stand_in's own table), or None when none is ready."""
+    ready = (("DeepSeek", deepseek_api_key), ("GLM", glm_api_key), ("Gemini", gemini_api_key), ("OpenAI", openai_api_key), ("Nano-GPT", nano_api_key), ("Kilo Gateway", kilo_api_key),
+             ("Claude", auth.is_ready))
+    return next((_STAND_IN_LINES[name] for name, ok in ready if ok), None)
+
+
+def _decision_line_uses() -> dict:
+    """{service: [places]} for every waiting line a decision can stand in, with its places in the Decisions order from 0 (the one on this PC and TypeSafe have no line, but
+    they hold their places). Decisions are not set up in Routing; they keep a place in each service's waiting order."""
+    try:
+        order = decision_handles.order(None, bool(typesafe_api_key), bool(nano_api_key))
+        if order is None:
+            order = (["typesafe"] if typesafe_api_key else []) + (["nano"] if nano_api_key else []) + ["standin"]
+    except Exception:
+        return {}
+    out: dict = {}
+    for i, step in enumerate(order):
+        service = _stand_in_first_ready() if step == "standin" else step
+        if service in _REQUEST_LINE_LABELS:
+            out.setdefault(service, []).append(i)
+    return out
+
+
 async def call_jev_stand_in(model: str, state, questions: dict, request_id: str, via: str = "", skip: tuple = ()) -> Optional[tuple[int, dict, str, str]]:
     """Step 2: no TypeSafe key -- has an AI the player already has ready answer
     the questions instead, reshaping a plain chat reply (_reshape_jev_stand_in_answer). Picks the first ready
@@ -7775,25 +8698,37 @@ async def call_jev_stand_in(model: str, state, questions: dict, request_id: str,
         ("Kilo Gateway", lambda: bool(kilo_api_key), "kilo-auto/balanced", call_kilo_direct),
         ("Claude", lambda: auth.is_ready, _default_claude_model(), call_api_direct),
     )
+    busy = False
     for display_name, is_ready, real_model, call_direct in stand_in_providers:
         if display_name in skip or not is_ready():            # `skip`: a provider that was just asked for this decision and said no (Nano-GPT, after its own Jev call failed)
             continue
+        if display_name == "Nano-GPT":                         # a subscriber's backup must be a model the subscription includes
+            real_model = nano_subscription.backup_model(await _nano_included(), _nano_kept_extra().get("chat"))
         logger.info(f"[{request_id}] -> Jev stand-in, answered by {display_name} {real_model} instead of TypeSafe ({_question_names(questions)}){_via_text(via)}")
         rec = request_facts.current()
         if rec is not None:
             rec.stand_in = "TypeSafe"
+        slot, full, _waited = await _decision_slot(_STAND_IN_LINES[display_name], request_id, _paid_limit())
+        if full:
+            busy = True
+            continue
         start = time.time()
         try:
             raw_text, usage = await call_direct(None, [{"role": "user", "content": prompt}], real_model, 500)
         except HTTPException as e:
             logger.error(f"[{request_id}] The Jev backup via {display_name} failed: {e.detail}")
-            return e.status_code, {"error": {"message": f"The Jev backup via {display_name} failed: {e.detail}", "type": "api_error", "code": None}}, real_model, display_name
+            return e.status_code, {"error": {"message": f"Backup failed · The Jev backup via {display_name} failed: {e.detail}", "type": "api_error", "code": None}}, real_model, display_name
+        finally:
+            if slot:
+                slot.release()
         elapsed = time.time() - start
         logger.info(f"[{request_id}] <- {elapsed:.1f}s, Jev stand-in via {display_name}")
         if rec is not None:
             rec.note_usage(usage)
         status, body = _reshape_jev_stand_in_answer(model, raw_text, questions, usage, request_id)
         return status, body, real_model, display_name
+    if busy:
+        raise _DecisionLinesFull()
     return None
 
 
@@ -7801,9 +8736,18 @@ async def _ask_nano_decision(state, questions: dict, request_id: str, via: str, 
     """One decision asked of Jev through Nano-GPT, with everything that goes with it: the Speeds row (the real provider Nano-GPT, model jev-latest, role Decisions,
     never recorded as TypeSafe), the request line, and the card's note (cleared on an answer; on a refusal set later by `_note_nano_miss`, once it is known whether
     another AI answered)."""
-    t0 = time.time()
     model = _nano_decision_model()
-    status, body, content_type = await call_nano_systemone(state, questions, request_id, via=via, limit=_paid_limit())
+    slot, full, waited = await _decision_slot("nano", request_id, _paid_limit())
+    if full:
+        return _line_full_reply("Nano-GPT")
+    t0 = time.time()
+    try:
+        status, body, content_type = await call_nano_systemone(state, questions, request_id, via=via, limit=_left_of(_paid_limit(), waited))
+    finally:
+        if slot:
+            slot.release()
+    if rec is not None:
+        rec.model, rec.provider = model, "Nano-GPT"          # its line names its own model, never the one asked before it
     await _record_speed(model, time.time() - t0, status == 200, fail_reason=None if status == 200 else "timeout" if status == DECISION_SLOW else f"Nano-GPT returned {status}",
                         provider="Nano-GPT", extra_roles=["Decisions"])
     if rec is not None:
@@ -7811,7 +8755,7 @@ async def _ask_nano_decision(state, questions: dict, request_id: str, via: str, 
         if status == 200:
             rec.model, rec.provider = model, "Nano-GPT"
             try:
-                rec.note_usage(json.loads(body).get("usage"))
+                rec.note_usage(json.loads(body).get("usage"), fresh=True)
             except Exception:
                 pass
         else:
@@ -7819,10 +8763,14 @@ async def _ask_nano_decision(state, questions: dict, request_id: str, via: str, 
     if status == 200:
         decision_handles.nano_line = ""
         decision_handles.note_answer("Nano-GPT", first, miss)
+    else:
+        _record_pass("nano", "slow" if status == DECISION_SLOW else "failed")
     return status, body, content_type
 
 
 def _note_nano_miss(status: int, another_answered: bool, request_id: str) -> None:
+    if isinstance(status, _LineFullStatus):          # its line was full: nothing to say about the model
+        return
     line = nano_decision_line(status, another_answered)
     decision_handles.nano_line = line
     logger.info(f"[{request_id}] {line}")
@@ -7857,19 +8805,47 @@ async def _read_ollama_decision_models() -> list:
     return [n for n in names if decision_providers.ollama_model_works(n, version)]
 
 
+def _nano_decision_entries() -> list:
+    """[[id, name, included]] as Check for models last read them (nothing is asked here, so a page load never calls Nano-GPT)."""
+    got = _nano_kept_extra().get("decisions")
+    return [e for e in got if isinstance(e, list) and len(e) >= 3 and isinstance(e[0], str)] if isinstance(got, list) else []
+
+
+async def _read_typesafe_decision_models() -> list:
+    return list(TYPESAFE_DECISION_MODELS) if typesafe_api_key else []
+
+
 async def _read_nano_decision_models() -> list:
-    """Nano-GPT's detailed list (needs its key): the models that answer `decisions`. The one MultiProxy always used goes first."""
-    if not nano_api_key:
-        return []
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
-        async with session.get(f"{NANO_BASE_URL}/models?detailed=true", headers={"Authorization": f"Bearer {nano_api_key}"}) as resp:
-            if resp.status != 200:
-                return []
-            data = await resp.json()
-    rows = [m for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")] if isinstance(data, dict) else []
-    names = decision_providers.decision_models([(str(m["id"]), model_kinds.from_nano(m)) for m in rows])
-    names.sort(key=lambda n: n != f"typesafe/{NANO_DECISIONS_MODEL}")
-    return names
+    return _nano_decision_list() if nano_api_key else []
+
+
+def _nano_included_cached() -> Optional[list]:
+    """The subscription list as last read (the Providers tab reads it); no call here. None: no subscription, or not read."""
+    c = _nano_sub_cache
+    return c["ids"] if nano_api_key and c["key"] == nano_api_key else None
+
+
+def _nano_decision_default(models: list) -> str:
+    return nano_subscription.decision_default(models, {e[0]: e[2] for e in _nano_decision_entries()})
+
+
+def _nano_decision_labels() -> dict:
+    """The decision models' own names for the dropdown (the closed box shows only the name)."""
+    return {e[0]: e[1] for e in _nano_decision_entries() if e[1] and e[1] != e[0]}
+
+
+def _nano_decision_marks() -> dict:
+    """{model id: True when the plan includes it}, only when the person has a subscription (no subscription: no sections, no marks). The entry's own `subscription.included`."""
+    if _nano_included_cached() is None:
+        return {}
+    return {e[0]: e[2] for e in _nano_decision_entries() if isinstance(e[2], bool)}
+
+
+def _nano_decision_list() -> list:
+    """The decision models to offer: the list Check for models read, or the one MultiProxy always used before any check; a model the person picked or typed stays in it."""
+    names = [e[0] for e in _nano_decision_entries()] or [NANO_DECISIONS_MODEL]
+    pick = str((decision_handles.settings().get("decision_models") or {}).get("nano") or "")
+    return names + ([pick] if pick and pick not in names else [])
 
 
 # ---- Perplexity's Decisions API (2026-10-25): a cheap cloud answer for the decision role, never for chat -------------------------------------------------------
@@ -7976,14 +8952,14 @@ def _perplexity_read_answers(data, questions: dict) -> dict:
 def perplexity_decision_line(status: int) -> str:
     """The first half of the card's line when Perplexity could not answer a decision (the Quick decisions card adds whether another AI answered instead)."""
     if status == DECISION_SLOW:
-        return "Perplexity was too slow."
+        return "No reply in time · Perplexity didn't answer in time."
     if status in (401, 403):
-        return "Perplexity didn't accept the key."
+        return "Key not accepted · Perplexity didn't accept the key."
     if status == 429:
-        return "Perplexity is too busy right now."
+        return "Perplexity is busy · Perplexity is too busy right now."
     if status == PERPLEXITY_NOT_MAPPED:
-        return "Perplexity can't take this decision."
-    return "Perplexity didn't answer."
+        return "Perplexity can't answer · Perplexity can't take this decision."
+    return "Can't reach Perplexity · Perplexity didn't answer."
 
 
 async def call_perplexity_decisions(model: str, state, questions: dict, request_id: str, via: str = "", limit: Optional[float] = None) -> tuple[int, bytes, str]:
@@ -8036,7 +9012,9 @@ async def _read_perplexity_decision_models() -> list:
 
 def _note_provider_miss(prov, status: int, another_answered: bool, request_id: str) -> None:
     """The card's one plain line when a paid decision provider (Perplexity) could not answer the last decision it was asked."""
-    line = (prov.miss_line(status) if prov.miss_line else f"{prov.name} didn't answer.") + (" Another AI answered instead." if another_answered else " No other AI was ready to answer.")
+    if isinstance(status, _LineFullStatus):
+        return
+    line = decision_miss_line(prov.miss_line(status) if prov.miss_line else f"Can't reach {prov.name} · {prov.name} didn't answer.", another_answered)
     decision_handles.provider_lines[prov.id] = line
     logger.info(f"[{request_id}] {line}")
 
@@ -8083,13 +9061,17 @@ async def call_ollama_decision(model: str, state, questions: dict, request_id: s
 
 decision_providers.register(decision_providers.DecisionProvider(
     id="ollama", name="Ollama", choice="ollama", label="My Ollama decision model", read=lambda: _read_ollama_decision_models(), ask=call_ollama_decision, local=True,
-    off_reason="Ollama isn't running, or it has no decision model, so that choice is off."))
+    off_reason="Ollama choice off · Ollama isn't running or has no decision model, so this choice is off."))
 decision_providers.register(decision_providers.DecisionProvider(
-    id="nano", name="Nano-GPT", choice="nanogpt", label="My Nano-GPT key", read=lambda: _read_nano_decision_models(), ask=None, key_ok=lambda: bool(nano_api_key)))
+    id="nano", name="Nano-GPT", choice="nanogpt", label="My Nano-GPT key", read=lambda: _read_nano_decision_models(), ask=None, key_ok=lambda: bool(nano_api_key),
+    static=lambda: _nano_decision_list() if nano_api_key else [], default=_nano_decision_default, labels_fn=_nano_decision_labels, marks_fn=_nano_decision_marks))
+decision_providers.register(decision_providers.DecisionProvider(
+    id="typesafe", name="TypeSafe", choice="typesafe", label="My TypeSafe key", read=lambda: _read_typesafe_decision_models(), ask=None, key_ok=lambda: bool(typesafe_api_key),
+    static=lambda: list(TYPESAFE_DECISION_MODELS) if typesafe_api_key else [], default=lambda models: "jev-latest" if "jev-latest" in models else (models[0] if models else "")))
 decision_providers.register(decision_providers.DecisionProvider(
     id="perplexity", name="Perplexity", choice="perplexity", label="My Perplexity key", read=lambda: _read_perplexity_decision_models(), ask=call_perplexity_decisions,
     key_ok=lambda: bool(perplexity_api_key), static=lambda: list(PERPLEXITY_DECISION_MODELS) if perplexity_api_key else [], model_labels=PERPLEXITY_LABELS,
-    miss_line=perplexity_decision_line, off_reason="You haven't added a Perplexity key, so this choice is turned off."))
+    miss_line=perplexity_decision_line, off_reason="Perplexity key needed · No Perplexity key is added, so this choice is turned off."))
 
 
 # ---- Google's Decisions model (2026-11-13): the same job as Perplexity's, with its own question shapes and a confidence on every answer ---------------------------------
@@ -8199,14 +9181,14 @@ def _google_read_answers(data, questions: dict) -> dict:
 def google_decision_line(status: int) -> str:
     """The first half of the card's line when Google could not answer a decision (the Quick decisions card adds whether another AI answered instead)."""
     if status == DECISION_SLOW:
-        return "Google was too slow."
+        return "No reply in time · Google didn't answer in time."
     if status in (401, 403):
-        return "Google didn't accept your key."
+        return "Key not accepted · Google didn't accept your key."
     if status == 429:
-        return "Google is too busy."
+        return "Google is busy · Google is too busy right now."
     if status == GOOGLE_NOT_MAPPED:
-        return "Google couldn't make this decision."
-    return "Google didn't answer."
+        return "Google couldn't answer · Google couldn't make this decision."
+    return "Can't reach Google · Google didn't answer."
 
 
 async def call_google_decisions(model: str, state, questions: dict, request_id: str, via: str = "", limit: Optional[float] = None) -> tuple[int, bytes, str]:
@@ -8267,11 +9249,190 @@ async def call_google_decisions(model: str, state, questions: dict, request_id: 
 decision_providers.register(decision_providers.DecisionProvider(
     id="google", name="Google Decisions", choice="google", label="My Google key", read=lambda: _read_google_decision_models(), ask=call_google_decisions,
     key_ok=lambda: bool(gemini_api_key), static=lambda: list(GOOGLE_DECISION_MODELS) if gemini_api_key else [],
-    miss_line=google_decision_line, off_reason="You haven't added a Google (Gemini) key, so this choice is turned off."))
+    miss_line=google_decision_line, off_reason="Google key needed · No Google (Gemini) key is added, so this choice is turned off."))
 
 
 async def _read_google_decision_models() -> list:
     return list(GOOGLE_DECISION_MODELS) if gemini_api_key else []
+
+
+# ---- Inworld's Decisions API (2026-11-23, a Preview): the same job as Perplexity's and Google's, on the Inworld key chat already uses ---------------------------------------------
+# docs.inworld.ai/router/decisions (read 2026-11-23): POST https://api.inworld.ai/alpha/decisions, `Authorization: Basic <key>`, body {model, state, questions}; the answer is {model, answers,
+# usage, metadata}. Its decision models are listed at GET /llm/v1alpha/models?output_modalities=decisions (read live: nothing is assumed to be there). No streaming, 60 s, billed on input only.
+# It is a Preview: a 404 or an answer that is not what was read is a plain line on the card and the decision goes on to the next answerer, never a crash.
+INWORLD_DECISIONS_URL = "https://api.inworld.ai/alpha/decisions"
+INWORLD_DECISION_LIST_URL = "https://api.inworld.ai/llm/v1alpha/models?output_modalities=decisions"
+INWORLD_NOT_MAPPED = 422                      # "this decision cannot be sent as it is": never a real answer from Inworld, so the decision is passed on
+INWORLD_QUESTION_FIELDS = {"type", "instructions", "criteria"}
+INWORLD_MAX_OPTIONS, INWORLD_MIN_LEVELS, INWORLD_MAX_LEVELS = 255, 2, 10
+INWORLD_ANSWER_LIMIT_BYTES = 4 * 1024 * 1024
+
+
+class _InworldCantMap(Exception):
+    """A decision Inworld cannot take as SkyrimNet wrote it; `.args[0]` is the reason, for the log."""
+
+
+def _inworld_check(state, questions) -> None:
+    if state is None or (isinstance(state, (str, list, dict)) and not state):
+        raise _InworldCantMap("the decision has no state")
+    for part in _perplexity_images(state):
+        url = (part.get("image_url") or {}).get("url") if isinstance(part.get("image_url"), dict) else None
+        if not (isinstance(url, str) and url.startswith("data:")):
+            raise _InworldCantMap("a picture is a web address, and Inworld only takes pictures sent inside the request")
+    if not isinstance(questions, dict) or not questions:
+        raise _InworldCantMap("it has no questions")
+    for name, q in questions.items():
+        if not name or not isinstance(q, dict):
+            raise _InworldCantMap("a question is not written as an object with a name")
+        extra = sorted(set(q) - INWORLD_QUESTION_FIELDS)
+        if extra:
+            raise _InworldCantMap(f"question '{name}' has a field Inworld does not have ({', '.join(map(str, extra))})")
+        kind, instructions, criteria = q.get("type"), q.get("instructions"), q.get("criteria")
+        if not (isinstance(instructions, str) and instructions.strip()):
+            raise _InworldCantMap(f"question '{name}' has no instructions (Inworld needs them)")
+        if kind == "noul":
+            if criteria is not None and not (isinstance(criteria, dict) and set(criteria) <= {"true", "false"} and all(isinstance(v, str) for v in criteria.values())):
+                raise _InworldCantMap(f"question '{name}': a yes/no question's criteria are only 'true' and 'false' texts")
+        elif kind == "choice":
+            if not (isinstance(criteria, dict) and 1 <= len(criteria) <= INWORLD_MAX_OPTIONS and all(v is None or isinstance(v, str) for v in criteria.values())):
+                raise _InworldCantMap(f"question '{name}': a choice needs 1 to {INWORLD_MAX_OPTIONS} options, each with a text or nothing")
+        elif kind == "score":
+            if not (isinstance(criteria, list) and INWORLD_MIN_LEVELS <= len(criteria) <= INWORLD_MAX_LEVELS and all(isinstance(v, str) for v in criteria)):
+                raise _InworldCantMap(f"question '{name}': a score needs {INWORLD_MIN_LEVELS} to {INWORLD_MAX_LEVELS} levels, each a text")
+        else:
+            raise _InworldCantMap(f"question '{name}' is of a kind Inworld does not have ({kind!r})")
+
+
+def _inworld_read_answers(data, questions: dict) -> dict:
+    """Inworld's reply -> what SkyrimNet reads ({model, answers, usage}). Every question must come back answered in its own kind, with numbers where numbers belong and the choice one
+    of the options asked; anything else raises ValueError (the decision is passed on, nothing is made up). A score's `legend` (its shape is not on the public page) is rebuilt from the
+    levels that were asked when it does not come back as a table."""
+    answers = data.get("answers") if isinstance(data, dict) else None
+    if not isinstance(answers, dict):
+        raise ValueError("no answers")
+    out = {}
+    for name, q in questions.items():
+        a = answers.get(name)
+        if not isinstance(a, dict) or a.get("type") != q.get("type"):
+            raise ValueError(f"question '{name}' came back unanswered or in another kind")
+        kind, criteria = q["type"], q.get("criteria")
+        if kind == "noul":
+            ok = _perplexity_number(a.get("noul"))
+            kept = {"type": "noul", "noul": a.get("noul")}
+            if _perplexity_number(a.get("confidence")):
+                kept["confidence"] = a["confidence"]
+        elif kind == "choice":
+            ok = a.get("choice") in criteria and isinstance(a.get("probabilities"), dict) and _perplexity_number(a.get("confidence"))
+            kept = {"type": "choice", "choice": a.get("choice"), "probabilities": a.get("probabilities"), "confidence": a.get("confidence")}
+        else:
+            ok = _perplexity_number(a.get("score"), 0, len(criteria) - 1) and isinstance(a.get("probabilities"), dict) and _perplexity_number(a.get("confidence"))
+            legend = a.get("legend") if isinstance(a.get("legend"), dict) else {str(i): c for i, c in enumerate(criteria)}
+            kept = {"type": "score", "score": a.get("score"), "legend": legend, "probabilities": a.get("probabilities"), "confidence": a.get("confidence")}
+        if not ok:
+            raise ValueError(f"question '{name}' came back with a {kind} answer that is missing a part")
+        out[name] = kept
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    counts = {k: int(usage[k]) for k in ("input_tokens", "output_tokens") if isinstance(usage.get(k), int) and not isinstance(usage.get(k), bool) and usage[k] >= 0}
+    return {"model": data.get("model") if isinstance(data.get("model"), str) else "", "answers": out, "usage": {"input_tokens": counts.get("input_tokens", 0), "output_tokens": counts.get("output_tokens", 0)}}
+
+
+def inworld_decision_line(status: int) -> str:
+    """The first half of the card's line when Inworld could not answer a decision (the Quick decisions card adds whether another AI answered instead)."""
+    if status == DECISION_SLOW:
+        return "No reply in time · Inworld didn't answer in time."
+    if status in (401, 403):
+        return "Key not accepted · Inworld didn't accept the key."
+    if status == 402:
+        return "No Inworld credits left · Inworld has no credits left."
+    if status == 429:
+        return "Inworld limit reached · Inworld is rate limited right now."
+    if status in (404, 405, 410):
+        return "Inworld preview unavailable · Inworld's Decisions preview isn't there anymore."
+    if status == INWORLD_NOT_MAPPED:
+        return "Inworld can't answer · Inworld can't take this decision."
+    return "Can't reach Inworld · Inworld didn't answer."
+
+
+async def call_inworld_decisions(model: str, state, questions: dict, request_id: str, via: str = "", limit: Optional[float] = None) -> tuple[int, bytes, str]:
+    """Asks Inworld's Decisions API one decision. Returns (status, body, content_type) like every decision provider; a 200 is returned only when every question came back answered in
+    its own kind, as {model, answers, usage}. Anything else (a decision that cannot be mapped, a refusal, no credits, a rate limit, a timeout, no connection, a broken answer) comes back
+    as a non-200 status and is never raised: the caller passes the decision on. The key goes only in the Authorization header of a request to api.inworld.ai (no redirect is followed)
+    and is never logged; Inworld's own error text can repeat the scene, so only the status and its error type are logged."""
+    try:
+        _inworld_check(state, questions)
+    except _InworldCantMap as e:
+        logger.info(f"[{request_id}] Inworld can't take this decision ({e.args[0]}), passing it on")
+        return INWORLD_NOT_MAPPED, b"", "application/json"
+    headers = {"Authorization": f"Basic {_ks_keys.get('inworld') or ''}", "Content-Type": "application/json"}
+    logger.info(f"[{request_id}] -> Inworld {model} ({_question_names(questions)}){_via_text(via)}")
+    start = time.time()
+    session = auth.session or aiohttp.ClientSession()
+    owns_session = auth.session is None
+    try:
+        async with _post_with_retry(session, INWORLD_DECISIONS_URL, provider="Inworld", request_id=request_id, json={"model": model, "state": state, "questions": questions},
+                                    headers=headers, allow_redirects=False, **_decision_limit_kwargs(limit)) as resp:
+            elapsed = time.time() - start
+            body = b""
+            async for chunk in resp.content.iter_chunked(64 * 1024):
+                body += chunk
+                if len(body) > INWORLD_ANSWER_LIMIT_BYTES:
+                    logger.error(f"[{request_id}] Inworld's answer was too big to read ({elapsed:.1f}s)")
+                    return 502, b"", "application/json"
+            if resp.status != 200:
+                kind = ""
+                try:
+                    err = json.loads(body).get("error")
+                    kind = re.sub(r"[^A-Za-z0-9_.-]", "", str(err.get("type") or err.get("code") or ""))[:40] if isinstance(err, dict) else ""
+                except (ValueError, AttributeError, RecursionError):
+                    pass
+                note = " (the Decisions preview may have changed or moved)" if resp.status in (404, 405, 410) else ""
+                logger.error(f"[{request_id}] Inworld {resp.status} ({elapsed:.1f}s){' ' + kind if kind else ''}{note}{', redirect not followed' if 300 <= resp.status < 400 else ''}")
+                return resp.status, b"", "application/json"
+            try:
+                read = _inworld_read_answers(json.loads(body), questions)
+            except (ValueError, TypeError, RecursionError) as e:
+                logger.error(f"[{request_id}] Inworld answered 200 but not with usable answers ({elapsed:.1f}s), the Decisions preview may have changed: {e}")
+                return 502, b"", "application/json"
+            logger.info(f"[{request_id}] <- {elapsed:.1f}s, Inworld")
+            return 200, json.dumps({**read, "model": read["model"] or model}).encode("utf-8"), "application/json"
+    except asyncio.TimeoutError:
+        logger.warning(f"[{request_id}] Inworld didn't answer within {limit:g} s, giving up on it for this decision")
+        return DECISION_SLOW, b"", "application/json"
+    except aiohttp.ClientError as e:
+        logger.error(f"[{request_id}] Couldn't reach Inworld: {type(e).__name__}")
+        return 502, b"", "application/json"
+    except HTTPException as e:
+        return e.status_code, b"", "application/json"
+    finally:
+        if owns_session:
+            await session.close()
+
+
+async def _read_inworld_decision_models() -> list:
+    """The decision models the key can use right now, read live (nothing is assumed): a row whose own output kinds say `decisions`. [] with no key or when the list can't be read."""
+    key = _ks_keys.get("inworld")
+    if not key:
+        return []
+    raw = await _get_key_model_list("inworld-decisions", "Inworld's decision models", INWORLD_DECISION_LIST_URL, key, KS_MODEL_LIST_TIMEOUT, "Basic")
+    out = []
+    for m in raw or []:
+        if not isinstance(m, dict) or not str(m.get("id") or "").strip():
+            continue
+        kinds = (m.get("spec") or {}).get("outputModalities") if isinstance(m.get("spec"), dict) else None
+        if kinds and "decisions" not in kinds:
+            continue
+        out.append(str(m["id"]).strip())
+    return out
+
+
+def _inworld_decision_default(models: list) -> str:
+    return next((m for m in ("typesafe/jev",) if m in models), "") or next((m for m in models if m.startswith("typesafe/jev")), "") or (models[0] if models else "")
+
+
+decision_providers.register(decision_providers.DecisionProvider(
+    id="inworld", name="Inworld Decisions", choice="inworld", label="My Inworld key", read=lambda: _read_inworld_decision_models(), ask=call_inworld_decisions,
+    key_ok=lambda: bool(_ks_keys.get("inworld")), default=_inworld_decision_default, miss_line=inworld_decision_line,
+    off_reason="Inworld choice off · No Inworld key is added or it has no decision model, so this choice is off."))
 
 
 def _nano_decision_model() -> str:
@@ -8288,13 +9449,22 @@ async def _ask_provider_decision(prov, state, questions: dict, request_id: str, 
     except (TypeError, ValueError):
         local_setting = 0.0
     limit = decision_wiring.de.limit_for("gpu", local_setting) if prov.local else _paid_limit()
+    slot, full, waited = await _decision_slot(prov.id, request_id, limit)
+    if full:
+        return _line_full_reply(prov.name)
     t0 = time.time()
-    status, body, content_type = await prov.ask(model, state, questions, request_id, via, limit)
+    try:
+        status, body, content_type = await prov.ask(model, state, questions, request_id, via, _left_of(limit, waited))
+    finally:
+        if slot:
+            slot.release()
     if status == 200 and rec is not None:
         try:
-            rec.note_usage(json.loads(body).get("usage"))           # before the Speeds row: its cost is worked out from these token counts
+            rec.note_usage(json.loads(body).get("usage"), fresh=True)           # before the Speeds row: its cost is worked out from these token counts
         except Exception:
             pass
+    if rec is not None:
+        rec.model, rec.provider = model, prov.name          # its line names its own model, never the one asked before it
     await _record_speed(model, time.time() - t0, status == 200, fail_reason=None if status == 200 else "timeout" if status == DECISION_SLOW else f"{prov.name} returned {status}",
                         provider=prov.name, extra_roles=["Decisions"])
     if rec is not None:
@@ -8302,13 +9472,15 @@ async def _ask_provider_decision(prov, state, questions: dict, request_id: str, 
         if status == 200:
             rec.model, rec.provider = model, prov.name
             try:
-                rec.note_usage(json.loads(body).get("usage"))
+                rec.note_usage(json.loads(body).get("usage"), fresh=True)
             except Exception:
                 pass
         else:
             rec.model = rec.provider = None            # whoever answers next names itself
     if status == 200:
         decision_handles.note_answer(prov.name, first, miss)
+    else:
+        _record_pass(prov.id, "slow" if status == DECISION_SLOW else "failed")
     return status, body, content_type
 
 
@@ -8334,6 +9506,8 @@ async def _handle_jev_request(req: "ChatRequest", request: Request, request_id: 
     forcing the role directly is what actually guarantees that, rather than hoping the model name
     happens to line up)."""
     model = req.model or f"{TYPESAFE_PREFIX}jev-latest"
+    if decision_wiring.is_own_name(model) and not decision_wiring.is_local_only_name(model):
+        model = f"{TYPESAFE_PREFIX}jev-latest"          # `multiproxy/decisions` is MultiProxy's own name, not a TypeSafe model: a TypeSafe step asks for its default (the player's pick on the Decisions tab still wins)
     questions = req.questions or {}
     start = time.time()
     rec = request_facts.current()
@@ -8355,7 +9529,7 @@ async def _handle_jev_request(req: "ChatRequest", request: Request, request_id: 
         if rec is not None:
             rec.status = status
             try:
-                rec.note_usage(json.loads(body).get("usage"))          # TypeSafe's own answer carries {answers, usage}
+                rec.note_usage(json.loads(body).get("usage"), fresh=True)          # TypeSafe's own answer carries {answers, usage}
             except Exception:
                 pass
         await _record_speed(
@@ -8366,14 +9540,19 @@ async def _handle_jev_request(req: "ChatRequest", request: Request, request_id: 
         if status != DECISION_SLOW:
             if status == 200:
                 decision_handles.typesafe_line = ""
+                _record_answer("TypeSafe", _answer_confidence(questions, body))
+            else:
+                _record_pass("typesafe", "failed")
             return Response(content=body, status_code=status, media_type=content_type, headers=request_facts.response_headers(rec))
         ts_slow = True                  # too slow: the next answerer takes the decision
+        _record_pass("typesafe", "slow")
         if rec is not None:
             rec.model = rec.provider = None
     nano_miss = None
     if nano_api_key:
         status, body, content_type = await _ask_nano_decision(req.state, questions, request_id, via, rec, "nano")
         if status == 200:
+            _record_answer("Nano-GPT", _answer_confidence(questions, body))
             return Response(content=body, status_code=status, media_type=content_type, headers=request_facts.response_headers(rec))
         nano_miss = status
     stand_in = await call_jev_stand_in(model, req.state, questions, request_id, via=via, skip=("Nano-GPT",) if nano_miss else ())
@@ -8387,7 +9566,7 @@ async def _handle_jev_request(req: "ChatRequest", request: Request, request_id: 
             raise HTTPException(status_code=502, detail=decision_handles.typesafe_line)
         raise HTTPException(
             status_code=500,
-            detail="No TypeSafe key found, and no other AI is ready. Add a key on the dashboard.",
+            detail="TypeSafe key needed · No TypeSafe key found, and no other AI is ready. Add a key on the dashboard.",
         )
     status, body, real_model, display_name = stand_in
     if ts_slow:
@@ -8398,6 +9577,8 @@ async def _handle_jev_request(req: "ChatRequest", request: Request, request_id: 
             rec.stand_in = "Nano-GPT"
     if rec is not None:
         rec.status = status
+    if status == 200:
+        _record_answer(display_name, _answer_confidence(questions, body))
     await _record_speed(
         real_model, time.time() - start, status == 200,
         fail_reason=None if status == 200 else f"{display_name} returned {status}", provider=display_name,
@@ -8412,6 +9593,7 @@ def _record_cloud_decision(questions: dict, body, answered_by: str) -> None:
     try:
         data = body if isinstance(body, dict) else json.loads(body)
         conf = decision_test.lowest_confidence(questions, (data or {}).get("answers"))
+        _record_answer(answered_by, conf)          # every final answer counts per model (the page's Answered), with or without a confidence
         if conf is not None:
             _record_decision(conf, False, answered_by)
     except Exception:
@@ -8431,24 +9613,30 @@ async def _second_opinion(state, questions: dict, model: str, request_id: str, v
     if not s.get("ask_when_unsure", True) or not paid or low is None or low >= s["sure_percent"] / 100:
         return None, None
     pct = round(low * 100)
-    saved = (rec.model, rec.provider, rec.status) if rec is not None else None
+    saved = (rec.model, rec.provider, rec.status, rec.tokens_in, rec.tokens_out, dict(rec.token_facts)) if rec is not None else None
     for step2 in paid:
         t0 = time.time()
         if step2 == "typesafe":
             status, body, content_type = await call_typesafe_systemone(model, state, questions, request_id, via=via, limit=_paid_limit())
+            if rec is not None:
+                rec.tokens_in = rec.tokens_out = None           # the local model's counts are not this answerer's (its row is written next)
+                rec.token_facts = {}
+                rec.model, rec.provider = _resolve_typesafe_model(model), "TypeSafe"          # its line names TypeSafe's own model, never the local one (put back below if it does not answer)
+                if status == 200:
+                    try:
+                        rec.note_usage(json.loads(body).get("usage"), fresh=True)
+                    except Exception:
+                        pass
             await _record_speed(model, time.time() - t0, status == 200, fail_reason=None if status == 200 else "timeout" if status == DECISION_SLOW else f"TypeSafe returned {status}",
                                 provider="TypeSafe", extra_roles=["Decisions"])
             if status == 200:
                 if rec is not None:
                     rec.status, rec.model = status, _resolve_typesafe_model(model)
                     rec.provider = "TypeSafe"
-                    try:
-                        rec.note_usage(json.loads(body).get("usage"))
-                    except Exception:
-                        pass
                 decision_handles.typesafe_line = ""
                 who = "TypeSafe"
             else:
+                _record_pass("typesafe", "slow" if status == DECISION_SLOW else "failed")
                 if status == DECISION_SLOW:
                     _note_typesafe_slow(True, request_id)
                 continue
@@ -8468,11 +9656,13 @@ async def _second_opinion(state, questions: dict, model: str, request_id: str, v
                 continue
             who = "Nano-GPT"
         logger.info(f"[{request_id}] The {first_name} was only {pct}% sure, so {who} answered")
+        _record_pass(step, "unsure")                       # the model that was asked first was less sure than the setting: it passed
+        _record_answer(who, _answer_confidence(questions, body))       # and `who` gave the final answer
         decision_handles.note_answer(who, first, "unsure")
-        decision_handles.last_answer.update(unsure=low, line=f"The {first_name} wasn't sure, so {who} stepped in.")
+        decision_handles.last_answer.update(unsure=low, line=f"Backup stepped in · The {first_name} wasn't sure, so {who} stepped in.", plain=True)          # (Gemini: a plain status, not a warning; first_name is "local model" or "Ollama model": no chip)
         return Response(content=body, status_code=200, media_type=content_type, headers=request_facts.response_headers(rec)), None
     if rec is not None and saved is not None:
-        rec.model, rec.provider, rec.status = saved          # a paid step that failed cleared them: the local answer stands
+        rec.model, rec.provider, rec.status, rec.tokens_in, rec.tokens_out, rec.token_facts = saved          # a paid step that failed cleared them: the local answer stands
     logger.info(f"[{request_id}] The {first_name} was only {pct}% sure and no paid answer came back, so its answer stands")
     return None, pct
 
@@ -8480,13 +9670,20 @@ async def _second_opinion(state, questions: dict, model: str, request_id: str, v
 async def _handle_jev_in_order(req: "ChatRequest", request_id: str, order: list, model: str, questions: dict, start: float, rec, via: str):
     """A decision when the local decision model is installed (2026-10-02, Local decisions step 1): the answerers are tried in `order` (local model, TypeSafe key,
     stand-in AI; the player can put TypeSafe first). The first to give a real answer wins; one that is stopped, too slow (the waiting limit) or fails passes the
-    decision on, and the log says who answered. `local/decisions` as the model name means the local model and nothing else. A TypeSafe answer that was an error is
+    decision on, and the log says who answered. `local/decisions` as the model name means the local model and nothing else; `multiproxy/decisions` (the name the Decisions tab gives) and any other name mean the order. A TypeSafe answer that was an error is
     kept: if nobody after it answers, SkyrimNet gets TypeSafe's own error unchanged, as it always did."""
     typesafe_reply = None
     tried_local = False
     nano_miss = None
     ts_slow = False
     prov_miss: dict = {}                # a paid registered provider (Perplexity) that did not answer this decision: provider id -> status
+    line_full = False                   # a step was passed over because its service's waiting line stayed full
+    local_miss: list = []               # the local model's miss: a failure in Speeds only if nobody after it answers (passed on is not failed; the Decisions page's Passed on counts it)
+
+    async def local_failed_for_good() -> None:
+        for kw in local_miss:
+            await _record_speed(**kw, row_only=True)
+        local_miss.clear()
 
     def note_prov_misses(another_answered: bool) -> None:
         for pid, st in prov_miss.items():
@@ -8507,36 +9704,46 @@ async def _handle_jev_in_order(req: "ChatRequest", request_id: str, order: list,
                 label = decision_handles.active().model_label()
                 if rec is not None:
                     rec.model, rec.status = label, 200
-                    rec.note_usage(res["usage"])
-                await _record_speed("local/decisions", time.time() - t0, True, provider="Local decision model", extra_roles=["Decisions"])
+                    rec.note_usage(res["usage"], fresh=True)
+                await _record_speed(_local_decision_model(), time.time() - t0, True, provider="Local decision model", extra_roles=["Decisions"])
                 unsure_answer, unsure_pct = await _second_opinion(req.state, questions, model, request_id, via, rec, order, res, label, first=order[0], step="local")
+                if unsure_answer is None:
+                    _record_answer("local", decision_test.lowest_confidence(questions, res["answers"]))
                 _record_decision(decision_test.lowest_confidence(questions, res["answers"]), unsure_answer is not None or unsure_pct is not None,
                                  ((decision_handles.last_answer or {}).get("by") if unsure_answer is not None else "local"))
                 if unsure_answer is not None:
                     return unsure_answer
                 decision_handles.note_answer("local", order[0], order[0] if order[0] != "local" else "")
                 if unsure_pct is not None:
-                    decision_handles.last_answer.update(unsure=unsure_pct / 100, line="The local model wasn't sure, but the next model took too long, so the local answer stands.")
+                    decision_handles.last_answer.update(unsure=unsure_pct / 100, line="Kept local answer · The local model wasn't sure, and the next model took too long, so the local answer stands.")
                 answered_by_other()
                 return JSONResponse(content={"model": req.model or "local/decisions", "answers": res["answers"], "usage": res["usage"]},
                                     headers=request_facts.response_headers(rec))
-            if decision_handles.last_reason == "too_slow":
-                await _record_speed("local/decisions", time.time() - t0, False, fail_reason="busy", provider="Local decision model", extra_roles=["Decisions"])
+            if decision_handles.last_reason in ("too_slow", "other"):          # it was asked and did not answer (a stopped model was never asked: no pass)
+                _record_pass("local", "slow" if decision_handles.last_reason == "too_slow" else "failed")
+            if decision_handles.last_reason in ("other", "too_slow"):      # asked, and it failed or was too slow (a stopped model was never asked): its log line now, its Speeds row only if nobody answers
+                miss = {"model": _local_decision_model(), "elapsed": time.time() - t0, "success": False, "provider": "Local decision model", "extra_roles": ["Decisions"],
+                        **({"fail_reason": "other"} if decision_handles.last_reason == "other" else {"fail_reason": "busy", "fail_why": failure_reasons.LINE_FULL})}
+                await _record_speed(**miss, log_only=True)
+                local_miss.append(miss)
                 if rec is not None:
                     rec.model = rec.provider = None            # the next answerer's line names itself
             if order == ["local"]:
-                raise HTTPException(status_code=503, detail="The local model couldn't answer. Is it running? (Local device tab)")
+                await local_failed_for_good()
+                raise HTTPException(status_code=503, detail="Local model didn't answer · Check that it's running in the Local device tab.")
         elif step == "typesafe":
             t0 = time.time()
             status, body, content_type = await call_typesafe_systemone(model, req.state, questions, request_id, via=via, limit=_paid_limit())
             if rec is not None:
                 rec.status, rec.model = status, _resolve_typesafe_model(model)
                 try:
-                    rec.note_usage(json.loads(body).get("usage"))
+                    rec.note_usage(json.loads(body).get("usage"), fresh=True)
                 except Exception:
                     pass
             await _record_speed(model, time.time() - t0, status == 200, fail_reason=None if status == 200 else "timeout" if status == DECISION_SLOW else f"TypeSafe returned {status}",
                                 provider="TypeSafe", extra_roles=["Decisions"])
+            if status != 200:
+                _record_pass("typesafe", "slow" if status == DECISION_SLOW else "failed")
             if status == 200:
                 decision_handles.typesafe_line = ""
                 _record_cloud_decision(questions, body, "TypeSafe")
@@ -8563,10 +9770,11 @@ async def _handle_jev_in_order(req: "ChatRequest", request_id: str, order: list,
                     return unsure_answer
                 _record_cloud_decision(questions, answer, prov.name)
                 if unsure_pct is not None:
-                    decision_handles.last_answer.update(unsure=unsure_pct / 100, line=f"The {prov.name} model wasn't sure, but the next model took too long, so its answer stands.")
+                    decision_handles.last_answer.update(unsure=unsure_pct / 100, line=f"Kept {prov.name} answer · The {prov.name} model wasn't sure, and the next model took too long, so its answer stands.")
                 answered_by_other()
                 return Response(content=body, status_code=200, media_type=content_type, headers=request_facts.response_headers(rec))
             logger.info(f"[{request_id}] {prov.name} didn't give an answer ({status}), passing the decision on")
+            line_full = line_full or isinstance(status, _LineFullStatus)
             if prov.miss_line is not None:
                 prov_miss[prov.id] = status
         elif step == "nano":
@@ -8576,10 +9784,15 @@ async def _handle_jev_in_order(req: "ChatRequest", request_id: str, order: list,
                 note_prov_misses(True)          # Perplexity (ahead of Nano-GPT) said no: the card says Nano-GPT answered instead
                 return Response(content=body, status_code=status, media_type=content_type, headers=request_facts.response_headers(rec))
             nano_miss = status
+            line_full = line_full or isinstance(status, _LineFullStatus)
             logger.info(f"[{request_id}] Nano-GPT didn't give an answer ({status}), passing the decision on")
         else:
             t0 = time.time()
-            stand_in = await call_jev_stand_in(model, req.state, questions, request_id, via=via, skip=("Nano-GPT",) if nano_miss else ())
+            try:
+                stand_in = await call_jev_stand_in(model, req.state, questions, request_id, via=via, skip=("Nano-GPT",) if nano_miss else ())
+            except _DecisionLinesFull:
+                line_full = True
+                continue
             if stand_in is None:
                 continue
             status, body, real_model, display_name = stand_in
@@ -8600,7 +9813,9 @@ async def _handle_jev_in_order(req: "ChatRequest", request_id: str, order: list,
                 _note_nano_miss(nano_miss, False, request_id)
             if status != 200:
                 note_prov_misses(False)
+                await local_failed_for_good()
             return JSONResponse(content=body, status_code=status, headers=request_facts.response_headers(rec))
+    await local_failed_for_good()                         # nobody answered: the local model's miss was a real failure
     if ts_slow:
         _note_typesafe_slow(False, request_id)
     if nano_miss:
@@ -8609,7 +9824,9 @@ async def _handle_jev_in_order(req: "ChatRequest", request_id: str, order: list,
     if typesafe_reply:
         status, body, content_type = typesafe_reply
         return Response(content=body, status_code=status, media_type=content_type, headers=request_facts.response_headers(rec))
-    raise HTTPException(status_code=500, detail="The local model couldn't answer, and no other AI is ready. Add a key on the Providers tab.")
+    if line_full:
+        raise _DecisionLinesFull()
+    raise HTTPException(status_code=500, detail="No backup AI · The local model couldn't answer, and no other AI is ready. Add a key in Providers.")
 
 
 # SkyrimNet Beta 26 rc2 (2026-10-02) gave every provider an "API Style": Chat Completions, Decisions or System One. The Decisions and System One styles send
@@ -8628,12 +9845,13 @@ async def _jev_from_body(request: Request):
     except Exception:
         body = None
     if not isinstance(body, dict) or body.get("questions") is None or body.get("messages"):
-        raise HTTPException(status_code=400, detail="That isn't a decisions request (it has no questions).")
+        raise HTTPException(status_code=400, detail="Invalid decision request · That isn't a decisions request (it has no questions).")
     try:
         req = ChatRequest(**body)
     except Exception as e:
-        raise HTTPException(status_code=422, detail=f"Couldn't read the decisions request ({e.__class__.__name__}).")
+        raise HTTPException(status_code=422, detail=f"Couldn't read request · Couldn't read the decisions request ({e.__class__.__name__}).")
     _begin_request(request, request_id, "decision", list((req.model_extra or {}).keys()))
+    _decision_door_seen["at"] = time.time()
     try:
         # (Beta 28 cancels lines it no longer needs: a decision SkyrimNet hung up on stops where it is, so the AI is not left working on an answer nobody reads)
         return await _await_unless_disconnected(request, _handle_jev_request(req, request, request_id))
@@ -9062,9 +10280,27 @@ async def _claude_path_loop() -> None:
             CLAUDE_PATH = found
 
 
+def _claude_in_use() -> bool:
+    """True when a saved route names Claude (a bare model name is Claude). Quick decisions and voices never use it. Never raises."""
+    try:
+        for route in (_routing_settings().get("routes") or {}).values():
+            for ai in route.get("ais") or []:
+                if _provider_label_for(ai) == _PROVIDER_SHORT["claude"]:
+                    return True
+    except Exception:
+        return False
+    return False
+
+
 @asynccontextmanager
 async def lifespan(app):
     logger.info(_build_info.version_line(PROXY_VERSION, BUILD_STAMP))          # the first line of the log: which version and build wrote the rest
+    for _m in _BACKUP_LOG:
+        (logger.warning if _SETTINGS_BACKUP.get("state") == "failed" else logger.info)(_m)          # the one line about the settings backup (file names and counts only)
+    _BACKUP_LOG.clear()
+    _move_routing_settings()          # 4.x saved Routing data to the 5.0 shape (once), before anything saves
+    if _MOVED_OLD_LOGS:
+        logger.info("Moved the old log files into the logs folder: " + ", ".join(_MOVED_OLD_LOGS))
     asyncio.get_running_loop().run_in_executor(None, voice_engine.log_this_pc_graphics, logger)          # one line per graphics card (name, memory, driver, CUDA, system, engine build), once per start
     runner = await start_interceptor()
     global _INTERCEPTOR_RUNNER
@@ -9079,17 +10315,19 @@ async def lifespan(app):
     # organization has disabled Claude subscription access") raised out of `lifespan` before
     # reaching `try: yield`, which crashed startup entirely AND skipped the `finally` below,
     # leaking `auth.session`. Every other configured provider works regardless of Claude's state.
-    try:
-        await auth.ensure_ready(force=True, timeout=60)
-    except Exception as e:
-        logger.warning(
-            f"Claude auth not available at startup ({e}) -- every other configured provider still "
-            "works normally. Claude-routed requests will return a clean error until this is fixed."
-        )
-    try:
-        await _fetch_claude_models(force=True)  # so the default-model pick knows the newest Sonnet
-    except Exception as e:
-        logger.info(f"Couldn't fetch Claude's model list at startup ({e}) -- using the built-in default")
+    # Only when Claude is actually in use (a saved route names it): most players don't use it, and for
+    # them the warm-up is up to 60 s of start-up and a warning on every start. Anyone else gets the
+    # warm-up on their first Claude request (the request paths below call ensure_ready themselves),
+    # or at the next start once a route names Claude.
+    if _claude_in_use():
+        try:
+            await auth.ensure_ready(force=True, timeout=60)
+        except Exception as e:
+            logger.warning(f"Claude is set up but not ready: {e}. Requests that use Claude will fail until it is fixed.")
+        try:
+            await _fetch_claude_models(force=True)  # so the default-model pick knows the newest Sonnet
+        except Exception as e:
+            logger.info(f"Couldn't fetch Claude's model list at startup ({e}) -- using the built-in default")
 
     # Start-up looks at the two subscription programs' model lists once, in the background; after that Refresh or the 15-minute cache does.
     if _agy_path():
@@ -9100,13 +10338,17 @@ async def lifespan(app):
     _ensure_skyrim_watcher()
     _write_endpoint_pointer()
     update_task = asyncio.create_task(_update_check_loop())
+    history_task = asyncio.create_task(_history_purge_loop())
     keepwarm_task = asyncio.create_task(_keepwarm_loop())
     claude_path_task = asyncio.create_task(_claude_path_loop())
+    _ready_voices.start()             # Ready voices' background loop (asks who is around only while the game may be running)
     lag_probe = loop_lag.start_from_env(logger.warning)       # opt-in (MULTIPROXY_LOOP_LAG_MS): says where anything that blocks the server is
 
     if OPEN_BROWSER_ON_START:
-        webbrowser.open(f"http://127.0.0.1:{MAIN_PORT}")
-        logger.info("Opened the dashboard in your default browser (OpenBrowserOnStart=true)")
+        # Not at once: the server only starts listening after this start-up step, and a tab opened before that loads nothing (a blank 127.0.0.1 page).
+        # A thread waits until the address answers, then opens it once.
+        threading.Thread(target=dashboard_open.open_when_ready, args=(f"http://127.0.0.1:{MAIN_PORT}/",), daemon=True, name="open-dashboard").start()
+        logger.info("Will open the dashboard in your default browser once it is ready (OpenBrowserOnStart=true)")
 
     # Local models (2026-09-30): kill any engine a crashed earlier run left behind, then start every
     # downloaded model in the background (loading can take a minute, so startup doesn't wait for it)
@@ -9114,6 +10356,8 @@ async def lifespan(app):
     await asyncio.to_thread(local_svc.cleanup_leftovers)
     await asyncio.to_thread(benchmarks_handles.recover_on_start)     # a benchmark engine a previous run left behind (only that one), and runs it never finished
     local_start_task = asyncio.create_task(local_svc.start_all())
+    if not manual_start.is_on(_load_config()):                   # "Start local models myself" (Settings): the engines below wait for a person's Start
+        asyncio.ensure_future(voice_handles.stt_local.settle())      # speech to text on this PC: the chosen installed model starts with MultiProxy
     asyncio.ensure_future(voice_handles.autostart())      # Higgs voice's "Start with this device" (the Voice tab's menu)
     asyncio.ensure_future(decision_handles.autostart())   # the local decision model's "Start with this device"
     # Other devices: read this device's graphics card in the background and keep every Courier device's live connection and
@@ -9127,11 +10371,14 @@ async def lifespan(app):
     if not _LOCAL_ATEXIT_SET:
         _LOCAL_ATEXIT_SET.append(True)
         atexit.register(lambda: local_svc.stop_all_sync())
+    if _skyrimnet_linked():
+        _char_models.refresh_if_due()          # the characters' own models in SkyrimNet, read once at start (in a thread)
 
     try:
         yield
     finally:
         update_task.cancel()
+        history_task.cancel()
         keepwarm_task.cancel()
         claude_path_task.cancel()
         if lag_probe is not None:
@@ -9144,6 +10391,7 @@ async def lifespan(app):
         await remote_svc.stop_polling()
         await benchmarks_handles.shutdown()
         await local_svc.stop_all()
+        await voice_handles.stt_local.stop()
         await voice_handles.engine.close()
         await decision_handles.engine.close()
         if auth.session:
@@ -9163,7 +10411,7 @@ async def lifespan(app):
 # `MULTIPROXY_TRAY=1` in the environment is how the tray app will say "I started this copy" (a run from a terminal doesn't set it).
 UPDATE_REPO = "awesmdiver/skyrimnet-multiproxy"
 UPDATE_CHECK_EVERY_SECONDS = 24 * 3600
-RESERVED_PORT_MESSAGE = "MultiProxy is using port {port}. Pick a different one."
+RESERVED_PORT_MESSAGE = "Port in use · MultiProxy is using port `{port}`. Pick a different one."
 _update_state: dict = {"state": "unknown", "latest": None, "url": PLUGIN_DOWNLOAD_URL, "checkedAt": None}
 _skyrim_watcher_thread: Optional[threading.Thread] = None
 
@@ -9206,8 +10454,8 @@ SETTINGS_OPTIONS = {          # page key -> (module variable, ini key, section)
     "keepLog": ("ENABLE_LOGGING", "EnableLogging"),
     "fullReplies": ("LOG_FULL_REPLIES", "LogFullReplies"),
 }
-WHOLE_NUMBER_MESSAGE = "Please type a whole number, 0 or more."
-SECONDS_MESSAGE = "Please type a whole number of seconds, 1 or more."
+WHOLE_NUMBER_MESSAGE = "Whole number needed · Type a whole number, `0` or more."
+SECONDS_MESSAGE = "Whole number needed · Type a whole number of seconds, `1` or more."
 
 
 def _enable_higgs_voice_tags() -> bool:
@@ -9233,10 +10481,28 @@ def _apply_file_logging(on: bool) -> None:
                 lg.removeHandler(h)
                 h.close()
     if on:
+        os.makedirs(os.path.dirname(_LOG_FILE), exist_ok=True)
         h = offloop_log.OffLoopFileHandler(_LOG_FILE, mode="w", encoding="utf-8")
         h.setFormatter(_RedactingFormatter(fmt="%(asctime)s %(levelname)-8s %(message)s"))
         for lg in targets:
             lg.addHandler(h)
+
+
+LOG_WORDS = {          # the Settings page's Logs group (settings_ui.py reads these, so the words live in one place)
+    "title": "Logs",
+    "where": "Log folder",
+    "open": "Open log folder",
+    "keepTitle": "Keep a log file",
+    "keepHint": "Writes what MultiProxy does to a log file. Keys are hidden in it. A fresh file starts each time MultiProxy starts.",
+    "always": "MultiProxy keeps a log of what it does. Keys are hidden in it. It keeps about {files} files of up to {mb} MB each.",
+}
+
+
+def _logs_state() -> dict:
+    """What the Settings page's Logs group shows: where the log is (the real folder this run writes to), whether it is always written (tray or installed run)
+    or follows the `keepLog` switch (a run from a terminal), and the real rotation numbers."""
+    return {"folder": LOGS_DIR, "file": _LOG_FILE, "always": bool(_TRAY_MODE), "keepLog": bool(ENABLE_LOGGING),
+            "files": settings_files.LOG_BACKUPS + 1, "mb": settings_files.LOG_MAX_BYTES // 1_000_000, "words": LOG_WORDS}
 
 
 def _show_modpacer_link() -> bool:
@@ -9260,7 +10526,7 @@ def _hidden_start_here() -> list:
 
 
 def _limits_state() -> dict:
-    return {"providers": [{"id": pid, "label": label, "value": REQUEST_LIMITS.get(pid, 0)} for _ini, pid, label, _d in _REQUEST_LINE_PROVIDERS],
+    return {"providers": [{"id": pid, "label": label, "value": REQUEST_LIMITS.get(pid, 0), "default": d} for _ini, pid, label, d in _REQUEST_LINE_PROVIDERS],
             "queueSeconds": int(QUEUE_TIMEOUT_SECONDS) if float(QUEUE_TIMEOUT_SECONDS).is_integer() else QUEUE_TIMEOUT_SECONDS}
 
 
@@ -9341,7 +10607,7 @@ def _get_started_state() -> dict:
             "mod": {"detected": bool(PLUGIN_VERSION), "package": _mod_package_path(), "releaseUrl": PLUGIN_DOWNLOAD_URL},
             "skyrimFolder": skyrim_install_path or "", "skyrimnetFound": found, "skyrimnetPick": skyrimnet_pick,
             "iniLines": _mod_ini_lines(), "providerName": SKYRIMNET_PROVIDER_NAME, "port": MAIN_PORT,
-            "endpoint": f"http://127.0.0.1:{MAIN_PORT}/v1/chat/completions"}
+            "endpoint": skyrimnet_urls.chat_address(MAIN_PORT)}
 
 
 _skyrimnet_missing_logged: set = set()
@@ -9425,7 +10691,7 @@ def _version_tuple(v: str) -> tuple:
 
 
 async def _fetch_latest_release() -> Optional[dict]:
-    """The newest release on GitHub: {"tag", "url"}, or None when it can't be read (offline, rate limited...: always silent)."""
+    """The newest release on GitHub: {"tag", "url"}, or None when it can't be read (offline, rate limited...: always silent). The url is the Fateless page, never GitHub's."""
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as s:
             async with s.get(f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest",
@@ -9433,7 +10699,7 @@ async def _fetch_latest_release() -> Optional[dict]:
                 if r.status != 200:
                     return None
                 d = await r.json()
-                return {"tag": str(d.get("tag_name") or ""), "url": str(d.get("html_url") or PLUGIN_DOWNLOAD_URL)}
+                return {"tag": str(d.get("tag_name") or ""), "url": FATELESS_PAGE_URL}
     except Exception:
         return None
 
@@ -9442,7 +10708,7 @@ async def _check_for_update() -> dict:
     """One update check (at start, daily, and on "Check now"): compares this version with the newest release."""
     rel = await _fetch_latest_release()
     if rel and rel["tag"]:
-        _update_state.update(latest=rel["tag"].lstrip("vV"), url=rel["url"], checkedAt=time.time(),
+        _update_state.update(latest=rel["tag"].lstrip("vV"), url=FATELESS_PAGE_URL, checkedAt=time.time(),          # (where to get it: always the Fateless page)
                              state="available" if _version_tuple(rel["tag"]) > _version_tuple(PROXY_VERSION) else "current")
     return dict(_update_state)
 
@@ -9474,23 +10740,38 @@ def _windows_startup_supported() -> bool:
         return sys.platform == "win32"
 
 
+def _guard_can_read() -> bool:
+    """Whether the graphics memory guard can read this PC's card (it reads NVIDIA only). Other makes are only looked into when the main card is not NVIDIA, so an NVIDIA PC does no extra work."""
+    gpu = getattr(local_svc, "_gpu", None)
+    if gpu is None or getattr(gpu, "vendor", "nvidia") == "nvidia":
+        return True
+    try:
+        cards = gpu_choice.cached_cards()
+    except Exception:
+        cards = []
+    return gpu_guard.can_read(gpu, cards)
+
+
 def _settings_state() -> dict:
     cfg = _load_config()
     tray_here, from_tray = _tray_app_present(), _started_by_tray()
     windows_ok = tray_here and from_tray
     if not tray_here:
-        win_note = "This feature is not in this version yet."
+        win_note = "Feature not available · This feature isn't in this version yet."
     elif not from_tray:
-        win_note = "You cannot change this setting because MultiProxy is not running in the background."
+        win_note = "Background mode required · Can't change this setting because MultiProxy isn't running in the background."
     else:
         win_note = ""
     return {
         "startStopWithSkyrim": AUTO_CLOSE_WITH_SKYRIM,
         "skyrimToggleEnabled": bool(PLUGIN_VERSION),   # nothing starts MultiProxy with the game unless the Skyrim mod does
-        "skyrimToggleNote": "" if PLUGIN_VERSION else "Needs the Skyrim mod (above).",
+        "skyrimToggleNote": "" if PLUGIN_VERSION else "Skyrim mod required · Needs the Skyrim mod (above).",
         "startWithWindows": _start_with_windows_now(cfg),
         "localModelsOff": models_off.is_off(cfg), "localModelsOffWords": {"title": models_off.WORDS["title"], "hint": models_off.WORDS["hint"], "confirm": models_off.WORDS["confirm"], "confirmGo": models_off.WORDS["confirmGo"]},
-        "graphicsGuard": cfg.get("graphics_guard") is not False, "graphicsGuardWords": {"title": gpu_guard.WORDS["switchTitle"], "hint": gpu_guard.WORDS["switchHint"]},
+        "quickSwitch": welcome_state.quick_switch_on(cfg),
+        "startModelsMyself": manual_start.is_on(cfg), "startModelsMyselfWords": {"title": manual_start.WORDS["title"], "hint": manual_start.WORDS["hint"]},
+        "graphicsGuard": cfg.get("graphics_guard") is not False and _guard_can_read(), "graphicsGuardReadable": _guard_can_read(),
+        "graphicsGuardWords": {"title": gpu_guard.WORDS["switchTitle"], "hint": gpu_guard.WORDS["switchHint"], "unreadable": gpu_guard.WORDS["unreadable"]},
         "windowsToggleEnabled": windows_ok,
         "windowsSupported": _windows_startup_supported(),
         "windowsToggleNote": win_note,
@@ -9505,8 +10786,8 @@ def _settings_state() -> dict:
         "limits": _limits_state(),
         "pageWidth": _page_width(),
         "showModpacerLink": _show_modpacer_link(),
-        "moveJob": _routing_settings()["on_move"],
         "logFields": field_log.state(),
+        "logs": _logs_state(),
         "getStarted": _get_started_available(),
     }
 
@@ -9528,11 +10809,11 @@ def _settings_state() -> dict:
 # Every chip maps to exactly one of the four fixed threshold categories from DEFAULT_SPEED_THRESHOLDS
 # -- anything not listed here (Diary Generation, Memory, Character Profiles, Universal Translator,
 # Action Evaluation, Combat, Meta, AI Assistant) falls into "background".
-_ROLE_CATEGORY = {"Dialogue": "dialogue", "GameMaster": "gamemaster", "Vision": "vision"}
+_ROLE_CATEGORY = {"Dialogue": "dialogue", "GameMaster": "gamemaster", "Vision": "vision", "Vision - Quality": "vision"}
 
 # Only these four labels get their own chip color (matching the mockup's .role.dialogue/.diary/
 # .vision/.gamemaster CSS classes) -- everything else renders as the generic "other" chip.
-_ROLE_CHIP_CLASS = {"Dialogue": "dialogue", "Diary Generation": "diary", "Vision": "vision", "GameMaster": "gamemaster"}
+_ROLE_CHIP_CLASS = {"Dialogue": "dialogue", "Diary Generation": "diary", "Vision": "vision", "Vision - Quality": "vision", "GameMaster": "gamemaster"}
 
 
 def _role_label(key: str) -> str:
@@ -9749,10 +11030,10 @@ def _get_role_chips_cached() -> dict:
 # routing.py has the logic (which job a request is, routes, hand-over, resting); ai_costs.py has cost. This is where they meet a real request:
 # `_chat_completions_impl` asks `_routing_plan` (which also writes the job into the request's record) and, only when the player has set a route for
 # that job, `_answer_by_route` tries the route's AIs in turn. No route = nothing changes: the request is answered by its model name, as always.
-def _refresh_job_names() -> None:
-    """Re-read SkyrimNet's job names when its files changed (cheap: at most every few seconds); a problem is never fatal."""
+def _refresh_job_names(force: bool = False) -> None:
+    """Re-read SkyrimNet's job names when its files changed (cheap: at most every few seconds, or now with `force`); a problem is never fatal."""
     try:
-        job_names.NAMES.refresh(_resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path else None)
+        job_names.NAMES.refresh(_resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path or skyrimnet_pick else None, force=force)
     except Exception as e:
         logger.debug(f"Couldn't read SkyrimNet's job names ({e.__class__.__name__}); the built-in copy is used")
 
@@ -9799,7 +11080,7 @@ def _skyrimnet_job_table() -> dict:
     if now - _job_table_cache["ts"] < _ROLE_CACHE_TTL:
         return _job_table_cache["table"]
     table: dict = {}
-    if skyrim_install_path:
+    if skyrim_install_path or skyrimnet_pick:
         try:
             table = routing.settings_table(_find_skyrimnet_provider_block(skyrim_install_path))
         except Exception as e:
@@ -9814,11 +11095,84 @@ _seen_how: dict = {}              # {job key: how it was last known} from the Sp
 
 def _named_jobs(table: Optional[dict] = None) -> set:
     """The jobs SkyrimNet names exactly (its model is `job/<name>`, or they were asked for that way): each has its own chip and route and is in no group."""
-    return routing.exactly_named(_skyrimnet_job_table() if table is None else table, _seen_how, _named_seen)
+    return routing.exactly_named(_skyrimnet_job_table() if table is None else table, _seen_how, _named_seen | _NEW_TASKS.preset_keys())
+
+
+_unsure = routing.UnsureBook(os.path.join(SETTINGS_DIR, "routing-unsure.json"))          # tasks a plain `multiproxy` request really left open
 
 
 def _hard_groups() -> list:
-    return routing.hard_groups(_skyrimnet_job_table(), named=_named_jobs())
+    """The tasks that are one entry: those SkyrimNet's settings give no way to tell apart, and Dialogue with Combat once a plain request could be either."""
+    named = _named_jobs()
+    groups = routing.hard_groups(_skyrimnet_job_table(), named=named)
+    unsure = _unsure.sets()
+    return routing_store.with_unsure(groups, unsure, _routing_settings(), named) if unsure else groups
+
+
+def _group_of(keys) -> Optional[list]:
+    """The one entry that holds all of these tasks, or None."""
+    want = set(keys)
+    return next((g for g in _hard_groups() if want <= set(g)), None)
+
+
+def _one_entry(found) -> bool:
+    """routing.tied_to_one_job, against the entries as the pages show them."""
+    return found.known and (len(found.keys) == 1 or _group_of(found.keys) is not None)
+
+
+# Gemini's words (2026-12-04), "Lead-in · details" (steps_ui.py mpWarnText draws each line)
+PLAIN_NAME_LINE = "Tasks share a name · MultiProxy can't tell this task apart from {tasks}."
+PLAIN_ENTER_NAME = "Set model in SkyrimNet · In SkyrimNet, open **AI > Models** and enter this as its model:"
+PLAIN_USES_EVERYTHING_ELSE = "Using fallback route · Until then, tasks MultiProxy can't tell apart use Everything else."
+PLAIN_NO_ANSWER = "Tasks won't get replies · Until then, tasks MultiProxy can't tell apart won't get a reply."
+PLAIN_USES_ONE_SETUP = "Using another task's setup · Until then, tasks MultiProxy can't tell apart use the setup for {task}."
+PLAIN_FOLLOWERS = "Shared Dialogue model · SkyrimNet also uses Dialogue's model for {tasks}."
+
+
+def _own_name_arrived(key: str) -> None:
+    """A task arrived by its own name, so what plain requests left open about it is settled. Where that had joined Dialogue and Combat, the one that saved nothing starts with
+    the other's setup, once, so telling them apart never changes where it goes."""
+    sets = _unsure.sets()
+    if not any(key in s for s in sets):
+        return
+    pair = list(routing.DIALOGUE_GROUP)
+    cfg = _load_config()
+    block = routing.clean_settings(cfg.get("routing"))
+    if key in pair and frozenset(pair) in sets and routing_store.one_setup(block, pair):
+        route, source = routing.route_for(block, pair)
+        lacking = [k for k in pair if k not in block["routes"]]
+        if route and lacking:
+            for k in lacking:
+                block["routes"][k] = dict(route)
+                routing_store.carry_to_split_task(block, source, k)
+            block["split_copied"] = list(dict.fromkeys(block["split_copied"] + pair))
+            cfg["routing"] = block
+            _save_config(cfg)
+    _unsure.forget(key)
+
+
+def _plain_name_note(key: str) -> Optional[dict]:
+    """The one warning a task carries while SkyrimNet sends plain `multiproxy` for it and MultiProxy can't tell it from another task: {"text", "enter", "name" (the task's
+    own name, to copy), "after" (more lines, each shown on its own)}, or None. It goes when the task's own name arrives."""
+    sets = [s for s in _unsure.sets() if key in s]
+    if not sets:
+        return None
+    named = _named_jobs()
+    others = sorted(set().union(*sets) - {key} - named, key=routing.order_of)
+    seen = task_choices.SEEN.get(key)
+    if key in named or not others or not seen or seen["model"].lower() != routing.RESERVED_MODEL:
+        return None
+    block, group, after = _routing_settings(), _group_of([key, *others]), []
+    if group is None:
+        after.append(PLAIN_USES_EVERYTHING_ELSE if block.get("everything_else") else PLAIN_NO_ANSWER)
+    elif not routing_store.one_setup(block, group):
+        owner = next((k for k in group if routing_store.route_of(block, k)), group[0])
+        after.append(PLAIN_USES_ONE_SETUP.format(task=routing.label(owner)))
+    if key == "dialogue":
+        followers = [k for k, v in _skyrimnet_job_table().items() if k not in ("dialogue", "decisions") and not v.get("models")]
+        if followers:
+            after.append(PLAIN_FOLLOWERS.format(tasks=routing.label_of(followers)))
+    return {"text": PLAIN_NAME_LINE.format(tasks=routing.label_of(others)), "enter": PLAIN_ENTER_NAME, "name": routing.quick_switch_name(key), "after": after}
 
 
 def _copy_split_routes() -> None:
@@ -9839,15 +11193,19 @@ def _copy_split_routes() -> None:
         if k in block["routes"]:
             continue
         grp = next((g for g in groups if k in g), None)
-        route = routing.route_for(block, [m for m in grp if m != k and m not in named])[0] if grp else None
+        route, source = routing.route_for(block, [m for m in grp if m != k and m not in named]) if grp else (None, None)
         if route:
             block["routes"][k] = dict(route)
+            routing_store.carry_to_split_task(block, source, k)
     cfg["routing"] = block
     _save_config(cfg)
 
 
 def _routing_settings() -> dict:
     return routing.clean_settings(_load_config().get("routing"))
+
+
+voice_service.quick_switch_in_use = lambda: routing.quick_switch_in_use(_routing_settings())          # Classic use: no Quick Switch choices, so the reserved name never sends anyone there
 
 
 def _engine_key(ai: str) -> str:
@@ -9897,7 +11255,8 @@ _COST_CLASS_BY_PROVIDER = {
     "Gemini": routing.CLASS_PAID, "xAI": routing.CLASS_PAID, "Continuum": routing.CLASS_PAID, "TypeSafe": routing.CLASS_PAID, "Perplexity": routing.CLASS_PAID, "Google Decisions": routing.CLASS_PAID,
     "Ollama": routing.CLASS_FREE, "LM Studio": routing.CLASS_FREE, "Local": routing.CLASS_FREE,
 }
-_COST_CLASS_BY_PROVIDER.update({_s.pill: routing.CLASS_FREE for _s in key_sources.SOURCES})
+_COST_CLASS_BY_PROVIDER.update({_s.pill: routing.CLASS_PAID if _s.paid else routing.CLASS_FREE for _s in key_sources.SOURCES})
+_COST_CLASS_BY_PROVIDER["Inworld Decisions"] = routing.CLASS_PAID
 
 
 async def _fetch_nano_prices() -> dict:
@@ -9912,6 +11271,39 @@ async def _fetch_nano_prices() -> dict:
 
 
 _nano_prices = ai_costs.PriceList(_fetch_nano_prices)
+
+_nano_sub_cache: dict = {"key": None, "at": 0.0, "ids": None}      # the models the person's Nano-GPT subscription includes (None: no subscription, or not readable)
+NANO_SUB_TTL_S = 600
+
+
+async def _fetch_nano_included() -> Optional[list]:
+    """Nano-GPT's subscription list, only when the key's account has a subscription (see nano_subscription.py). Any failure: None, the old behaviour."""
+    headers = {"Authorization": f"Bearer {nano_api_key}"}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=6)) as session:
+        async with session.get(nano_subscription.SUBSCRIPTION_USAGE_URL, headers=headers) as resp:
+            if resp.status != 200 or not nano_subscription.has_subscription(await resp.json(content_type=None)):
+                return None
+        async with session.get(nano_subscription.SUBSCRIPTION_MODELS_URL, headers=headers) as resp:
+            if resp.status != 200:
+                return None
+            ids = nano_subscription.included_ids(await resp.json(content_type=None))
+    return ids or None
+
+
+async def _nano_included() -> Optional[list]:
+    """The models the subscription includes, remembered for ten minutes; None with no key, no subscription, or no answer."""
+    if not nano_api_key:
+        return None
+    c = _nano_sub_cache
+    if c["key"] == nano_api_key and time.time() - c["at"] < NANO_SUB_TTL_S:
+        return c["ids"]
+    try:
+        ids = await _fetch_nano_included()
+    except Exception as e:
+        logger.debug(f"Nano-GPT subscription list not read: {e}")
+        ids = c["ids"] if c["key"] == nano_api_key else None          # keep the last good list through a hiccup
+    c.update(key=nano_api_key, at=time.time(), ids=ids)
+    return ids
 
 
 async def _finish_cost(model: str, provider: Optional[str], success: bool, out_tokens: Optional[int]) -> None:
@@ -9939,6 +11331,30 @@ async def _finish_cost(model: str, provider: Optional[str], success: bool, out_t
         logger.warning(f"Couldn't work out what this request cost ({e.__class__.__name__})")
 
 
+_TASK_KINDS = {"dialogue": "dialogue", "action": "action", "decisions": "decision", "memory": "memory", "vision": "vision", "vision_quality": "vision"}
+
+
+def _task_kind(job_key: Optional[str]) -> Optional[str]:
+    """SkyrimNet's job key as one of a few steady kinds: dialogue, action, decision, memory, vision, other (None when the request had no job)."""
+    if not job_key:
+        return None
+    key = str(job_key).split("/")[0]
+    if key.startswith("action"):
+        return "action"
+    return _TASK_KINDS.get(key, "other")
+
+
+def _device_of(model: str, provider: Optional[str]) -> tuple:
+    """(device id, display name) of the machine that ran a request: this PC, another device, or (None, None) for a cloud service. The id is stable (a device's own id, or this PC's short name)."""
+    where = _speed_where(model, provider)
+    if where == "This device":
+        host = other_pcs.short_hostname()
+        return host.lower(), host
+    if where == "Cloud":
+        return None, None
+    return where, _pc_shown(where)
+
+
 def _routing_columns() -> dict:
     """The routing facts of this request for its Speeds row."""
     rec = request_facts.current()
@@ -9946,7 +11362,9 @@ def _routing_columns() -> dict:
         return {}
     return {"job": rec.job_key, "job_how": rec.job_how, "tokens_in": rec.tokens_in, "cost": rec.cost_usd, "cost_note": rec.cost_note,
             "timings_json": json.dumps(rec.timings) if rec.timings else None, "skipped": json.dumps(rec.skipped) if rec.skipped else None,
-            "queue_wait": rec.queue_wait_s, "own_ms": rec.own_ms(), "in_flight": rec.in_flight, "stand_in": rec.stand_in}
+            "queue_wait": rec.queue_wait_s, "own_ms": rec.own_ms(), "in_flight": rec.in_flight, "stand_in": rec.stand_in, "chain_id": rec.request_id,
+            "task_kind": _task_kind(rec.job_key), "request_kind": rec.kind, "thinking": rec.thinking, "gpu_used_mb": rec.gpu_used_mb, "gpu_total_mb": rec.gpu_total_mb,
+            "_line": ({"active": rec.line_active, "waiting": rec.line_waiting} if rec.line_active is not None else None)}
 
 
 def _request_features(req: "ChatRequest") -> routing.Features:
@@ -9964,8 +11382,106 @@ _named_unrouted_logged: set = set()           # jobs already logged as "named ex
 
 
 class _RoutePlan:
-    def __init__(self, recognition, route, job, settings):
+    def __init__(self, recognition, route, job, settings, first: Optional[list] = None):
         self.recognition, self.route, self.job, self.settings = recognition, route, job, settings
+        self.first = list(first or [])          # a character's own model in SkyrimNet: asked before the route, which is its fallback (character_models.py)
+
+
+def _skyrimnet_linked() -> bool:
+    return bool(skyrim_install_path or skyrimnet_pick)
+
+
+def _skyrimnet_log_tail() -> str:
+    """The last part of SkyrimNet's request log (for character_models' backup), or ""."""
+    if not skyrim_install_path:
+        return ""
+    skyrimnet_dir = _resolve_skyrimnet_dir_cached(skyrim_install_path)
+    path = os.path.join(skyrimnet_dir, "logs", "openrouter_input.log") if skyrimnet_dir else ""
+    if not path or not os.path.isfile(path):
+        return ""
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        f.seek(max(0, size - 2_000_000))
+        return f.read().decode("utf-8", errors="replace")
+
+
+_char_models = character_models.CharacterModels(lambda: skyrimnet_dashboard.Dashboard(), lambda m: logger.info(m), log_text_fn=_skyrimnet_log_tail)
+_char_models.on_jobs = lambda jobs: _note_override_jobs(jobs)          # custom routes: a `job/<name>` a character already asks for joins Routing's Custom list
+_char_models_logged: set = set()           # models already logged as "a character's own model" (one line each, not one per request)
+
+
+def _character_first(sent: str, found, name: Optional[str]) -> list:
+    """The models a character's own model setting in SkyrimNet puts before the route for this request ([] for anything else). Never breaks a request."""
+    try:
+        if not _skyrimnet_linked():
+            return []
+        _char_models.refresh_if_due()                          # (only starts a read in a thread when one is due: never on a request's path)
+        if name or routing.is_reserved(sent) or found is None or not found.known:
+            return []
+        table = _skyrimnet_job_table()
+        base: list = []
+        for k in found.keys:
+            base += (table.get(k) or {}).get("models") or (table.get("dialogue") or {}).get("models") or []
+        return character_models.first_choices(sent, _char_models.names(), _expand_route_entry, base)
+    except Exception:
+        return []
+
+
+NAME_LOOK_AGAIN_S = 1.0                      # one forced read covers every task on disk by then, so a flood of unknown names costs at most one read a second
+_name_looked = {"at": 0.0}
+
+
+def _job_from_request_name(model: str) -> Optional[str]:
+    """routing.job_from_name against SkyrimNet's files as they are now. A `multiproxy/<task>` (or `job/<task>`) that nothing read so far knows makes MultiProxy read the files
+    again at once: a mod added a moment ago counts from its very first request, not from the next timed read."""
+    name = routing.job_from_name(model, _skyrimnet_job_table())
+    low = (model or "").strip().lower()
+    if name or not any(low.startswith(p) and low[len(p):].strip() for p in (routing.QS_PREFIX, routing.EXPLICIT_PREFIX)):
+        return name
+    now = time.time()
+    if now - _name_looked["at"] < NAME_LOOK_AGAIN_S:
+        return _custom_from_name(model)
+    _name_looked["at"] = now
+    _refresh_job_names(force=True)
+    _job_table_cache["ts"] = 0.0
+    return routing.job_from_name(model, _skyrimnet_job_table()) or _custom_from_name(model)
+
+
+def _custom_from_name(model: str) -> Optional[str]:
+    """A `job/<name>` that is none of SkyrimNet's tasks: its custom route's key. A name SkyrimNet sends before the player made it is added to the Custom list by itself,
+    with no models (routing.py, custom routes). None for anything else. Never breaks a request."""
+    try:
+        hit = routing.job_from_name(model, _skyrimnet_job_table(), _routing_settings()["custom"])
+        if hit and hit.startswith("custom:"):
+            return _add_custom_name(hit[len("custom:"):], auto=True)
+        return hit if routing.is_custom(hit) else None
+    except Exception as e:
+        logger.warning(f"routing: couldn't look up a custom route ({e.__class__.__name__})")
+        return None
+
+
+def _add_custom_name(name: str, auto: bool) -> Optional[str]:
+    """Add one name to the Custom list (no models) unless it is there; its key. None when the list is full or the name can't be one."""
+    def change(block: dict) -> dict:
+        custom = list(block.get("custom") or [])
+        if routing.custom_key_of(name, custom) or len(custom) >= routing.MAX_CUSTOM or routing.custom_name_problem(name, custom, _skyrimnet_job_table()):
+            return block
+        return {**block, "custom": custom + [{"key": routing.new_custom_key({c["key"] for c in custom} | set(block.get("routes") or {})), "name": name, "auto": auto}]}
+    before = routing.custom_key_of(name, _routing_settings()["custom"])
+    if before:
+        return before
+    key = routing.custom_key_of(name, _change_routing(change)["custom"])
+    if key and auto:
+        logger.info("routing: SkyrimNet asked for a custom route that wasn't made yet; added it to Routing's Custom list with no models")
+    return key
+
+
+def _is_custom_model(model) -> bool:
+    try:
+        low = str(model or "").strip().lower()
+        return low.startswith(routing.EXPLICIT_PREFIX) and routing.is_custom(routing.job_from_name(model, _skyrimnet_job_table(), _routing_settings()["custom"]))
+    except Exception:
+        return False
 
 
 def _routing_plan(req: "ChatRequest", request: Request) -> Optional[_RoutePlan]:
@@ -9976,21 +11492,35 @@ def _routing_plan(req: "ChatRequest", request: Request) -> Optional[_RoutePlan]:
             rec.job_key, rec.job, rec.job_how, rec.job_certain = "decisions", routing.label("decisions"), routing.HOW_RECOGNISED, True
             settings = _routing_settings()
             rec.queue_rank, rec.queue_aging_s = routing.priority_rank(settings, "decisions"), settings["aging_s"]
+            rec.queue_keys = ("decisions",)
         return None
     if routing.is_quick_test(request.headers):
         logger.info("routing: Quick Test, sent to the model asked for")
         return None
-    name = routing.job_from_name(req.model or "", _skyrimnet_job_table())
+    name = _job_from_request_name(req.model or "")
+    custom = routing.is_custom(name)
+    shape = None                     # a custom route's request: the job its shape says (for "voice goes first" and for a custom route with no models)
     try:
         hint = routing.job_from_hint(request.headers)
         if hint:
             found = routing.Recognition((hint,), routing.HOW_HINT, True)
             _named_seen.add(hint)
+            custom = False
         elif name:
             found = routing.Recognition((name,), routing.HOW_NAME, True)
-            _named_seen.add(name)
+            if custom:
+                table = _skyrimnet_job_table()
+                shape = routing.recognise(_request_features(req), routing.without_named(table, _named_jobs()))
+                if not routing.tied_to_one_job(shape, table, named=_named_jobs()):
+                    shape = None
+            else:
+                _named_seen.add(name)
         else:
             found = routing.recognise(_request_features(req), routing.without_named(_skyrimnet_job_table(), _named_jobs()))     # (a job SkyrimNet names exactly is never guessed from its shape)
+        if found.how != routing.HOW_RECOGNISED and not custom:
+            _own_name_arrived(found.key)
+        elif len(found.keys) > 1 and (req.model or "").strip().lower() == routing.RESERVED_MODEL:
+            _unsure.note(found.keys)                            # (before the entries are looked at: this very request counts)
         _copy_split_routes()
         if rec is not None:
             rec.job_key, rec.job_how, rec.job_certain = "/".join(found.keys), found.how, found.certain
@@ -10001,8 +11531,21 @@ def _routing_plan(req: "ChatRequest", request: Request) -> Optional[_RoutePlan]:
         settings = _routing_settings()
         if rec is not None:
             rec.queue_rank, rec.queue_aging_s = routing.priority_rank(settings, "/".join(found.keys) if found.known else None), settings["aging_s"]
+            rec.queue_keys = tuple(found.keys) if found.known else (routing.OTHER,)
+            if custom:                                  # waits like the job it really is: talking when its shape is Dialogue or Combat, else background
+                rec.queue_rank = routing.priority_rank(settings, "/".join(shape.keys) if shape is not None else None)
+                rec.queue_keys = tuple(found.keys) + (tuple(shape.keys) if shape is not None else ())
         route, job = routing.route_for(settings, found.keys) if found.known else (None, None)
-        if route is not None and found.how == routing.HOW_RECOGNISED and not routing.tied_to_one_job(found, _skyrimnet_job_table(), named=_named_jobs()):
+        if custom and route is None:                    # a custom route with no models yet: answered like the job it really is, else like Dialogue (never an error)
+            for keys in ([list(shape.keys), _group_of(list(shape.keys)) or []] if shape is not None else []) + [["dialogue"], _group_of(["dialogue"]) or []]:
+                route, _ = routing.route_for(settings, keys)
+                if route:
+                    break
+            route = route or settings.get("everything_else")
+            job = name if route else None
+        if route is None and found.known and found.how == routing.HOW_RECOGNISED:
+            route, job = routing.route_for(settings, _group_of(found.keys) or [])          # one entry, one setup: also for a request that matched only one of its tasks
+        if route is not None and found.how == routing.HOW_RECOGNISED and not _one_entry(found):
             logger.info("routing: job unknown, sent to the model asked for")
             route, job = None, None
         if found.known:
@@ -10013,20 +11556,88 @@ def _routing_plan(req: "ChatRequest", request: Request) -> Optional[_RoutePlan]:
     except Exception as e:                                  # recognition must never break a request
         logger.warning(f"Couldn't work out this request's job ({e.__class__.__name__}); answering it by its model name")
         route, found, settings, job = None, None, None, None
-    if route is None and name:
+    if route is None and name and not routing.is_reserved(req.model) and not routing.is_custom(name):          # (multiproxy/<task> with no route goes to Everything else below, not to the job/<name> rules)
         try:
             route, source = routing.named_without_route(settings, name, _skyrimnet_job_table())
         except Exception:
             route, source = None, None
         if route is None:
-            raise HTTPException(status_code=404, detail=f"{routing.label(name)} has no route yet. Drag it onto a model on the Routing tab.")
+            raise HTTPException(status_code=404, detail=f"No route yet · {routing.label(name)} has no route yet. Drag it onto a model in the Routing tab.")  # Gemini's words (2026-12-04), "Lead-in · details"; no **bold** marks: SkyrimNet shows this too
         job = name
         if name not in _named_unrouted_logged:
             _named_unrouted_logged.add(name)
             logger.info(f"routing: {routing.label(name)} is named exactly but has no route yet; answered like its {'group' if source == 'group' else 'model name'} ({route['ais'][0]}).")
+    sent = (req.model or "").strip()
+    first = _character_first(sent, found, name)               # a character's own model in SkyrimNet (character_models.py): asked before the route
+    try:
+        if not first and not routing.is_custom(name):          # (a character's own model, or a custom route, is not the name a task sends: Quick Switch never shows it)
+            task_choices.note_request(rec.job_key if rec is not None else None, sent)           # what the Quick switch card says about each task (what name it sends)
+    except Exception:
+        pass
+    if route is None and routing.is_reserved(sent):
+        # The person typed the reserved name in SkyrimNet: this request is managed here. No route of its own: Everything else, else a clear refusal, never a guess.
+        if settings is None:
+            settings = _routing_settings()
+        route = settings.get("everything_else")
+        if route is None and not routing.quick_switch_in_use(settings):
+            _note_setup(rec, settings, found, None)
+            return None                                     # Classic use: Quick Switch was never set up, so the reserved name is answered by the usual order (see _chat_completions_impl)
+        if route is None:
+            task = routing.label_of(found.keys) if found is not None and found.known else "This task"
+            raise HTTPException(status_code=404, detail=f"Model needed · Choose a model for this task in Quick Switch ({task}).")
+        job = routing.EVERYTHING_ELSE
+        if found is None:
+            found = routing.Recognition((routing.OTHER,), routing.HOW_RECOGNISED, False)
+    _note_setup(rec, settings, found, job)
     if route is None:
         return None
-    return _RoutePlan(found, route, job, settings)
+    if first:
+        low = ",".join(first).lower()
+        if low not in _char_models_logged:
+            _char_models_logged.add(low)
+            logger.info(f"routing: {routing.label_of(found.keys)} for a character with their own model in SkyrimNet: sent to {', '.join(first)}")
+    return _RoutePlan(found, route, job, settings, first)
+
+
+def _note_setup(rec, settings: Optional[dict], found, job: Optional[str]) -> None:
+    """The request keeps this copy of the saved settings for every attempt, and the tasks whose per-task settings apply to it: Everything else's own when it answers and is set in
+    Routing, else the recognised task's. A guess across tasks that can be told apart never takes the settings of one set in Routing. Never breaks a request."""
+    if rec is None or settings is None:
+        return
+    try:
+        locked = routing_store.locked_keys(settings)
+        keys = list(found.keys) if found is not None and found.known else []
+        if job == routing.EVERYTHING_ELSE and job in locked:
+            keys = [job]
+        elif len(keys) > 1 and locked and found.how == routing.HOW_RECOGNISED and not _one_entry(found):
+            keys = [k for k in keys if k not in locked]
+        elif keys and found.how == routing.HOW_RECOGNISED:
+            keys += [k for k in _group_of(keys) or [] if k not in keys]          # the entry's own settings, the request's own tasks looked at first
+        rec.setup_block, rec.setup_keys = settings, tuple(keys)
+        if routing_store.is_set_in_routing(settings, keys):
+            rec.overrides = {}                  # what applies depends on the service asked: worked out at each attempt
+    except Exception as e:
+        logger.warning(f"Couldn't keep this request's task settings ({e.__class__.__name__}); SkyrimNet's own are used")
+
+
+def _attempt_settings(rec, ai: str) -> None:
+    """The per-task settings for the model about to be asked, from the copy this request arrived with (routing_store.effective_settings: its service's own when the task is set
+    in Routing, else the 4.x per-task settings). Never breaks a request."""
+    if rec is None or rec.setup_block is None:
+        return
+    rec.override_applied, rec.override_skipped = [], []
+    try:
+        keys = list(rec.setup_keys)
+        if routing_store.is_set_in_routing(rec.setup_block, keys):
+            entry = routing_store.effective_settings(rec.setup_block, keys, _service_facts(ai))
+            rec.overrides = {n: entry[n] for n in fine_tune.FIELD_NAMES if n in entry}
+            rec.tested_switches = dict(entry.get("tested") or {})
+        else:                                   # (a setting the model can't take stays in, so the log still says it was not used here)
+            rec.overrides = fine_tune.overrides_for(rec.setup_block, keys)
+            rec.tested_switches = tested_settings.switches_for(rec.setup_block, keys)
+    except Exception as e:
+        rec.overrides, rec.tested_switches = {}, {}
+        logger.warning(f"Couldn't work out this task's settings ({e.__class__.__name__}); sent the request as SkyrimNet made it")
 
 
 # --- Fine-tune a job (Routing step 4): what SkyrimNet last sent, and the player's per-job overrides ---
@@ -10093,7 +11704,7 @@ def _apply_tested(rec, line_key: Optional[str], model: str, system_prompt, merge
         if kind is None or engine is None:
             return extra, None, None
         text = "\n".join([str(system_prompt or "")] + [_content_as_text(m.get("content")) if isinstance(m, dict) else "" for m in merged])
-        switches = tested_settings.switches_for(_routing_settings(), keys)
+        switches = rec.tested_switches if getattr(rec, "tested_switches", None) is not None else tested_settings.switches_for(_routing_settings(), keys)
         out, plain, applied = tested_settings.apply(kind, tested_settings.family_of(model), engine, switches, built_in, extra, prompt_text=text, streamed=streamed,
                                                     own=getattr(rec, "overrides", None) or {})
         return out, plain, (kind if plain is not None else None)
@@ -10141,13 +11752,19 @@ def _reset_attempt(rec) -> None:
     if rec is None:
         return
     rec.model = rec.provider = rec.outcome = rec.first_word_s = rec.total_s = rec.tokens_in = rec.tokens_out = None
+    rec.device_backup = None
     rec.timings = rec.cost_usd = rec.cost_note = None
+    rec.token_facts = {}
 
 
 async def _answer_by_route(plan: _RoutePlan, req: "ChatRequest", request: Request, request_id: str):
     _seed_first_words()
     rec = request_facts.current()
-    cands = _routing_engine.order(plan.job, plan.route, plan.settings, expand=_expand_route_entry)
+    test = bool(rec is not None and rec.test)
+    cands = _routing_engine.order(plan.job, plan.route, plan.settings, expand=_expand_route_entry, advance=not test)
+    if plan.first:                          # a character's own model in SkyrimNet goes first; the route (in its own order) is its fallback
+        cands = [routing.Candidate(ai, "a character's own model in SkyrimNet", pos=-len(plan.first) + i) for i, ai in enumerate(plan.first)] + \
+                [c for c in cands if c.ai.lower() not in {a.lower() for a in plan.first}]
     if not cands:
         return await _answer_by_model(req, request, request_id)
     if rec is not None:
@@ -10161,15 +11778,37 @@ async def _answer_by_route(plan: _RoutePlan, req: "ChatRequest", request: Reques
     # The route's own "no first word after" is how long a local engine gets. MultiProxy's own wait ends a hair before the route's (the route's would call it plain slowness, which
     # says nothing and records nothing; a local engine that does not start is a failure with a reason).
     token = _wait_budget.set(0.9 * max(routing.EXPLICIT_MIN_S, float(explicit))) if explicit and _wait_budget.get() is None else None
+    trace, result = routing.Trace(), "failed"
     try:
         outcome = await routing.run_route(
             _routing_engine, plan.job, cands, plan.settings, call, streamed=bool(req.stream), job_keys=plan.recognition.keys, route=plan.route,
-            skipped=rec.skipped if rec is not None else None, passthrough=(_ClientGone,),
+            skipped=rec.skipped if rec is not None else None, passthrough=(_ClientGone,), trace=trace, test=test,
         )
+        result = "ok"
+    except (_ClientGone, asyncio.CancelledError):
+        result = "gave up"
+        raise
     finally:
         if token is not None:
             _wait_budget.reset(token)
+        _log_routed(plan, rec, trace, result)
     return outcome.response
+
+
+def _log_routed(plan: "_RoutePlan", rec, trace: "routing.Trace", result: str) -> None:
+    """One row in the routing history for a request a flow handled (routing_log.py). With the history switched off nothing is written. Never breaks a request."""
+    if not ENABLE_SPEED_TRACKING or rec is None:
+        return
+    try:
+        moves, answered = list(trace.moves), trace.answered if result == "ok" else None
+        if answered and rec.device_backup:                # another device did not answer and the backup did: a real move, and the backup answered
+            moves.append((answered, rec.device_backup, "device didn't answer"))
+            answered = rec.device_backup
+        routing_log.write(SPEED_HISTORY_DB, ts=time.time(), request_id=rec.request_id, task=plan.job, asked=rec.job_key,
+                          version=routing_store.setup_version(plan.settings, routing_store.keys_for(plan.job, _hard_groups())), how=plan.route.get("how", "order"),
+                          flow=routing.flow_of(plan.route, _expand_route_entry), answered=answered, result=result, moves=moves, rested=trace.rested, slow=trace.slow, test=rec.test)
+    except Exception as e:
+        logger.warning(f"Routing history: couldn't save this request ({e.__class__.__name__})")
 
 
 _log_state: dict = {"pos": None, "last": 0.0}
@@ -10265,6 +11904,8 @@ app = FastAPI(title="SkyrimNet MultiProxy", lifespan=lifespan)
 # No CORS at all (security review 2026-10-06: it used to allow every website). Other sites are refused by local_guard, which checks Host, Origin and the X-MultiProxy header.
 app.add_middleware(local_guard.LocalGuard, log=lambda m: logger.warning(m))
 _skyrim_state = local_channel.SkyrimState()
+_playthroughs = playthroughs.Playthroughs(lambda: os.path.join(_settings_dir(), "playthroughs"))     # each playthrough kept apart, and where the player is (playthroughs.py; follows the settings folder at use)
+_characters = characters.CharacterCounts(lambda: os.path.join(_settings_dir(), "characters"), _playthroughs.current_id, _playthroughs.current_place)     # the Characters page's counts, per playthrough
 _BOOT_ID = uuid.uuid4().hex          # changes every time the server starts: the tray app starts its "Skyrim closed" counting again when it does
 
 
@@ -10280,6 +11921,41 @@ async def _tray_status() -> dict:
     providers = _tray_providers_cache["value"]
     return {"boot": _BOOT_ID, "version": PROXY_VERSION, "port": MAIN_PORT, "autoClose": AUTO_CLOSE_WITH_SKYRIM, "modDetected": bool(PLUGIN_VERSION),
             "update": dict(_update_state), "readyCount": sum(1 for p in providers if p["state"] == "ok"), "totalAIs": len(providers)}
+
+
+def _skyrim_mod_status() -> dict:
+    """The Skyrim mod's warning for the Voice tab and the Overview (skyrim_mod_check.py): {"state", "line"}, empty while SkyrimNet is quiet or the right mod reported in."""
+    _mod_disk_refresh()
+    r = skyrim_mod_check.check(_outside_client["at"], _outside_client.get("first"), PLUGIN_VERSION, PROXY_VERSION, time.time(),
+                               disk=_mod_disk["found"], game_running=bool(_skyrim_state.running), needed=MOD_NEEDED_VERSION)
+    if r.get("line"):          # the warning's Open button: Explorer with the mod zip selected, or the release page when there's no zip (as Settings does)
+        r.update(package=bool(_mod_package_path()), releaseUrl=PLUGIN_DOWNLOAD_URL)
+    return r
+
+
+# The Skyrim mod's file on disk (skyrim_mod_disk.py: Vortex's Data folder or Mod Organizer 2's mods), read-only, so the warning can show before Skyrim starts.
+# Read at start and then at most once a minute, in a thread (never on the page's own call): a big MO2 list is a few hundred folder checks.
+_MOD_DISK_EVERY_S = 60
+_mod_disk: dict = {"found": None, "at": 0.0, "busy": False}
+
+
+def _mod_disk_read() -> None:
+    try:
+        known = [skyrimnet_pick, _resolve_skyrimnet_dir_cached(skyrim_install_path) if (skyrim_install_path or skyrimnet_pick) else None]
+        _mod_disk["found"] = skyrim_mod_disk.look(skyrim_install_path or "", [k for k in known if k])
+    except Exception as exc:                     # never let a disk read take the page down; nothing is said instead
+        logger.debug(f"Skyrim mod file check skipped: {exc}")
+        _mod_disk["found"] = None
+    finally:
+        _mod_disk["busy"] = False
+
+
+def _mod_disk_refresh() -> None:
+    if _mod_disk["busy"] or time.time() - _mod_disk["at"] < _MOD_DISK_EVERY_S:
+        return
+    _mod_disk["busy"] = True
+    _mod_disk["at"] = time.time()
+    threading.Thread(target=_mod_disk_read, name="skyrim-mod-disk", daemon=True).start()
 
 
 def _on_skyrim_started(folder: str, mod_version: str) -> None:
@@ -10349,7 +12025,7 @@ def _tray_shutdown() -> None:
         open_now = _in_flight.count()          # requests still being answered when it was told to stop
         _CLOSING = True
         release = [("dashboard port", _release_main_port), ("interceptor port", _release_interceptor_port)]
-        engines = [("local models", local_svc.stop_all), ("voice engine", voice_handles.engine.close), ("decision engine", decision_handles.engine.close),
+        engines = [("local models", local_svc.stop_all), ("speech to text", voice_handles.stt_local.stop), ("voice engine", voice_handles.engine.close), ("decision engine", decision_handles.engine.close),
                    ("benchmark engine", benchmarks_handles.shutdown)]
         steps = await quit_sequence.run(release, engines, log=lambda m: logger.warning(m))
         port_free = max((secs for what, secs in steps if "port" in what), default=None)
@@ -10363,25 +12039,54 @@ def _tray_shutdown() -> None:
 
 
 app.include_router(local_channel.build_router(_skyrim_state, lambda: PROXY_VERSION, lambda: MAIN_PORT, _on_skyrim_started, _tray_status, _tray_shutdown,
-                                              log=lambda m: logger.info(m)))
+                                              log=lambda m: logger.info(m), on_spoke=lambda speaker, words, narration: _skyrim_spoke(speaker, words, narration),
+                                              playthroughs=_playthroughs,
+                                              on_spoke_kind=lambda speaker, words, narration, kind: _characters.spoke(speaker, words, kind, narration),
+                                              on_session=lambda: _char_models.soon()))          # (after a game load: read the characters' own models again)
+
+
+def _skyrim_spoke(speaker: str, words: str, narration: bool) -> None:
+    """The Skyrim mod says who just spoke (SkyrimNet's dialogue events): into the same short-lived memory as SkyrimNet's log, matched in memory, only the name kept."""
+    speakers = getattr(voice_handles.service, "speakers", None)
+    if speakers is not None:
+        speakers.heard(speaker, words, narration)
+
 voice_handles = voice_wiring.setup(app, _load_config, _save_config, _settings_dir, _redact_text, logger, remotes=remote_svc, this_pc=other_pcs.short_hostname,
                                     main_port=lambda: MAIN_PORT, open_folder=lambda f: _open_in_file_manager(f), enable_tags=lambda: _enable_higgs_voice_tags(),
                                     pick_file=lambda title, types: local_models.pick_file_dialog(title, types),
                                     gpu_choice_fn=gpu_choice_wiring.choice_fn(lambda: _load_config(), gpu_choice_wiring.VOICE),
-                                    xai_key=lambda: xai_api_key)   # Higgs voice (routes: /voice/*, /gradio_api/*, /config/voice/*)
+                                    xai_key=lambda: xai_api_key, inworld_key=lambda: _ks_keys.get("inworld"),
+                                    inworld_slots=lambda: REQUEST_LIMITS.get("inworld") or 4)   # Higgs voice (routes: /voice/*, /gradio_api/*, /config/voice/*)
+quiet_line.setup(app, _quiet, lambda: voice_handles.service)        # "Why is it quiet?" (route: /config/voice/quiet)
 voice_which.setup(app)        # the Which voice? pop-up's table and its bundled clips (routes: /config/voice/samples*)
-voice_handles.service.on_line = _record_voice_line        # every spoken line is saved (seconds, worked or not) for the Overview's Voice row
+quicktest_voice.setup(app, voice_handles, lambda: _quick_test_voice_tags())        # Quick Test's "Show and speak" (routes: /quicktest/voice/*)
+fix_voice_handle = fix_voice.setup(app, voice_handles, _settings_dir, SPEED_HISTORY_DB, logger, location=lambda: str(_load_config().get("voice_location") or "this"))        # Fix this voice (routes: /config/fix-voice/*)
+voice_handles.service.speakers = skyrimnet_speakers.SpeakerLog()          # who is talking, from SkyrimNet's own log (read only; only the name is saved)
+voice_handles.service.place_fn = _playthroughs.current_place          # where the player is, stamped on each voice line (`place`, beside `who`)
+_ready_voices = ready_voices.ReadyVoices(
+    _playthroughs, voice_service.ReadySide(voice_handles.service, ready_voices.PreparedCopies(lambda: os.path.join(_settings_dir(), "ready-voices"))),
+    _load_config, _save_config, lambda: skyrimnet_dashboard.Dashboard(), game_fn=lambda: "running" if _skyrim_state.running else "unknown",
+    log=lambda m: logger.info(m), owner_fn=fix_voice_handle.owner)          # Ready voices (ready_voices.py): pinned first, then the nearest, in the background (routes: /config/voice/ready*)
+fix_voice_handle.on_changed = _ready_voices.forget_owner          # a voice given or put back: Around you checks that character again
+_playthroughs.on_place = _ready_voices.place_changed
+ready_voices_wiring.setup(app, _ready_voices, lambda: _skyrim_mod_status())
+_mod_disk_refresh()          # the Skyrim mod's file read once at start (then at most once a minute)
+voice_handles.service.on_voice_line = lambda row: _record_voice_line(**row)        # every game line is saved (Standard and Streaming, skipped ones too) for the Overview's Voice row and the voice's Speeds page
+voice_handles.streaming.skyrimnet = lambda: _skyrimnet_voice_mode()          # which way SkyrimNet itself sends its speech (Standard or Streaming), for the warning when it is not the one chosen
 claude_wiring.setup(app, remote_svc)         # Claude on another device (routes: /config/claude/pc/*)
 copilot_wiring.setup(app, remote_svc)        # Copilot on another device (routes: /config/copilot/pc/*)
 decision_handles = decision_wiring.setup(app, _load_config, _save_config, _settings_dir, _redact_text, logger, local_svc, voice_handles.store,
                                           main_port=lambda: MAIN_PORT, has_typesafe_key=lambda: bool(typesafe_api_key), has_nano_key=lambda: bool(nano_api_key), remotes=remote_svc,
-                                          this_pc=other_pcs.short_hostname, skyrimnet_table=_skyrimnet_job_table,
+                                          this_pc=other_pcs.short_hostname, skyrimnet_table=_skyrimnet_job_table, skyrimnet_decisions_use=lambda: _skyrimnet_decisions_use(),
                                           gpu_choice_fn=gpu_choice_wiring.choice_fn(lambda: _load_config(), gpu_choice_wiring.DECISIONS))   # the local decision model, here or on another device (/config/decisions/*)
+# the chat engine can't see our other engines' graphics memory, so a start asks each of them (local_models.others_on_card)
+local_svc.neighbours += [decision_handles.engine.on_card, voice_handles.engine.on_card, voice_handles.stt_local.on_card]
 set_me_up_svc = set_me_up.SetMeUp(
     local=local_svc, decisions=decision_handles.engine, voice=voice_handles.engine, voice_licence_ok=lambda: voice_handles.license_ok(),
     facts_fn=lambda: set_me_up.read_facts(local_svc, decision_handles.engine, voice_handles.engine, lambda: voice_handles.license_ok(),
                                          choice_fn=gpu_choice_wiring.local_choice_fn(lambda: _load_config()), pcs_fn=lambda: remote_svc.all()),
-    load_cfg=_load_config, save_cfg=_save_config, log=logger, measure_fn=lambda n, secs: gpu_monitor_svc.measure_skyrim(n, secs))
+    load_cfg=_load_config, save_cfg=_save_config, log=logger, measure_fn=lambda n, secs: gpu_monitor_svc.measure_skyrim(n, secs),
+    default_ai=lambda ai: _default_everything_else(ai))
 gpu_choice_handles = gpu_choice_wiring.setup(app, _load_config, _save_config, local_svc, decision_handles.engine, voice_handles.engine, remotes=remote_svc)   # which graphics card each local AI uses (/config/gpu-choice)
 benchmarks_handles = benchmarks_wiring.setup(app, local_svc, _load_config, _skyrim_state, _outside_client, SETTINGS_DIR, PROXY_VERSION, logger.info,
                                                 voice_engine=voice_handles.engine, decision_engine=decision_handles.engine, remotes=remote_svc)   # Benchmarks: run a Chat test on this PC, or on another PC through its Courier (/config/benchmarks/*)
@@ -10438,7 +12143,7 @@ def _body_is_hidden(path) -> bool:
 
 # Pages that show other devices' state keep a short shared answer (poll_cache). Any change to a device (a new pairing code, a pairing, an unpair, a rename...)
 # drops those answers, and an answer older than this many seconds is never handed out stale: a page opened again after a while reads the device as it is now.
-_DEVICE_VIEW_KEYS = ("overview", "routing-reachable")
+_DEVICE_VIEW_KEYS = ("overview", "overview-today", "overview-7d", "overview-30d", "overview-all", "routing-reachable")
 _DEVICE_VIEW_MAX_STALE = 20.0
 
 
@@ -10448,7 +12153,8 @@ def _forget_device_views(scope) -> None:
             poll_cache.forget(key)
 
 
-_VOICE_BODY_PREFIXES = ("/v1/audio/", "/voice/v1/audio/", "/gradio_api/", "/voice/gradio_api/")
+_VOICE_BODY_PREFIXES = ("/quicktest/voice/", "/v1/audio/", "/voice/v1/audio/", "/gradio_api/", "/voice/gradio_api/",
+                         "/tts/v1/", "/voices/v1/", "/voice/tts/v1/", "/voice/voices/v1/")          # (the streaming voice routes: the spoken line and the clone's clip, security review 5.0.0 M1)
 
 
 def _request_body_for_log(scope, chunks) -> str:
@@ -10559,13 +12265,15 @@ class _ErrorLogMiddleware:
 
 
 app.add_middleware(_ErrorLogMiddleware)
+_slow_watch = slow_requests.SlowRequestWatch(lambda m: logger.warning(m))
+app.add_middleware(slow_requests.SlowRequestLog, watch=_slow_watch)
 app.add_middleware(quit_sequence.ClosingGuard, is_closing=lambda: _CLOSING)
 
 
 # ---- Quick Test for Quick decisions (Jev) (2026-10-05) ------------------------------------------------------------------------------------------------------
 # A test, not a setting: it saves nothing and changes no setting (the card's "answered last" and Nano-GPT lines are put back as they were). Its request goes through the
 # same functions SkyrimNet's does and is recorded in Speeds under the real provider like any decision; Speeds has no way to mark a row as a test, so it is not marked.
-_DT_WHY_OFF = "You haven't added a {} key, so this choice is turned off."
+_DT_WHY_OFF = "{0} key needed · No {0} key is added, so this choice is turned off."  # Gemini's words (2026-12-04), "Lead-in · details"
 
 
 def _decision_test_order() -> list:
@@ -10576,16 +12284,25 @@ def _decision_test_order() -> list:
     return ["typesafe"] if typesafe_api_key else (["nano"] if nano_api_key else []) + ["standin"]
 
 
+def _decision_short_off(p) -> str:
+    """The one or two words after a switched-off provider's name in the Quick decision menu: "stopped" (a program on this device that is not running), "no key", or "no decision model"."""
+    if p.local:
+        return "stopped"
+    return "no key" if not p.key_ok() else "no decision model"
+
+
 def _decision_test_choices() -> list:
+    """The Quick decision menu: every choice, the ones that are off with `reason` (the full line, shown if one is somehow sent) and `short` (the words the menu shows after the name)."""
     st = decision_handles.active().status()
-    local_off = "" if st.get("ready") else ("The local model isn't installed, so that choice is off." if not st.get("installed") else "The local model isn't running, so that choice is off.")
+    local_off = "" if st.get("ready") else ("Model not installed · The local model isn't installed, so this choice is off." if not st.get("installed") else "Model not running · The local model isn't running, so this choice is off.")
     first = _decision_test_order()[0]
     return [
-        {"id": "local", "label": "The local model", "reason": local_off, "paid": False},
-        {"id": "typesafe", "label": "My TypeSafe key", "reason": "" if typesafe_api_key else _DT_WHY_OFF.format("TypeSafe"), "paid": True},
-        {"id": "nanogpt", "label": "My Nano-GPT key", "reason": "" if nano_api_key else _DT_WHY_OFF.format("Nano-GPT"), "paid": True},
-        *[{"id": p.choice, "label": p.label, "reason": "" if p.ready() else p.off_reason, "paid": not p.local} for p in decision_providers.REGISTRY.values() if p.ask is not None],
-        {"id": "setup", "label": "As set up", "reason": "", "paid": first in ("typesafe", "nano") or (first in decision_providers.REGISTRY and not decision_providers.REGISTRY[first].local)},
+        {"id": "local", "label": "The local model", "reason": local_off, "short": "" if not local_off else ("not installed" if not st.get("installed") else "stopped"), "paid": False},
+        {"id": "typesafe", "label": "My TypeSafe key", "name": "TypeSafe", "reason": "" if typesafe_api_key else _DT_WHY_OFF.format("TypeSafe"), "short": "" if typesafe_api_key else "no key", "paid": True},
+        {"id": "nanogpt", "label": "My Nano-GPT key", "name": "Nano-GPT", "reason": "" if nano_api_key else _DT_WHY_OFF.format("Nano-GPT"), "short": "" if nano_api_key else "no key", "paid": True},
+        *[{"id": p.choice, "label": p.label, "name": p.name.replace(" Decisions", ""), "reason": "" if p.ready() else p.off_reason, "short": "" if p.ready() else _decision_short_off(p), "paid": not p.local}
+          for p in decision_providers.REGISTRY.values() if p.ask is not None],
+        {"id": "setup", "label": "As set up", "reason": "", "short": "", "paid": first in ("typesafe", "nano") or (first in decision_providers.REGISTRY and not decision_providers.REGISTRY[first].local)},
     ]
 
 
@@ -10598,11 +12315,11 @@ async def quicktest_decision_options():
 def _decision_test_failure(status: int, body, who: str) -> str:
     text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body or "")
     if status == DECISION_SLOW:
-        return "TypeSafe was too slow."
+        return "No reply in time · TypeSafe didn't answer in time."          # Gemini's words (2026-12-04), "Lead-in · details"
     msg = _extract_upstream_error_message(text, "").strip().rstrip(".")
     if who == "typesafe":
-        return f"TypeSafe said no ({msg})." if msg else f"TypeSafe didn't answer ({status})."
-    return msg + "." if msg else f"The answer didn't come back ({status})."
+        return f"TypeSafe refused request · TypeSafe said no ({msg})." if msg else f"Can't reach TypeSafe · TypeSafe didn't answer (`{status}`)."
+    return f"Provider returned error · {msg}." if msg else f"No answer returned · The answer didn't come back (`{status}`)."
 
 
 @app.post("/quicktest/decision")
@@ -10616,7 +12333,7 @@ async def quicktest_decision(request: Request):
     prov = decision_providers.by_choice(who)
     prov = prov if prov is not None and prov.ask is not None else None
     if built is None or who not in ("local", "typesafe", "nanogpt", "setup") + ((prov.choice,) if prov else ()):
-        raise HTTPException(status_code=400, detail="That isn't a Quick decisions test. Pick a scenario and who answers.")
+        raise HTTPException(status_code=400, detail="Invalid test setup · Pick a scenario and who answers to run a **Quick decisions** test.")  # Gemini's words (2026-12-04), "Lead-in · details"
     state, questions = built
     await decision_providers.refresh(wait=False)
     reasons = {c["id"]: c["reason"] for c in _decision_test_choices()}
@@ -10658,24 +12375,24 @@ async def quicktest_decision(request: Request):
             if status == 200:
                 answers = json.loads(raw).get("answers")
             else:
-                error = prov.miss_line(status) if prov.miss_line else f"{prov.name} was too slow." if status == DECISION_SLOW else f"{prov.name} didn't answer ({status})."
+                error = prov.miss_line(status) if prov.miss_line else f"No reply in time · {prov.name} didn't answer in time." if status == DECISION_SLOW else f"Can't reach {prov.name} · {prov.name} didn't answer (`{status}`)."
         else:
             status, raw, _ct = await _ask_nano_decision(state, questions, rid, path, rec, "nano")
             if status == 200:
                 answers = json.loads(raw).get("answers")
             else:
-                error = nano_decision_line(status, False).split(". ")[0] + "."
+                error = nano_miss_head(status)
     except Exception as e:
         logger.warning(f"[{rid}] Quick decisions test failed ({e.__class__.__name__})")
-        error = error or "The test couldn't finish. Try again."
+        error = error or "Test didn't finish · The test couldn't finish. Try again."
     finally:
         decision_handles.nano_line, decision_handles.last_answer, decision_handles.typesafe_line = saved
     seconds = round(time.time() - t0, 1)
     asked = [{"name": q["name"], "text": q["text"]} for q in next(sc for sc in decision_test.listing() if sc["id"] == str(body["scenario"]))["questions"]]
     if error or not isinstance(answers, dict):
         nxt = decision_test.next_step(order, tried)
-        return {"ok": False, "error": error or "No answer came back.", "seconds": seconds, "asked": asked,
-                "next": f"Next in line: {nxt}." if nxt else "Nothing else is set up to answer.", "paid": False}
+        return {"ok": False, "error": error or "No answer returned · No answer came back.", "seconds": seconds, "asked": asked,
+                "next": f"Next in line: {nxt}." if nxt else "No backup AI · Nothing else is set up to answer.", "paid": False}
     provider, model = rec.provider or "", rec.model or ""
     unsure = (la or {}).get("unsure") if who == "setup" else None
     note = f" (the local model was only {round(unsure * 100)}% sure)" if unsure is not None and (la or {}).get("miss") == "unsure" else ""
@@ -10699,7 +12416,10 @@ CHECK_REQUEST_LIMIT_S = 120.0       # one sample request may take this long befo
 
 def _check_plain_error(status: Optional[int], message: str) -> str:
     """The plain reason a check request failed, for the card: the provider's own message without a trailing full stop."""
-    return (message or "The model didn't answer").strip().rstrip(".") + "."
+    if not (message or "").strip():
+        return "Model didn't answer · The model didn't answer."          # Gemini's words (2026-12-04), "Lead-in · details"
+    m = message.strip().rstrip(".") + "."
+    return m if " · " in m else "Provider returned error · " + m          # (words that already have a lead-in keep it)
 
 
 async def _check_send(request: Request, model: str, sample: dict) -> dict:
@@ -10713,7 +12433,7 @@ async def _check_send(request: Request, model: str, sample: dict) -> dict:
     try:
         result = await asyncio.wait_for(_chat_completions_impl(req, request, rid), CHECK_REQUEST_LIMIT_S)
     except asyncio.TimeoutError:
-        return {"ok": False, "seconds": time.time() - t0, "waited": None, "label": "broken" if wants_json else None, "stop": False, "error": "The model took too long to answer."}
+        return {"ok": False, "seconds": time.time() - t0, "waited": None, "label": "broken" if wants_json else None, "stop": False, "error": "No reply in time · The model took too long to answer."}
     except HTTPException as e:
         msg = e.detail if isinstance(e.detail, str) else str(e.detail)
         return {"ok": False, "seconds": time.time() - t0, "waited": None, "label": "broken" if wants_json else None,
@@ -10722,7 +12442,7 @@ async def _check_send(request: Request, model: str, sample: dict) -> dict:
         return {"ok": False, "seconds": time.time() - t0, "waited": None, "label": None, "stop": False, "error": ""}
     except Exception as e:
         logger.warning(f"[{rid}] Check it like SkyrimNet: a sample request failed ({e.__class__.__name__})")
-        return {"ok": False, "seconds": time.time() - t0, "waited": None, "label": None, "stop": False, "error": "The model couldn't answer."}
+        return {"ok": False, "seconds": time.time() - t0, "waited": None, "label": None, "stop": False, "error": "Model couldn't answer · The model couldn't answer."}
     seconds = time.time() - t0
     rec = request_facts.current()
     try:
@@ -10731,7 +12451,7 @@ async def _check_send(request: Request, model: str, sample: dict) -> dict:
     except Exception:
         text = ""
     if not text.strip():
-        return {"ok": False, "seconds": seconds, "waited": getattr(rec, "queue_wait_s", None), "label": "broken" if wants_json else None, "stop": False, "error": "The model sent back nothing."}
+        return {"ok": False, "seconds": seconds, "waited": getattr(rec, "queue_wait_s", None), "label": "broken" if wants_json else None, "stop": False, "error": "Empty reply · The model sent back nothing."}
     label = skyrimnet_check.reply_label(getattr(rec, "reply_repair", None), _repair_json_reply(text)[0]) if wants_json else None
     return {"ok": True, "seconds": seconds, "waited": getattr(rec, "queue_wait_s", None), "label": label, "stop": False, "error": ""}
 
@@ -10761,7 +12481,7 @@ async def quicktest_check(request: Request):
     body = body if isinstance(body, dict) else {}
     model, part = str(body.get("model") or "").strip(), str(body.get("part") or "")
     if not model or part not in ("one", "busy", "actions"):
-        raise HTTPException(status_code=400, detail="Pick a model to check.")
+        raise HTTPException(status_code=400, detail="Model needed · Pick a model to check.")
     token = _wait_budget.set(engine_trouble.TEST_PATIENCE_S)          # a model that is not loaded yet gets time to load, as the Routing test gives it
     try:
         if part == "busy":
@@ -10827,6 +12547,9 @@ async def _openai_style_error_handler(request: Request, exc: HTTPException) -> J
     can rely on one shape everywhere rather than special-casing each provider's own error format.
     """
     message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    for secret in _saved_keys():
+        if len(secret) >= 12:
+            message = message.replace(secret, "[removed]")
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": {"message": message, "type": "api_error", "code": None}},
@@ -10848,18 +12571,45 @@ async def chat_completions(req: ChatRequest, request: Request):
         # guard, which drops whichever of two racing requests loses). Everything held for this
         # request has already been let go by now; nobody is left to read a response, so there's
         # nothing to report and nothing to log as a problem.
-        logger.info(f"[{request_id}] SkyrimNet hung up before the reply was ready -- dropped this request")
+        who = "Quick Test" if routing.is_quick_test(request.headers) else "SkyrimNet"
+        logger.info(f"[{request_id}] {who} hung up before the reply was ready -- dropped this request")
         return Response(status_code=499)
     finally:
         if not handed_on:
             _in_flight.leave(request_id)
 
 
+def _count_job(request: Request) -> None:
+    """One request through MultiProxy for the Characters page's "Where the AI went", by the Overview's kinds of job (quick_stats.kind_of; "Other" when it can't tell).
+    Quick Test is not the game, so it is not counted. Never raises."""
+    try:
+        if routing.is_quick_test(request.headers):
+            return
+        rec = request_facts.current()
+        _characters.job(quick_stats.kind_of(rec.job_key if rec is not None else None) or characters.OTHER_JOB)
+    except Exception:
+        pass
+
+
+def _note_talking_reply(text: str) -> None:
+    """A talking (Dialogue) reply MultiProxy sent: its words wait in memory for the line a character then says (the Characters page's "AI replies"). Never raises."""
+    try:
+        rec = request_facts.current()
+        if rec is None or getattr(rec, "test", False) or quick_stats.kind_of(rec.job_key) != "Dialogue":
+            return
+        _characters.ai_reply(text)
+    except Exception:
+        pass
+
+
 async def _chat_completions_impl(req: ChatRequest, request: Request, request_id: str):
     """One chat request. The job is worked out first (it goes into the request's record); when the player has set a route for that job, the route's AIs answer it
     in turn (routing.py), otherwise it goes where its model name says, exactly as it always did."""
     plan = _routing_plan(req, request)
+    _count_job(request)
     if plan is None:
+        if routing.is_reserved(req.model) or _is_custom_model(req.model):          # Classic use (or a custom route with nothing set anywhere): answered like a request that names no model (the default provider's order)
+            req = req.model_copy(update={"model": None})
         return await _answer_by_model(req, request, request_id)
     return await _answer_by_route(plan, req, request, request_id)
 
@@ -10877,6 +12627,7 @@ async def _answer_by_model(req: ChatRequest, request: Request, request_id: str):
         rec = request_facts.current()
         if rec is not None:
             rec.stand_in = e.remote.label                     # the backup answers in that device's place
+            rec.device_backup = backup
         return await _chat_completions_core(req.model_copy(update={"model": backup}), request, request_id)
 
 
@@ -10892,7 +12643,7 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
         # accept Jev's messages-less shape (see is_jev_request above), so a genuine chat request
         # missing messages needs this explicit check to land on the same outcome it always did: a
         # 422, before any provider is ever contacted.
-        raise HTTPException(status_code=422, detail="messages: Field required")
+        raise HTTPException(status_code=422, detail="Message needed · `messages`: field required.")
 
     # Parse model list and pick via round-robin
     model_field = req.model or _default_claude_model()
@@ -10975,6 +12726,7 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
         provider_label = pc.id
         if _backup_model() and not _remote_may_be_tried(pc):
             raise _remote_unreachable(pc)        # already offline and its 30 s wait isn't over: the backup answers, nothing is sent to it
+    _attempt_settings(request_facts.current(), model)          # (the name as chosen, before its provider prefix comes off: it says which service this is)
     model = _resolve_model_name(model)
     # Speeds tab: the resolved model string actually sent to the provider -- this is what
     # SkyrimNet's own variants config names too, so it's the right key for the Speeds tab's
@@ -11007,7 +12759,7 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
         system_prompt = _cc.MarkedText(system_prompt, system_marker)
 
     if not anthropic_messages:
-        raise HTTPException(status_code=400, detail="You didn't type a message.")
+        raise HTTPException(status_code=400, detail="Message needed · Type a message first.")
 
     if anthropic_messages[0]["role"] != "user":
         anthropic_messages.insert(0, {"role": "user", "content": "Continue."})
@@ -11085,13 +12837,15 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
                 _rec_ft.ai_returned()                      # (a JSON check may ask the AI again, so only a plain reply is marked here)
         except _ClientGone:
             # SkyrimNet hung up before this AI answered: saved as a failed request that waited this long, so a model that is asked and never replies still shows on Speeds
-            await _record_speed(stats_model, time.time() - _speed_t0, False, fail_reason=GAVE_UP, provider=provider_label)
+            await _record_speed(stats_model, time.time() - _speed_t0, False, provider=provider_label, **_left_facts(request))
             _after_silence(provider_label, stats_model)
             raise
         except Exception as e:
-            await _record_speed(stats_model, time.time() - _speed_t0, False, fail_reason=_fail_reason(e), provider=provider_label, fail_note=_fail_note(e))
-            if _budget and _fail_note(e) == engine_trouble.SLOW_CLAUSE:
-                _after_silence(provider_label, stats_model)
+            if slot:
+                slot.release()              # (given back first: asking the engine what it has loaded must not hold a place in its line)
+            await _record_speed(stats_model, time.time() - _speed_t0, False, fail_reason=_fail_reason(e), provider=provider_label, fail_note=_fail_note(e), **_fail_facts(e))
+            if _not_started(provider_label, e, _budget):
+                await _gave_up_on_start(provider_label, stats_model, e)
             raise
         finally:
             if slot:
@@ -11107,9 +12861,10 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
                 raise
         if engine_trouble.says_nothing(response, structured=wants_json):
             # An AI that answers with nothing has not answered: a failure like any other (the route's backup is tried), never a success that leaves the NPC silent
-            empty = EmptyReply(bool((real_usage or {}).get("reasoned")))
+            empty = EmptyReply(bool((real_usage or {}).get("reasoned")),
+                               engine_trouble.end_words((real_usage or {}).get("finish_reason") or (real_usage or {}).get("stop_reason"), (real_usage or {}).get("refusal")))
             logger.warning(f"[{request_id}] {stats_model} answered with nothing")
-            await _record_speed(stats_model, time.time() - _speed_t0, False, fail_reason=EMPTY, fail_note=_fail_note(empty), provider=provider_label)
+            await _record_speed(stats_model, time.time() - _speed_t0, False, fail_reason=EMPTY, fail_note=_fail_note(empty), provider=provider_label, **_fail_facts(empty))
             raise empty
         _usage_to_record(real_usage)
         extra_failure = False
@@ -11122,7 +12877,7 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
                 )
             except _StillBrokenJsonReply:
                 await _record_speed(stats_model, time.time() - _speed_t0, False, fail_reason="broken reply", provider=provider_label)
-                raise HTTPException(status_code=502, detail="The AI gave a broken answer, even after asking again.")
+                raise HTTPException(status_code=502, detail="Broken AI answer · The AI gave a broken answer, even after asking again.")
         elif FIX_NPC_TAGS:
             # A JSON-expecting reply skips the tag fixer entirely (see the block above) -- running
             # markup repair on top of a JSON body risks mangling the structure itself (a stray "<"
@@ -11134,7 +12889,7 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
         await _record_speed(
             stats_model, time.time() - _speed_t0, True, provider=provider_label,
             out_chars=len(response or ""), out_tokens=_real_output_tokens(real_usage, openai_shaped),
-            reply_repair=reply_repair,
+            reply_repair=reply_repair, out_words=len((response or "").split()),
         )
         if extra_failure:
             # FixBrokenReplies is off -- `response` above is untouched, but this still counts.
@@ -11176,6 +12931,7 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
         _abandoned = False
         _speed_reason = None
         _speed_note = None
+        _speed_facts: dict = {}
         reply_repair = None
         extra_failure = False
         try:
@@ -11222,13 +12978,14 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
                 except _StillBrokenJsonReply:
                     _speed_ok = False
                     _speed_reason = "broken reply"
-                    raise HTTPException(status_code=502, detail="The AI gave a broken answer, even after asking again.")
+                    raise HTTPException(status_code=502, detail="Broken AI answer · The AI gave a broken answer, even after asking again.")
             elif FIX_NPC_TAGS:
                 # See the route branch's own comment above: JSON replies never reach the tag fixer.
                 response, tag_repairs = sanitize_response(response, request_id, model)
                 reply_repair = "repaired" if tag_repairs else "fine"
         except _ClientGone:
-            _speed_reason = GAVE_UP
+            _speed_facts = _left_facts(request)
+            _speed_reason = _speed_facts.pop("fail_reason")
             raise
         except asyncio.CancelledError:
             _abandoned = True
@@ -11237,6 +12994,8 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
             # `or` (not plain assignment): the JSON-repair branch above may have already set this to
             # "broken reply" before raising -- _fail_reason(HTTPException(502, ...)) would otherwise
             # overwrite that specific reason with the generic "server" bucket.
+            if not _speed_reason:
+                _speed_facts = _fail_facts(e)
             _speed_reason = _speed_reason or _fail_reason(e)
             _speed_note = _speed_note or _fail_note(e)
             raise
@@ -11246,16 +13005,16 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
             if not _abandoned:
                 await _record_speed(
                     stats_model, time.time() - _speed_t0, _speed_ok, provider=provider_label, fail_reason=_speed_reason, fail_note=_speed_note,
-                    out_chars=len(response or "") if _speed_ok else None,
+                    out_chars=len(response or "") if _speed_ok else None, out_words=len((response or "").split()) if _speed_ok else None,
                     out_tokens=_real_output_tokens(real_usage, openai_shaped) if _speed_ok else None,
-                    reply_repair=reply_repair if _speed_ok else None,
+                    reply_repair=reply_repair if _speed_ok else None, **({} if _speed_ok else _speed_facts),
                 )
                 if extra_failure:
                     # FixBrokenReplies is off -- `response` above is untouched, but this still counts.
                     await _record_speed(stats_model, 0.0, False, fail_reason="broken reply", provider=provider_label)
 
     if not response:
-        raise HTTPException(status_code=500, detail="Empty response")
+        raise HTTPException(status_code=500, detail="Empty reply · The model sent back an empty response.")
 
     # The tag fixer (prose) and the JSON repair-or-retry check both already ran, per-branch, right
     # where `response` was obtained -- see wants_json above -- since each needs to happen BEFORE that
@@ -11268,6 +13027,7 @@ async def _chat_completions_core(req: ChatRequest, request: Request, request_id:
             logger.warning(f"[{request_id}] replaced {_nd} long dash(es) in the reply")
     if LOG_FULL_REPLIES:
         _log_reply(model, request_id, response)
+    _note_talking_reply(response)
 
     # Prefer the provider's own real token counts; fall back to a char/4 estimate only when
     # the provider didn't give us any (e.g. a malformed response body).
@@ -11645,9 +13405,9 @@ async def prompt_size_route(range: str = "today"):
     a request with no count is left out), the model's context when known and a verdict, plus the largest prompt in each of the last 24 hours. Read when the card is opened
     (prompt_size.py)."""
     if not ENABLE_SPEED_TRACKING:
-        raise HTTPException(status_code=404, detail="Speed tracking is off. Turn it on in Settings.")
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
     if range not in prompt_size.RANGES:
-        raise HTTPException(status_code=400, detail="range must be one of: hour, today, week")
+        raise HTTPException(status_code=400, detail="Invalid range · Range must be one of: `hour`, `today`, `week`.")
     groups = await _speed_cache.get(("prompt-size", SPEED_HISTORY_DB, range), prompt_size.read, SPEED_HISTORY_DB, time.time(), range)
     _refresh_job_names()
     jobs = prompt_size.finish(groups, context_of=_prompt_context, where_of=_speed_where, shown=_pc_shown, label_of=routing.label_of, order_of=routing.order_of)
@@ -11680,7 +13440,7 @@ def _read_card_programs() -> dict:
     """The one reader the Benchmarks block uses (benchmarks_cardusage), here for the Graphics memory bar's hover. Its own function so a test can replace it."""
     import benchmarks_cardusage
     import benchmarks_sampler
-    return benchmarks_cardusage.read_usage(benchmarks_sampler.run_command)
+    return benchmarks_cardusage.read_usage(benchmarks_sampler.run_command, skip_pids=tuple(gpu_monitor_svc._engine_pids().values()))      # a running model has its own colour
 
 
 @app.get("/config/local-models/memory/programs")
@@ -11788,9 +13548,9 @@ async def local_models_uninstall_engine(request: Request):
     Nothing outside MultiProxy's own engine folder is ever touched, and an engine the player installed by hand has nothing here to remove."""
     data = await request.json()
     if not local_svc.engine_removable():
-        return JSONResponse(status_code=404, content={"detail": "There is no downloaded engine to remove."})
+        return JSONResponse(status_code=404, content={"detail": "There's no downloaded engine on this PC."})
     if any(j.state == "running" for j in local_svc.jobs.values()):
-        return JSONResponse(status_code=409, content={"detail": "A download is still going. Try again when it has finished."})
+        return JSONResponse(status_code=409, content={"detail": "Download in progress · Wait for the current download to finish, then try again."})
     try:
         freed = await local_svc.uninstall_engine(delete_models=data.get("deleteModels") is True)
     except program_uninstall.UninstallError as e:
@@ -12043,6 +13803,31 @@ def _routing_history() -> tuple:
     return {}, {}
 
 
+def _preset_disk() -> dict:
+    """MultiProxy's two saved preset files, and whether SkyrimNet has imported them (read only)."""
+    folder = os.path.abspath(os.path.join(_WELCOME_OUT_DIR, skyrimnet_import.PRESET_FOLDER))
+    sn = None
+    try:
+        sn = _resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path else None
+    except Exception:
+        sn = None
+    return preset_flag.look(folder, sn, skyrimnet_import.FILE_MAIN, skyrimnet_import.current_backup(_WELCOME_OUT_DIR) or skyrimnet_import.FILE_BEFORE)
+
+
+def _preset_flag() -> Optional[dict]:
+    try:
+        return preset_flag.flag(_routing_settings(), _skyrimnet_job_table(), _preset_disk())
+    except Exception as e:
+        logger.debug(f"Preset flag: not worked out ({e.__class__.__name__})")
+        return None
+
+
+@app.get("/config/preset-notice")
+async def preset_notice(mode: str = ""):
+    """The note shown right after Quick Switch is switched on ("quick") or off ("classic"): {show, title, steps, folder, ...}. Information only; nothing is written anywhere."""
+    return await asyncio.to_thread(lambda: preset_flag.notice(mode, _skyrimnet_job_table(), _preset_disk()))
+
+
 async def _routing_view() -> dict:
     _refresh_job_names()
 
@@ -12062,14 +13847,21 @@ async def _routing_view() -> dict:
     _seen_how.update(seen or {})
     _copy_split_routes()
     view = routing_view.build(
-        named=_named_seen, settings=_routing_settings(), table=_skyrimnet_job_table(), status=status, reachable=reachable, remotes={r.id: r.kind for r in remote_svc.all()}, remote_names={r.id: r.label for r in remote_svc.all()},
+        groups=_hard_groups(), named=_named_seen, settings=_routing_settings(), table=_skyrimnet_job_table(), status=status, reachable=reachable, remotes={r.id: r.kind for r in remote_svc.all()}, remote_names={r.id: r.label for r in remote_svc.all()},
         stats=stats, seen=seen, costs=lambda job, k: _routing_engine.costs.average(job, k), classify=_ai_class, key_of=_engine_key, name_of=_ai_name,
         now_resting={_engine_key(r["ai"]): r["secondsLeft"] for r in status["resting"]},
         last_sent=_last_sent.get, accepts=lambda ai, name: name in _OVERRIDE_ACCEPTS.get(_override_kind(ai), set()), trouble=_trouble.clause,
     )
+    view["presetFlag"] = await asyncio.to_thread(_preset_flag)          # (None unless jobs use the name multiproxy while Quick Switch is not set up)
     view["keepLoaded"] = _keepwarm_cards(view["settings"])
     view["tested"] = _tested_cards(view)
     view["decisions"] = _routing_decisions_card()
+    view["rulesNotice"] = _rules_notice(view["settings"])
+    view["moveLine"] = _routing_move_result.get("line") or None
+    try:
+        view["stamp"] = _task_choices([]).stamp_of(_task_choices([]).picture())          # (the same stamp the Quick switch card reads)
+    except Exception:
+        view["stamp"] = None
     return view
 
 
@@ -12120,7 +13912,7 @@ def _keepwarm_cards(settings: dict) -> dict:
     """{route entry (ollama/model): what its card shows} for each local Ollama model that is the first choice of a route (ollama_keepwarm.card)."""
     if ollama_api_key:
         return {}
-    off = {ollama_keepwarm.full_name(strip_ollama_prefix(x)) for x in settings.get("keep_loaded_off", [])}
+    off = _keepwarm_plan(settings)[1]
     out = {}
     for r in (settings.get("routes") or {}).values():
         ai = (r.get("ais") or [""])[0]
@@ -12143,6 +13935,1125 @@ async def get_routing():
     return await _routing_view()
 
 
+# --- Quick switch (2026-11-22, part 1): one shared setting for "what answers each task" (task_choices.py). No screens yet; the Overview card (part 2) reads these. ---
+task_choices.SEEN.attach(os.path.join(SETTINGS_DIR, "task-choices-seen.json"))
+_TASK_UNDO_FILE = os.path.join(SETTINGS_DIR, "task-choices-undo.json")
+_task_choices_lock = asyncio.Lock()          # one change at a time (a Voice change waits for the voice engine)
+
+
+def _save_routing_block(block: dict) -> None:
+    cfg = _load_config()
+    cfg["routing"] = routing.clean_settings(block)
+    _save_config(cfg)
+
+
+# --- Routing 5.0's saved setups (design/routing-5-0-spec.md; the shapes and rules are routing_shapes.py and routing_store.py) ---
+_routing_write_lock = threading.Lock()          # a versioned save reads, checks and writes without another one in between
+_ROUTING_PRESETS_FILE = os.path.join(SETTINGS_DIR, "routing-presets.json")          # Routing presets, apart from Quick Switch presets
+_routing_undo = routing_store.UndoStep(os.path.join(SETTINGS_DIR, "routing-undo.json"))          # Undo for Switch back, Switch all back and Copy flow
+_routing_move_result: dict = {"state": "none", "line": ""}
+
+
+def _service_id(ai: str) -> str:
+    """The service a model is on, as task settings and waiting orders are saved: its provider's id (the request line's own id where it has one), "pc:<device>" for a model on
+    another device."""
+    if is_unclaimed_slash_model(ai) and not key_sources.match(ai):
+        return "unset"
+    kind = _override_kind(ai)
+    return "pc:" + ai.split("/", 1)[0] if kind == "remote" else kind
+
+
+def _service_facts(ai: str) -> "routing_store.Facts":
+    service = _service_id(ai)
+    if service == "unset":
+        return routing_store.Facts(service)
+    kind = _override_kind(ai)
+    return routing_store.Facts(service, frozenset(_OVERRIDE_ACCEPTS.get(kind, ())), tested=kind in ("local", "ollama", "lmstudio", "remote"), keeps=kind == "ollama" and not ollama_api_key)
+
+
+def _change_routing(change) -> dict:
+    """Load the saved `routing` block, give it to `change(block) -> new block` and save that in one write. `change` may raise task_choices.Refused: nothing is saved then."""
+    with _routing_write_lock:
+        new = routing.clean_settings(change(_routing_settings()))
+        _save_routing_block(new)
+    try:
+        _keepwarm_kick.set()
+    except RuntimeError:
+        pass
+    return new
+
+
+def _locked_names(keys) -> list:
+    """The rows (tasks that can't be told apart as one) behind some keys, by the names a player reads."""
+    seen, names = set(), []
+    for k in keys:
+        members = routing_store.keys_for(k, _hard_groups())
+        if members[0] not in seen:
+            seen.add(members[0])
+            names.append("Everything else" if k == routing.EVERYTHING_ELSE else routing.label_of(members))
+    return names
+
+
+def _keep_locked_tasks(before: dict, after: dict) -> tuple:
+    """`after`, with every task set in Routing left as `before` has it. -> (the block to save, the names it passed by). Raises Refused when that leaves nothing to change."""
+    kept, touched = routing_store.keep_locked(before, after)
+    kept = routing.clean_settings(kept)
+    if touched and kept == before:
+        names = _locked_names(touched)
+        words = task_choices.LOCKED_WORDS.format(task=names[0]) if len(names) == 1 else task_choices.ALL_LOCKED_WORDS.format(names=", ".join(names))
+        raise task_choices.Refused("locked", words, leftAlone=touched)
+    return kept, _locked_names(touched)
+
+
+def _changed_task_count(before: dict, after: dict) -> int:
+    rows = set()
+    for k in set(before["routes"]) | set(after["routes"]) | set(before["overrides"]) | set(after["overrides"]) | set(before["tested"]) | set(after["tested"]):
+        if any((before[n] or {}).get(k) != (after[n] or {}).get(k) for n in ("routes", "overrides", "tested")):
+            rows.add(routing_store.keys_for(k, _hard_groups())[0])
+    return len(rows) + (before.get("everything_else") != after.get("everything_else"))
+
+
+def _routing_task_entries() -> list:
+    """Every task Routing handles, tasks that cannot be told apart as one entry, saved tasks that are away marked, Everything else last (routing_store.task_entries)."""
+    settings = _routing_settings()
+    active = list(_skyrimnet_job_table()) + [k for k in _seen_how if not routing.is_custom(k)] + [k for k in task_choices.SEEN.keys() if not routing.is_custom(k)]
+    entries = routing_store.task_entries(active, settings, _hard_groups())
+    custom = [c["key"] for c in settings.get("custom") or []]
+    plain = [e for e in entries if not routing.is_custom(e["id"])]          # (a custom route's saved setup without its name in the list is left out: it was deleted)
+    return plain[:-1] + [{"id": k, "keys": [k], "away": False} for k in custom] + plain[-1:]
+
+
+def _game_name(label: str) -> str:
+    """A character's name the way the game writes it ("Malryn"), when the Skyrim mod has told MultiProxy about them (who spoke, companions, followers); else `label` as
+    SkyrimNet gave it (its displayName, or the override's key). Never fails."""
+    try:
+        low = (label or "").strip().lower()
+        if not low:
+            return label
+        known = list(_playthroughs.characters()) + [a.get("name") for a in (_playthroughs.followers() or []) + _playthroughs.companions()]
+        return next((n for n in known if isinstance(n, str) and n.strip().lower() == low), label)
+    except Exception:
+        return label
+
+
+def _custom_view(key: str, settings: dict, has_route: bool) -> dict:
+    """What the Routing page shows about one custom route: its name, the `job/<name>` to type in SkyrimNet, who uses it there (SkyrimNet's overrides, read only; the last good
+    read is kept, none: not used yet) and its state: "none" (no models yet, amber), "used" (green) or "unused" (grey)."""
+    name = routing.custom_name_of(key, settings.get("custom"))
+    users = [_game_name(u) for u in (_char_models.job_users() or {}).get(name) or []]
+    auto = next((c["auto"] for c in settings.get("custom") or [] if c["key"] == key), False)
+    return {"name": name, "model": routing.EXPLICIT_PREFIX + name, "users": users, "auto": auto,
+            "state": "none" if not has_route else "used" if users else "unused"}
+
+
+_custom_pending: set = set()          # `job/<name>` names SkyrimNet's overrides use that are not in the Custom list yet (added at the Routing page's next read)
+
+
+def _note_override_jobs(jobs: dict) -> None:
+    _custom_pending.update(jobs or {})
+
+
+def _add_pending_custom() -> None:
+    """Names SkyrimNet's characters ask for that Routing doesn't have yet join the Custom list, with no models (the same as one SkyrimNet sends in a request)."""
+    if not _custom_pending:
+        return
+    names, table = list(_custom_pending), _skyrimnet_job_table()
+    _custom_pending.clear()
+    custom = _routing_settings()["custom"]
+    for n in names:
+        if not routing.custom_key_of(n, custom) and not routing.custom_name_problem(n, custom, table):
+            try:
+                _add_custom_name(n, auto=True)
+            except Exception as e:
+                logger.warning(f"routing: couldn't add a custom route SkyrimNet uses ({e.__class__.__name__})")
+
+
+def _task_setup(task: str) -> dict:
+    return routing_store.setup_of(_routing_settings(), routing_store.keys_for(task, _hard_groups()))
+
+
+def _save_task_setup(task: str, *, version: str, ais: list, how: str, slow_limit_s=None, task_settings: Optional[dict] = None) -> dict:
+    """A save on the new Routing pages (they are a later step): all of it or nothing, refused when the saved setup moved on from `version`. Returns the entry's new setup."""
+    keys = routing_store.keys_for(task, _hard_groups())
+    block = _change_routing(lambda b: routing_store.save_setup(b, keys, version=version, ais=ais, how=how, slow_limit_s=slow_limit_s, task_settings=task_settings,
+                                                               facts=_service_facts, expand=_expand_route_entry, resolve=_engine_key))
+    return routing_store.setup_of(block, keys)
+
+
+def _save_service_order(service: str, order: list, *, version: str) -> dict:
+    return _change_routing(lambda b: routing_store.save_service_order(b, service, order, version=version))
+
+
+def _follow_old_settings(before: dict, after: dict, brought: tuple = ()) -> dict:
+    """An older control changed per-task settings: the per-service copies of tasks not set in Routing follow (routing_store.follow_old_settings)."""
+    try:
+        return routing_store.follow_old_settings(before, after, _service_facts, _expand_route_entry, _hard_groups(), brought)
+    except Exception as e:                                  # the 4.x settings are what applies: copying them is never a reason to refuse a save
+        logger.warning(f"Couldn't copy the task settings to their services ({e.__class__.__name__})")
+        return after
+
+
+def _move_routing_settings() -> None:
+    """The move from 4.x (routing_move.py): run at start, before anything saves."""
+    try:
+        paths = {"config": CONFIG_FILE, "presets": _preset_book.path, "undo": _TASK_UNDO_FILE, "restore": _WELCOME_RESTORE_FILE,
+                 "load_backup": setup_file.backup_path(os.path.dirname(CONFIG_FILE))}
+        got = routing_move.run(paths, os.path.dirname(CONFIG_FILE), facts=_service_facts, expand=_expand_route_entry, groups=_hard_groups(),
+                               log=lambda m: (logger.info if "could not" not in m else logger.warning)(m))
+    except Exception as e:
+        logger.warning(f"Routing settings could not be moved to the new version ({e.__class__.__name__}). Nothing was changed.")
+        got = {"state": "failed", "line": routing_move.FAILED_LINE}
+    _routing_move_result.clear()
+    _routing_move_result.update(got)
+    if got["state"] == "moved":
+        _config_reader.forget()
+        settings_backup.note_written(os.path.dirname(CONFIG_FILE), PROXY_VERSION)
+
+
+def _rules_notice(block: dict) -> Optional[dict]:
+    """The one-time notice about "Free ones first" and "Cheapest first": every task to name, until the player closes it."""
+    keys = block.get("rules_notice") or []
+    if not keys:
+        return None
+    return {"keys": keys, "names": ["Everything else" if k == routing.EVERYTHING_ELSE else routing.label(k) for k in keys]}
+
+
+def _task_payment(ai: str) -> str:
+    """"subscription" | "balance" | "free" | "unknown" for a model, from what the program already knows about its provider. Never a guess: a price nobody reported is "unknown"."""
+    cls, kind = _ai_class(ai)
+    if cls == routing.CLASS_FREE:
+        return "free" if kind in ("local", "other") else "unknown"           # a key's small free allowance is not a promise it is free
+    if cls == routing.CLASS_INCLUDED:
+        return "subscription"
+    included = _nano_sub_cache.get("ids") or []
+    if is_nano_model(ai) and _resolve_model_name(ai) in included:
+        return "subscription"
+    return "unknown" if is_unclaimed_slash_model(ai) else "balance"
+
+
+class _DecisionsPort:
+    """The Decisions answerer, read and written through the Decisions settings (decision_wiring) and nothing else."""
+
+    @staticmethod
+    def device_name() -> str:
+        """The device the local decision model runs on (or is set to run on): another device's name as the player knows it (MSI), or this PC's own name, never the bare words "This device"."""
+        try:
+            loc = decision_handles.location()
+        except Exception:
+            loc = "this"
+        if loc and loc != "this":
+            return _pc_shown(loc) or loc
+        return f"{other_pcs.short_hostname()} (this PC)"
+
+    @staticmethod
+    def _name(i: str) -> str:
+        if i == "local":
+            return _DecisionsPort.device_name()
+        prov = decision_wiring.dp.REGISTRY.get(i)
+        return prov.name if prov else {"typesafe": "TypeSafe"}.get(i, i)
+
+    @staticmethod
+    def _state(i: str) -> str:
+        """running | off | loading | unreachable for one answerer of decisions, from what MultiProxy really knows: the engine's own state for the local model (here or on another device), and
+        whether the key or the service is ready for a cloud one."""
+        if i == "local":
+            try:
+                st = str(decision_handles.active().state or "")
+            except Exception:
+                return "off"
+            return "running" if st == "ready" else "loading" if st in ("starting", "getting_ready") else "unreachable" if st in ("died", "error") else "off"
+        prov = decision_wiring.dp.REGISTRY.get(i)
+        if prov is not None:
+            try:
+                return "running" if prov.ready() else "unreachable"
+            except Exception:
+                return "unreachable"
+        return "running" if (i == "typesafe" and typesafe_api_key) or (i == "nano" and nano_api_key) else "unreachable"
+
+    def _row(self, i: str, model: str) -> dict:
+        prov = decision_wiring.dp.REGISTRY.get(i)
+        own = i == "local" or bool(getattr(prov, "local", False))          # a model on a PC the player owns costs nothing: never "Cost unknown"
+        pay = "free" if own else "unknown"
+        return {"ai": i, "service": self._name(i), "model": model or "", "payment": pay, "paymentWords": task_choices.OWN_PC_WORDS if own else task_choices.PAYMENT_WORDS["unknown"], "state": self._state(i)}
+
+    def get(self) -> dict:
+        s = decision_handles.settings()
+        fc = decision_wiring.first_choice(s)
+        picks = s.get("decision_models") or {}
+        return {"first": self._row(fc["service"], fc["model"]), "backups": [self._row(i, picks.get(i, "")) for i in fc["order"][1:]], "how": "order"}
+
+    def snapshot(self) -> dict:
+        s = decision_handles.settings()
+        return {"order": list(s["decision_order"]), "models": dict(s["decision_models"]), "model": s["model"]}
+
+    def _write(self, **fields) -> None:
+        cfg = _load_config()
+        cur = dict(cfg.get("decisions") or {})
+        cur.update(fields)
+        cfg["decisions"] = cur
+        _save_config(cfg)
+
+    def restore(self, snap: dict) -> None:
+        self._write(decision_order=list(snap["order"]), decision_models=dict(snap["models"]), model=snap["model"])
+
+    def set(self, service, model) -> None:
+        try:
+            new = decision_wiring.with_first_choice(decision_handles.settings(), str(service or ""), str(model or ""))
+        except ValueError as e:
+            raise task_choices.Refused("bad-choice", str(e))
+        self._write(decision_order=new["decision_order"], decision_models=new["decision_models"], model=new["model"])
+
+
+class _VoicePort:
+    """The Voice choice: which voice model the voice answers with, wherever it runs. With the voice set to run on this PC that is this PC's engine; set to run on another device (Courier)
+    it is the model THAT device reports (the Voice tab's own source), and choosing one sends the Voice tab's own call to that device (`VoiceRemote.act(pc, "select")`)."""
+
+    @staticmethod
+    def where() -> Optional[str]:
+        """The device the voice runs on (its id), or None for this PC."""
+        loc = str(_load_config().get("voice_location") or "this")
+        return None if loc == "this" else loc
+
+    @staticmethod
+    def device_view(pc: str) -> dict:
+        """What that device last said about its voice: {"label", "reachable", "voice": {model, modelName, state, installed, installedModels, supportedModels}}."""
+        rem = voice_handles.remote
+        try:
+            return rem.device_voice(pc) if rem is not None else {"label": pc, "reachable": False, "voice": {}}
+        except Exception:
+            return {"label": pc, "reachable": False, "voice": {}}
+
+    @staticmethod
+    def device_label() -> str:
+        pc = _VoicePort.where()
+        return other_pcs.short_hostname() if pc is None else str(_VoicePort.device_view(pc).get("label") or pc)
+
+    @staticmethod
+    def _state(v: dict, reachable: bool) -> str:
+        if not reachable:
+            return "unreachable"
+        st = str(v.get("state") or "")
+        return "running" if st in ("ready", "too_slow") else "loading" if st in ("starting", "getting_ready") else "unreachable" if st in ("died", "error") else "off"
+
+    def get(self) -> dict:
+        pc = self.where()
+        if pc is None:
+            e = voice_handles.engine
+            return {"first": {"ai": e.model_key, "service": "Voice", "model": e.voice_name, "payment": "free", "paymentWords": task_choices.PAYMENT_WORDS["free"], "state": "running"}, "backups": [], "how": "order"}
+        d = self.device_view(pc)
+        v = d["voice"]
+        key = str(v.get("model") or "higgs")
+        vm = voice_handles.engine.catalog.get(key)
+        name = str(v.get("modelName") or (getattr(vm, "name", None) or key))
+        return {"first": {"ai": key, "service": "Voice", "model": name, "payment": "free", "paymentWords": task_choices.PAYMENT_WORDS["free"], "state": self._state(v, bool(d["reachable"]))}, "backups": [], "how": "order"}
+
+    def snapshot(self) -> dict:
+        pc = self.where()
+        if pc is None:
+            return {"model": voice_handles.engine.model_key}
+        return {"model": str(self.device_view(pc)["voice"].get("model") or "higgs"), "pc": pc}
+
+    async def _select(self, model: str, pc: Optional[str]) -> None:
+        if pc is None:
+            await voice_handles.engine.select_model(str(model or ""))
+        else:
+            await voice_handles.remote.act(pc, "select", {"id": pc, "model": str(model or "")})          # the very call the Voice tab sends for another device
+
+    async def restore(self, snap: dict) -> None:
+        await self._select(snap["model"], snap.get("pc") if snap.get("pc") == self.where() else self.where())
+
+    async def set(self, service, model) -> None:
+        try:
+            await self._select(str(model or ""), self.where())
+        except Exception as e:
+            raise task_choices.Refused("bad-choice", getattr(e, "message", None) or "🛑 Voice unavailable · That voice can't be chosen right now.")
+
+
+def _task_state(ai: str, reachable: set, wild: list) -> str:
+    """running | off | loading | unreachable, for a model a task points at."""
+    if is_local_model(ai):
+        st = local_svc.state_of(strip_local_prefix(ai))[0]
+        return "running" if st == "running" else "loading" if st == "starting" else "off"
+    m = remote_svc.match(ai) if is_remote_model(ai) else None
+    if m:
+        if m[0].online is False:
+            return "unreachable"
+        st = next((x.get("state") for x in (m[0].models or []) if x.get("id") == m[1]), None)
+        return {"running": "running", "starting": "loading", "stopped": "off", "unloaded": "off", "error": "unreachable"}.get(st)       # (None: the device did not say, so nothing is shown)
+    low = ai.lower()
+    return "running" if low in reachable or any(low.startswith(w) for w in wild) else "unreachable"
+
+
+def _skyrimnet_voice_use() -> dict:
+    """What SkyrimNet itself uses for speech and listening (its config files, read only; skyrimnet_voice_use.py): {"voice": {"use": multiproxy|own|None, "engine"}, "listening": {...}}.
+    Anything that cannot be read gives None and the page says nothing new."""
+    try:
+        folder = _resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path else None
+        return skyrimnet_voice_use.read(folder, MAIN_PORT)["voice"]
+    except Exception:
+        return {"use": None, "engine": None}
+
+
+_skyrimnet_voice_mode_cache = {"at": 0.0, "got": None}
+SKYRIMNET_VOICE_MODE_SECONDS = 5.0          # (the Voice tab and the Overview both ask on every poll: SkyrimNet's files are read at most this often)
+
+
+def _skyrimnet_voice_mode() -> dict:
+    """Which way SkyrimNet's own settings send its speech: {"mode": "standard"|"streaming"|None, "changedAt"} (skyrimnet_voice_use.read_voice_mode; read only)."""
+    now = time.time()
+    if _skyrimnet_voice_mode_cache["got"] is not None and now - _skyrimnet_voice_mode_cache["at"] < SKYRIMNET_VOICE_MODE_SECONDS:
+        return _skyrimnet_voice_mode_cache["got"]
+    try:
+        folder = _resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path else None
+        got = skyrimnet_voice_use.read_voice_mode(folder, MAIN_PORT)
+    except Exception:
+        got = {"mode": None, "changedAt": None}
+    _skyrimnet_voice_mode_cache.update(at=now, got=got)
+    return got
+
+
+def _overview_voice_match() -> Optional[dict]:
+    """{"watch": the Standard/Streaming choice can be made here, "line": the warning when SkyrimNet uses the other one, else ""} for the Overview (voice_streaming.StreamingChoice.card)."""
+    try:
+        card = voice_handles.streaming.card()
+        return {"watch": bool(card.get("visible") and card.get("available")), "line": card.get("mismatch") or ""}
+    except Exception:
+        return None
+
+
+def _skyrimnet_urls_card() -> dict:
+    """The Overview's SkyrimNet connection card (skyrimnet_urls.py): each address and its dot. No SkyrimNet folder, or anything unreadable: every dot grey, nothing guessed."""
+    try:
+        folder = _resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path else None
+    except Exception:
+        folder = None
+    return skyrimnet_urls.card(folder, MAIN_PORT)
+
+
+_decision_door_seen = {"at": 0.0}          # when a decision request last reached MultiProxy's door (SkyrimNet really does send its decisions here)
+DECISION_SEEN_FRESH = 1800.0
+
+
+def _skyrimnet_decisions_use() -> dict:
+    """Whether SkyrimNet's Decisions job goes to MultiProxy or to a provider of its own (config files read only; skyrimnet_voice_use.read_decisions): {"use": multiproxy|own|None, "provider"}.
+    A decision that reached our door in the last half hour settles it as MultiProxy. Anything that cannot be read gives None and the pages say nothing new."""
+    try:
+        if time.time() - _decision_door_seen["at"] < DECISION_SEEN_FRESH:
+            return {"use": "multiproxy", "provider": None}
+        folder = _resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path else None
+        return skyrimnet_voice_use.read(folder, MAIN_PORT)["decisions"]
+    except Exception:
+        return {"use": None, "provider": None}
+
+
+def _task_choices(reachable: list) -> "task_choices.TaskChoices":
+    ids = {r["id"].lower() for r in reachable if not r["id"].endswith("*")}
+    wild = [r["id"][:-1].lower() for r in reachable if r["id"].endswith("*")]
+    return task_choices.TaskChoices(task_choices.Ports(
+        load_block=_routing_settings, save_block=_save_routing_block, table=_skyrimnet_job_table, name_of=_ai_name, classify=_ai_class, payment_of=_task_payment,
+        state_of=lambda ai: _task_state(ai, ids, wild), groups=_hard_groups, named=_named_jobs, seen_how=lambda: dict(_seen_how), plain_note=_plain_name_note,
+        decisions=_DecisionsPort(), voice=_VoicePort(), undo_path=_TASK_UNDO_FILE))
+
+
+async def _task_choices_now() -> "task_choices.TaskChoices":
+    _refresh_job_names()
+    try:
+        reachable = [{"id": m["id"]} for m in (await list_models())["data"]]
+    except Exception:
+        reachable = []
+    return _task_choices(reachable)
+
+
+def _refused(e: "task_choices.Refused") -> JSONResponse:
+    return JSONResponse({"detail": e.words, "code": e.code, **e.extra}, status_code=409 if e.code == "stale" else 400)
+
+
+async def _json_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    return body if isinstance(body, dict) else {}
+
+
+@app.get("/config/task-choices")
+async def task_choices_read():
+    return (await _task_choices_now()).read()
+
+
+# --- Quick switch presets (2026-11-22, part 3): the whole picture saved under a name (task_presets.py), on this PC only ---
+_TASK_PRESETS_FILE = os.path.join(SETTINGS_DIR, "task-presets.json")
+_preset_book = task_presets.PresetBook(_TASK_PRESETS_FILE)
+
+
+def _ai_unavailable(ai: str, reachable_ids: set, wild: list) -> Optional[dict]:
+    """None when a model can be used now (a stopped or loading model still can: it is not a removed one), else why not: {"kind": "not-installed" | "offline" | "key", "words"}."""
+    if is_local_model(ai):
+        mid = strip_local_prefix(ai)
+        if mid in {m.id for m in local_svc.installed()}:
+            return None
+        return {"kind": "not-installed", "words": f"Model not installed · `{mid}` isn't installed on this device."}
+    m = remote_svc.match(ai) if is_remote_model(ai) else None
+    if m:
+        pc = m[0]
+        if pc.online is False:
+            return {"kind": "offline", "words": f"Device offline · `{pc.label}` is offline right now."}
+        if pc.models and not any(x.get("id") == m[1] for x in pc.models):
+            return {"kind": "not-installed", "words": f"Model not installed · `{m[1]}` isn't installed on `{pc.label}`."}
+        return None
+    low = ai.lower()
+    if low in reachable_ids or any(low.startswith(w) for w in wild):
+        return None
+    short, service = _ai_name(ai)
+    if _ai_class(ai)[1] == "subscription":
+        return {"kind": "key", "words": f"Sign-in needed · Sign in to {service} to use it."}
+    return {"kind": "key", "words": f"Key needed · Needs your {service} key."}
+
+
+async def _model_availability():
+    """`avail(ai)` as the preset checks ask it (see _ai_unavailable), from what can be reached now."""
+    try:
+        reachable = [m["id"] for m in (await list_models())["data"]]
+    except Exception:
+        reachable = []
+    ids = {r.lower() for r in reachable if not r.endswith("*")}
+    wild = [r[:-1].lower() for r in reachable if r.endswith("*")]
+    return lambda ai: _ai_unavailable(ai, ids, wild)
+
+
+async def _task_presets_now() -> "task_presets.TaskPresets":
+    tc = await _task_choices_now()
+    return task_presets.TaskPresets(tc, _preset_book, await _model_availability())
+
+
+@app.get("/config/task-presets")
+async def task_presets_read():
+    return (await _task_presets_now()).state()
+
+
+@app.post("/config/task-presets/{action}")
+async def task_presets_act(action: str, request: Request):
+    """save {name, replace?} | update {id} | rename {id, name, replace?} | delete {id} | check {id, replacements?} | apply {id, stamp, rest?, replacements?}. Each answers with the preset line;
+    apply answers with the whole card data (`presets` inside)."""
+    body = await _json_body(request)
+    if action not in ("save", "update", "rename", "delete", "check", "apply"):
+        raise HTTPException(status_code=404, detail="🛑 Action not recognized · That isn't a valid preset action.")
+    async with _task_choices_lock:
+        tp = await _task_presets_now()
+        try:
+            pid, repl = str(body.get("id") or ""), body.get("replacements") if isinstance(body.get("replacements"), dict) else None
+            if action == "save":
+                return tp.save(str(body.get("name") or ""), bool(body.get("replace")))
+            if action == "update":
+                return tp.update(pid)
+            if action == "rename":
+                return tp.rename(pid, str(body.get("name") or ""), bool(body.get("replace")))
+            if action == "delete":
+                return tp.delete(pid)
+            if action == "check":
+                return tp.check(pid, repl)
+            return await tp.apply(pid, stamp=body.get("stamp"), rest=bool(body.get("rest")), replacements=repl)
+        except task_choices.Refused as e:
+            return _refused(e)
+
+
+# --- Welcome 1 (2026-11-22): read SkyrimNet, build the two presets and the restore point (skyrimnet_import.py). No screens yet; the welcome steps (part 2) use these. ---
+# MultiProxy only READS SkyrimNet's config files. It writes into its own data folder: the "SkyrimNet Preset" folder and the restore point.
+_WELCOME_RESTORE_FILE = os.path.join(SETTINGS_DIR, "welcome-restore.json")
+_WELCOME_OUT_DIR = SETTINGS_DIR
+
+
+def _read_skyrimnet_setup(folder: str = "") -> "skyrimnet_import.Setup":
+    return skyrimnet_import.read_setup(folder or None, skyrim_path=skyrim_install_path, pick=skyrimnet_pick, port=MAIN_PORT)
+
+
+def _own_provider_name() -> Optional[str]:
+    """The name the player gave their MultiProxy provider in SkyrimNet, read from Providers.yaml each time (never kept); None when there is none."""
+    return skyrimnet_import.read_own_provider(skyrim_install_path, skyrimnet_pick, MAIN_PORT).get("name")
+
+
+@app.get("/config/skyrimnet-provider")
+async def skyrimnet_provider():
+    """{"found", "name", "id", "fields", "fix"}: the player's own MultiProxy provider as SkyrimNet has it now. `fix` lists what to change in SkyrimNet when its fields are not right
+    (MultiProxy never writes that file). Read fresh on every call."""
+    return await asyncio.to_thread(skyrimnet_import.read_own_provider, skyrim_install_path, skyrimnet_pick, MAIN_PORT)
+
+
+_PICKED_SKYRIMNET_FOLDERS: set = set()           # folders the player chose in the file picker during this run (kept only in memory)
+
+
+def _norm_folder(p: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.abspath(p)))
+
+
+def _skyrimnet_folder_allowed(folder: str) -> bool:
+    """Security review S5: a Welcome route reads SkyrimNet's files only from a folder MultiProxy found itself (the saved SkyrimNet / Skyrim folders and what it detects
+    next to them) or one the player picked in the folder picker in this run. A request naming any other folder is refused and reads nothing. No folder = MultiProxy looks itself."""
+    if not folder:
+        return True
+    try:
+        n = _norm_folder(folder)
+        if n in _PICKED_SKYRIMNET_FOLDERS:
+            return True
+        return any(_norm_folder(c["folder"]) == n for c in skyrimnet_import.candidates(skyrim_install_path, skyrimnet_pick))
+    except Exception:
+        return False
+
+
+_FOLDER_REFUSED = "Folder doesn't match · Pick the folder using **Choose the folder**."
+
+
+async def _welcome_ports() -> "skyrimnet_import.Ports":
+    tp = await _task_presets_now()                                   # (the same "can MultiProxy answer with this model now" check the presets use)
+    return skyrimnet_import.Ports(tc=tp.tc, can_answer=lambda ai: (tp.avail(ai) or {}).get("words"), data_dir=_WELCOME_OUT_DIR, clock=time.time)
+
+
+@app.get("/config/welcome/setup")
+async def welcome_setup(folder: str = ""):
+    """What SkyrimNet's setup says (read only): status found | not-found | several | unreadable, the tasks, the default, Decisions, whether MultiProxy is a provider there."""
+    if not await asyncio.to_thread(_skyrimnet_folder_allowed, folder):
+        raise HTTPException(status_code=400, detail=_FOLDER_REFUSED)
+    return await asyncio.to_thread(lambda: _read_skyrimnet_setup(folder).public())
+
+
+@app.get("/config/welcome-kinds")
+async def welcome_kinds():
+    """The four ticks "What should MultiProxy switch for you?" starts with: {"kinds": {tasks, decisions, voice, stt}, "points": what SkyrimNet points at MultiProxy now (True / False / None when it cannot be known), "remembered"}.
+    Read only (SkyrimNet's own files, the same readers the Voice and Decisions rows use); a kind that cannot be read is never ticked by a guess."""
+    def work() -> dict:
+        setup = _read_skyrimnet_setup()
+        folder = _resolve_skyrimnet_dir_cached(skyrim_install_path) if skyrim_install_path else None
+        use = skyrimnet_voice_use.read(folder, MAIN_PORT)
+        pts = {"tasks": None, "decisions": None, "voice": None, "stt": None}
+        if setup.status == "found":
+            pts["tasks"] = any(t.get("onMultiProxy") or t.get("alreadyMultiproxy") for t in setup.tasks)
+            if setup.decisions:
+                pts["decisions"] = bool(setup.decisions.get("onMultiProxy"))
+        if use["decisions"]["use"]:
+            pts["decisions"] = (use["decisions"]["use"] == "multiproxy") or bool(pts["decisions"])
+        for k, src in (("voice", use["voice"]), ("stt", use["listening"])):
+            if src["use"]:
+                pts[k] = src["use"] == "multiproxy"
+        rem = welcome_state.read(_load_config())["kinds"]
+        return {"kinds": welcome_state.starting_kinds(rem, pts), "points": pts, "remembered": rem is not None}
+    return await asyncio.to_thread(work)
+
+
+@app.post("/config/welcome/{action}")
+async def welcome_act(action: str, request: Request):
+    """preview {folder, choices?} | apply {folder, fingerprint, selection?, stamp} | build {folder, selection?} | restore-preview | restore {stamp}."""
+    body = await _json_body(request)
+    if action not in ("preview", "apply", "build", "restore-preview", "restore"):
+        raise HTTPException(status_code=404, detail="Unknown action · MultiProxy didn't recognize that welcome action.")
+    if action not in ("restore-preview", "restore") and not await asyncio.to_thread(_skyrimnet_folder_allowed, str(body.get("folder") or "")):
+        raise HTTPException(status_code=400, detail=_FOLDER_REFUSED)
+    ports = await _welcome_ports()
+    restore = skyrimnet_import.Restore(_WELCOME_RESTORE_FILE)
+    try:
+        if action == "restore-preview":
+            return skyrimnet_import.restore_preview(restore, ports) or {"none": True}
+        if action == "restore":
+            async with _task_choices_lock:
+                return await skyrimnet_import.restore_now(restore, ports, stamp=body.get("stamp"))
+        setup = await asyncio.to_thread(_read_skyrimnet_setup, str(body.get("folder") or ""))
+        if setup.status != "found":
+            return JSONResponse({"detail": skyrimnet_import.WORDS["notFound"] if setup.status == "not-found" else skyrimnet_import.WORDS["several"], "code": setup.status, "setup": setup.public()}, status_code=400)
+        if action == "preview":
+            _mark_new_tasks(setup)
+            return skyrimnet_import.preview(setup, body.get("choices") if isinstance(body.get("choices"), dict) else None, ports)
+        if action == "build":
+            return await asyncio.to_thread(skyrimnet_import.build_presets, setup, body.get("selection") if isinstance(body.get("selection"), dict) else None, ports, _WELCOME_OUT_DIR)
+        if body.get("fingerprint"):
+            setup.fingerprint = str(body["fingerprint"])                  # the one the person looked at: a change since then is refused
+        async with _task_choices_lock:
+            return await skyrimnet_import.apply(setup, body.get("selection") if isinstance(body.get("selection"), dict) else None, ports, stamp=body.get("stamp"),
+                                                reread=lambda: _read_skyrimnet_setup(str(body.get("folder") or "")), restore=restore)
+    except task_choices.Refused as e:
+        return _refused(e)
+
+
+# --- Welcome 3 (2026-11-22): a new SkyrimNet task appears (new_tasks.py). Read only on SkyrimNet's side; the memory is new-tasks.json in MultiProxy's own settings folder. ---
+_NEW_TASKS = new_tasks.NewTasks(os.path.join(SETTINGS_DIR, "new-tasks.json"))
+_new_tasks_read = {"at": 0.0, "setup": None}
+_NEW_TASKS_TTL = 20.0                 # SkyrimNet's files are read at most this often for this check
+
+
+def _new_tasks_setup() -> "skyrimnet_import.Setup":
+    now = time.time()
+    if _new_tasks_read["setup"] is None or now - _new_tasks_read["at"] > _NEW_TASKS_TTL:
+        _new_tasks_read["setup"], _new_tasks_read["at"] = _read_skyrimnet_setup(), now
+    return _new_tasks_read["setup"]
+
+
+def _waiting_new_tasks(setup, remember: bool = True) -> dict:
+    """The new-task memory's answer for this setup: {"pending", "left"}. `remember=False` only looks (nothing is written to the memory)."""
+    _refresh_job_names()
+    listed = [dict(t) for t in setup.tasks[1:]]                                                    # (the first entry is SkyrimNet's default; Decisions is kept apart)
+    have = {t["key"] for t in listed}
+    listed += [{"key": k, "models": [], "alreadyMultiproxy": False} for k in job_names.NAMES.known_keys() if k not in have]
+    now_known = set(_routing_settings().get("routes") or {}) | set(task_choices.SEEN.keys())
+    for t in listed:
+        t["borrowed"] = skyrimnet_import.borrowed_name(new_tasks_preset._task_for(setup, t["key"]))
+    return _NEW_TASKS.review(setup.folder, listed, now_known, task_choices.SEEN.get, remember=remember)
+
+
+def _mark_new_tasks(setup) -> None:
+    """The guided setup's "(new)": only on a task still waiting for the player's decision, the same ones the new-task card lists."""
+    waiting = {p["key"] for p in _waiting_new_tasks(setup, remember=False)["pending"]}
+    for t in setup.tasks:
+        t["isNew"] = t["key"] in waiting
+
+
+def _new_tasks_review() -> dict:
+    setup = _new_tasks_setup()
+    if setup.status != "found":
+        return new_tasks.public({}, setup.status, _own_provider_name())
+    return new_tasks.public(_waiting_new_tasks(setup), "found", _own_provider_name())
+
+
+def _task_mod(key: str) -> Optional[str]:
+    return job_names.NAMES.info(key)["mod"] or None
+
+
+def _new_tasks_preset_blocked(setup: "skyrimnet_import.Setup", found: Optional[dict] = None) -> Optional[dict]:
+    """Why no preset can be made at all: {"words", "missing": [what to change in SkyrimNet first]}, else None. `found`: skyrimnet_import.preset_providers' answer. A provider that
+    was not found but could be one SkyrimNet has is asked for on the review instead (not a block); only with no provider that could be it are the setup steps shown."""
+    if setup.status != "found":
+        return {"words": skyrimnet_import.WORDS["several" if setup.status == "several" else "notFound"], "missing": []}
+    if setup.import_button is False:
+        return {"words": new_tasks_preset.WORDS["noImport"], "missing": []}
+    found = found or skyrimnet_import.preset_providers(setup)
+    missing = (setup.connected or {}).get("missing") or []
+    if not found.get("chat") and not found["choices"].get("chat"):
+        return {"words": skyrimnet_import.WORDS["notConnected"], "missing": missing}
+    if skyrimnet_import.decisions_plan(setup, (found.get("decisions") or {}).get("id")) == "needs" and not found["choices"].get("decisions"):
+        return {"words": skyrimnet_import.WORDS["notConnected"], "missing": [m for m in missing if "/v1/systemone" in m or "Decisions" in m] or missing}
+    return None
+
+
+def _new_tasks_preset_keys(setup: "skyrimnet_import.Setup", every: bool) -> list:
+    """The tasks "Make a preset" lists: the new-task card's first (with `every`, the Quick Switch button, none are first), then every other task a preset gives its own name
+    (new_tasks_preset.preset_keys; director, 2026-12-03: no task is left inheriting Dialogue)."""
+    got = _waiting_new_tasks(setup)
+    return new_tasks_preset.preset_keys(setup, [] if every else [p["key"] for p in got["pending"]], got["unnamed"])
+
+
+def _new_tasks_preset_providers(setup: "skyrimnet_import.Setup", asked: Optional[dict] = None) -> tuple:
+    """(the setup read with the providers a preset names, preset_providers' answer). `asked`: the player's picks on the review ({kind: id}); a remembered pick fills in the rest."""
+    if setup.status != "found":
+        return setup, {"chat": None, "decisions": None, "choices": {"chat": None, "decisions": None}}
+    picks = {**_NEW_TASKS.provider_picks(setup.folder, {p["id"] for p in setup.providers}), **{k: v for k, v in (asked or {}).items() if v}}
+    found = skyrimnet_import.preset_providers(setup, picks)
+    return skyrimnet_import.with_providers(setup, found), found
+
+
+def _provider_asks(source) -> dict:
+    """The review's picks from a query or a body: {"chat": id, "decisions": id}."""
+    return {k: str(source.get(k + "Provider") or "")[:200] for k in ("chat", "decisions") if source.get(k + "Provider")}
+
+
+async def _new_tasks_preset_review(every: bool = False, asked: Optional[dict] = None) -> dict:
+    """Step 1, from a fresh reading of SkyrimNet. Saves nothing of MultiProxy's choices. `asked`: the providers the player picked on the review."""
+    ports = await _welcome_ports()
+    setup = await asyncio.to_thread(_read_skyrimnet_setup)
+    _new_tasks_read["setup"], _new_tasks_read["at"] = setup, time.time()
+    if setup.status != "found":
+        return {"blocked": _new_tasks_preset_blocked(setup), "rows": [], "stamp": "", "suggestedName": ""}
+    setup, found = _new_tasks_preset_providers(setup, asked)          # (first: a picked provider decides which tasks are MultiProxy's)
+    keys = _new_tasks_preset_keys(setup, every)
+    blocked = _new_tasks_preset_blocked(setup, found)
+    out = new_tasks_preset.review(setup, keys, ports, classic=_default_claude_model(), mod_of=_task_mod, providers=found)
+    preset_dir = os.path.join(_WELCOME_OUT_DIR, skyrimnet_import.PRESET_FOLDER)
+    return {**out, **new_tasks_preset.providers_review(setup, found), "elsewhere": new_tasks_preset.elsewhere(setup, keys, _task_mod), "blocked": blocked,
+            "otherWords": new_tasks.WORDS["other"], "suggestedName": new_tasks_preset.next_name(preset_dir, setup.folder)}
+
+
+@app.get("/config/new-tasks/preset")
+async def new_tasks_preset_read(request: Request):
+    """The review of "Make a preset": per new task what SkyrimNet uses now, the name it will send, and what will answer it (new_tasks_preset.review)."""
+    async with _task_choices_lock:
+        return await _new_tasks_preset_review(request.query_params.get("all") == "true", _provider_asks(request.query_params))
+
+
+@app.post("/config/new-tasks/preset")
+async def new_tasks_preset_save(request: Request):
+    """{keys: [ticked tasks], name, stamp (the review's), all (the review was the button's)}: the preset file in MultiProxy's own folder and MultiProxy's choices for those tasks, or nothing. A stale review comes
+    back with a fresh one (409)."""
+    body = await _json_body(request)
+    ticked = [k for k in body.get("keys") or [] if isinstance(k, str)][:256]
+    async with _task_choices_lock:          # two saves at once run one after the other: the second sees what the first made
+        ports = await _welcome_ports()
+        setup = await asyncio.to_thread(_read_skyrimnet_setup)
+        if setup.status != "found":
+            return JSONResponse({"detail": _new_tasks_preset_blocked(setup)["words"], "code": setup.status}, status_code=400)
+        every = body.get("all") is True
+        asked = _provider_asks(body)
+        setup, found = _new_tasks_preset_providers(setup, asked)
+        keys = _new_tasks_preset_keys(setup, every)
+        try:
+            out = await new_tasks_preset.save(setup, keys, ticked, body.get("name"), str(body.get("stamp") or ""), ports, _WELCOME_OUT_DIR, classic=_default_claude_model(), mod_of=_task_mod,
+                                              undo_words="undoAll" if every else "undo", providers=found)
+        except task_choices.Refused as e:
+            if e.code == "stale":
+                return JSONResponse({"detail": new_tasks_preset.WORDS["stale"], "code": "stale", "review": await _new_tasks_preset_review(every, asked)}, status_code=409)
+            return _refused(e)
+        _NEW_TASKS.remember_providers(setup.folder, {k: v["id"] for k, v in ((k, found.get(k)) for k in ("chat", "decisions")) if v and v["how"] == "picked"})
+        if out["saved"]:
+            _NEW_TASKS.remember_preset(setup.folder, out["saved"])
+            _copy_split_routes()
+        _new_tasks_read["setup"] = None
+        return out
+
+
+@app.get("/config/new-tasks")
+async def new_tasks_read(fresh: bool = False):
+    """{status, pending: [new tasks that need a decision], left: [tasks the player left as they are], notice: {head, fix, leave, ...} or null, row: {...words}}. Read only. `fresh`: read SkyrimNet now (the player has just imported a preset)."""
+    if fresh:
+        _new_tasks_read["setup"] = None
+    return await asyncio.to_thread(_new_tasks_review)
+
+
+@app.post("/config/new-tasks/{action}")
+async def new_tasks_act(action: str, request: Request):
+    """leave {keys} | reconsider {key}: remembered for this SkyrimNet setup. Nothing is written into SkyrimNet."""
+    body = await _json_body(request)
+    if action not in ("leave", "reconsider"):
+        raise HTTPException(status_code=404, detail="Unknown action · MultiProxy didn't recognize that new-task action.")
+    setup = await asyncio.to_thread(_new_tasks_setup)
+    if setup.status == "found":
+        if action == "leave":
+            _NEW_TASKS.leave(setup.folder, [k for k in body.get("keys") or [] if isinstance(k, str)][:64])
+        else:
+            _NEW_TASKS.reconsider(setup.folder, str(body.get("key") or ""))
+    return await asyncio.to_thread(_new_tasks_review)
+
+
+@app.get("/config/welcome-state")
+async def welcome_state_read():
+    """What the welcome pop-up needs to start: whether it was shown, the step, whether Quick switch is on, and where the two preset files are (the full real path)."""
+    cfg = _load_config()
+    st = welcome_state.read(cfg)
+    rec = cfg.get("get_started") if isinstance(cfg.get("get_started"), dict) else None
+    # "waiting": a brand-new install, or a Get started walk-through not finished or skipped yet (the welcome waits). "finished": it was finished or skipped. "none": an existing install that never used it.
+    st["getStarted"] = "finished" if rec and rec.get("done") else "waiting" if (rec or _get_started_first_run(cfg)) else "none"
+    rs = _routing_settings()
+    st["hasRoutes"] = bool(rs.get("routes") or rs.get("everything_else"))          # an upgrading player who already has MultiProxy choices: step 1 says they are kept
+    folder = os.path.abspath(os.path.join(_WELCOME_OUT_DIR, skyrimnet_import.PRESET_FOLDER))
+    st["presetFolder"] = folder
+    st["backupFile"] = skyrimnet_import.current_backup(_WELCOME_OUT_DIR)          # the backup the going-back steps name (None: there is none)
+    st["presetFiles"] = [n for n in (skyrimnet_import.FILE_MAIN, st["backupFile"]) if n and os.path.isfile(os.path.join(folder, n))]
+    _mod_disk_refresh()          # the mod's file on disk, read at start and at most once a minute (the same read the mod warning uses)
+    st["mod"] = welcome_state.mod_step(PLUGIN_VERSION, PROXY_VERSION, _mod_package_path(), PLUGIN_DOWNLOAD_URL, skyrim_mod_check.version_key,
+                                       disk=_mod_disk["found"], needed=MOD_NEEDED_VERSION, needs_update=skyrim_mod_check.needs_update)          # the "Install the Skyrim mod" step
+    return st
+
+
+@app.post("/config/welcome-state")
+async def welcome_state_write(request: Request):
+    body = await _json_body(request)
+    cfg = _load_config()
+    st = welcome_state.write(cfg, body)
+    _save_config(cfg)
+    return st
+
+
+@app.post("/config/welcome-checks")
+async def welcome_checks(request: Request):
+    """{keys: [task keys], since?} -> per task: the name its last request arrived under, and whether one completed (and by which model). The server keeps counting while the page is closed."""
+    body = await _json_body(request)
+    keys = [k for k in body.get("keys") or [] if isinstance(k, str)][:64]
+    out = await asyncio.to_thread(skyrimnet_import.task_checks, SPEED_HISTORY_DB, task_choices.SEEN, keys, float(body.get("since") or 0))
+    if body.get("decisions") is True:          # Quick decisions was ticked: has a decision reached MultiProxy's door since the setup was saved?
+        out = {**out, "_decisions": {"reached": _decision_door_seen["at"] > float(body.get("since") or 0)}}
+    return out
+
+
+def _wanted_kinds(task: str) -> Optional[str]:
+    """What kind of model a row can take: Vision for the Vision task, Chat for the others (a model that says it is only for embeddings or decisions is left out; one that says nothing stays)."""
+    return model_kinds.VISION if task in routing.IMAGE_JOBS else model_kinds.CHAT          # (Vision and Vision - Quality)
+
+
+def _service_shown(service: str, ai: str) -> str:
+    if is_local_model(ai):
+        return f"Local models, {other_pcs.short_hostname()}"
+    if is_remote_model(ai):
+        return f"Models on {service}"
+    return service
+
+
+NO_DECISION_SERVICE = "No decision service ready · Set up a decision service in the **Decisions** tab first."
+
+
+def task_choices_options_empty_words(services: list) -> Optional[str]:
+    """The one muted line when no service can be offered (a saved choice's own row, which has no models, does not count)."""
+    return None if any(x.get("models") for x in services) else NO_DECISION_SERVICE
+
+
+def _program_running(ai: str) -> bool:
+    """A model that is a program on a device is offered only while that program runs there (the state the Overview's Models and services table shows): this device's own models while
+    their engine runs, a model on another device while that device is online and the model is running. Everything else (a cloud service, Ollama and LM Studio, which list nothing while
+    stopped) is offered as it is listed."""
+    try:
+        if is_local_model(ai):
+            return local_svc.state_of(strip_local_prefix(ai))[0] == "running"
+        m = remote_svc.match(ai) if is_remote_model(ai) else None
+        if m:
+            if m[0].online is False:
+                return False
+            st = next((x.get("state") for x in (m[0].models or []) if x.get("id") == m[1]), None)
+            return st in (None, "running")                     # a device that does not say is not hidden over it
+    except Exception:
+        return True
+    return True
+
+
+# ---- the pickers' model lists (2026-11-28): why one can be empty, and reading it right then ----
+PICKER_WAIT_S = 15.0          # the most an opened picker waits for a service's own list
+
+
+def _picker_pid(ai: str) -> Optional[str]:
+    """The provider id behind a model's name, as the picker groups it ("nano", "gemini", "ollama"...), None when it is not one of them."""
+    label = _provider_label_for(ai)
+    return next((pid for pid, short in _PROVIDER_SHORT.items() if short == label), None)
+
+
+def _picker_has_key(pid: Optional[str]) -> bool:
+    """False only for a service that needs a key and has none."""
+    keyed = {"glm": glm_api_key, "nano": nano_api_key, "openai": openai_api_key, "deepseek": deepseek_api_key, "kilo": kilo_api_key, "gemini": gemini_api_key, "xai": xai_api_key,
+             "continuum": continuum_api_key}
+    if pid in keyed:
+        return bool(keyed[pid])
+    if any(s.id == pid for s in key_sources.SOURCES):
+        return bool(_ks_keys.get(pid))
+    return True
+
+
+def _picker_source(pid: Optional[str]) -> Optional[str]:
+    """The background list (/v1/models) a provider's models come from."""
+    return "agy" if pid == "geminicli" else (pid if pid in ("claude", "gemini", "xai", "continuum", "ollama", "lmstudio", "codex", "grok") or any(s.id == pid for s in key_sources.SOURCES) else None)
+
+
+async def _picker_kept_lists(retry: bool) -> dict:
+    """{"nano": [model names], ...} for every provider with its own list address and a key: the list kept from the last good read, or, when there is none (or the person pressed Check for
+    models), read right now. Nano-GPT and Kilo Gateway are only a "<prefix>*" placeholder in /v1/models, so without this their pickers had nothing at all."""
+    todo = [pid for pid in provider_model_lists.SPECS if _pml_key(pid) and (retry and _pml_failure.get(pid) or not _pml_cache.get(pid, _pml_key(pid)))]
+    if todo:
+        with suppress(Exception):
+            await asyncio.wait_for(asyncio.gather(*[_pml_check(pid) for pid in todo], return_exceptions=True), PICKER_WAIT_S)
+    out = {}
+    for pid in provider_model_lists.SPECS:
+        key = _pml_key(pid)
+        kept = _pml_cache.get(pid, key) if key else None
+        if kept:
+            out[pid] = [r[0] for r in kept["rows"]]
+    return out
+
+
+async def _picker_wait_sources(ais: list, retry: bool) -> None:
+    """A service of the row whose list never answered (or the person pressed Check for models): wait for its read instead of showing nothing."""
+    waits = []
+    for ai in ais:
+        name = _picker_source(_picker_pid(ai))
+        if name and not (_models_source(name)["rows"]):
+            if retry:
+                _models_source(name)["at"] = 0.0
+                _models_source(name)["rows"] = None
+            task = _models_kick(name)
+            if task is not None:
+                waits.append(task)
+    if waits:
+        await asyncio.wait(waits, timeout=PICKER_WAIT_S)
+
+
+def _picker_why(ai: str, listed_all: list) -> str:
+    """Why a row's service lists nothing usable: "nokey" | "failed" | "kind" (it has models, none for this task) | "empty"."""
+    pid = _picker_pid(ai)
+    if not _picker_has_key(pid):
+        return "nokey"
+    label = _provider_label_for(ai)
+    if any(not m.endswith("*") and _provider_label_for(m) == label for m in listed_all):
+        return "kind"
+    if pid in provider_model_lists.SPECS:
+        return "failed" if _pml_failure.get(pid, ("", ""))[1] not in ("", "empty") else "empty"
+    name = _picker_source(pid)
+    if name and _models_source(name)["rows"] is None:
+        return "failed"
+    return "empty"
+
+
+def _picker_log(service: str, ai: str, why: str, held: int) -> None:
+    """One line when a picker has nothing of its own to offer, so a tester's log says why. Never a key."""
+    pid = _picker_pid(ai)
+    kept = _pml_cache.get(pid, _pml_key(pid)) if pid in provider_model_lists.SPECS and _pml_key(pid) else None
+    at = time.strftime("%Y-%m-%d %H:%M", time.localtime(kept["at"])) if kept and kept["at"] else "never"
+    words = {"nokey": "no key is saved", "failed": "its model list could not be read", "kind": "none of its models can do this task", "empty": "its list is empty"}[why]
+    logger.info(f"Quick Switch picker: {service} has no models to offer ({words}); {held} held, list last read {at}")
+
+
+VOICE_PICK_CANT_RUN = "Courier needs update"          # the tag of a voice the device's Courier does not know yet (it lists only the voices it was built with)
+
+
+def _voice_picker_models() -> list:
+    """Quick Switch's voice list: every voice for the device the voice runs on, the downloaded ones first, then the rest (each group in the catalog's order).
+    A voice not downloaded has "downloaded": False (picking it opens the Voice tab's Change voice (model) step; nothing is downloaded from here). A voice that device
+    cannot run has "canRun": False and "why" (shown dimmed, not pickable). A retired voice is left out unless that device has it, as on the Voice tab."""
+    e = voice_handles.engine
+    pc = _VoicePort.where()
+    if pc is None:
+        have, can = set(e.installed_models()) | {e.model_key}, set(e.catalog)
+    else:
+        v = _VoicePort.device_view(pc)["voice"]
+        can = set(other_pcs.courier_voice_models({"voice": v})) or {"higgs"}          # the voices that device can run
+        have = (set(v.get("installedModels") or []) | {str(v.get("model") or "higgs")}) & can
+    rows = []
+    for k, m in e.catalog.items():
+        if getattr(m, "retired", False) and k not in have:
+            continue
+        row = {"ai": k, "name": getattr(m, "name", k), "payment": "free", "paymentWords": task_choices.PAYMENT_WORDS["free"], "downloaded": k in have, "canRun": k in can}
+        if k not in can:
+            row["why"] = VOICE_PICK_CANT_RUN
+        rows.append(row)
+    return [r for r in rows if r["downloaded"]] + [r for r in rows if not r["downloaded"]]
+
+
+@app.get("/config/task-choices/options")
+async def task_choices_options(task: str = "", retry: int = 0):
+    """What the pickers list for one row: services (a device and a cloud service are different), each with the models of the right kind and what each costs. A service a task points at
+    stays listed even when nothing lists its models now (so it can be repaired); the page says why. Decisions and Voice list their own choices."""
+    tc = await _task_choices_now()
+    if task == "decisions":
+        await decision_providers.refresh(wait=False)          # the services' own lists, read now (a never-read list would show as 0 models)
+        saved = decision_handles.settings()
+        first_saved = decision_wiring.first_choice(saved)["service"]
+        out = []
+        for i in decision_wiring.service_ids():
+            prov = decision_wiring.dp.REGISTRY.get(i)
+            if i == "local":                                   # a program on a device: offered only while it runs there, with the models installed on that device
+                running = _DecisionsPort._state("local") == "running"
+                try:
+                    keys = [k for k in decision_wiring.de.MODELS if (decision_handles.active().installed(k))]
+                except Exception:
+                    keys = []
+                models = keys if running else []
+            else:
+                models = list(prov.models()) if (prov and prov.key_ok()) else []          # a cloud service: with its key and its own list
+            names = {k: v.label for k, v in decision_wiring.de.MODELS.items()} if i == "local" else {}
+            if not models and i != first_saved:
+                continue                                       # no models, not offered (the Decisions and Providers tabs say what to set up)
+            out.append({"service": i, "shown": _DecisionsPort._name(i), "configured": bool(models), "models": [{"ai": m, "name": names.get(m, m), "payment": "unknown", "paymentWords": task_choices.PAYMENT_WORDS["unknown"]} for m in models]})
+        return {"services": out, "kinds": None, "empty": task_choices_options_empty_words(out)}
+    if task == "voice":
+        return {"services": [{"service": "Voice", "shown": "Voice on " + _VoicePort.device_label(), "configured": True, "models": _voice_picker_models()}], "kinds": None}
+    want = _wanted_kinds(task)
+    row0 = next((t for t in tc.read()["tasks"] + [tc.read()["everythingElse"]] if t["key"] == task), None)
+    row_ais = [a["ai"] for a in ([row0["first"]] + row0["backups"] if row0 else []) if a]
+    keep_ais = set(row_ais)
+    await _picker_wait_sources(row_ais, bool(retry))
+    kept_lists = await _picker_kept_lists(bool(retry))
+    try:
+        listed = (await list_models())["data"]
+    except Exception:
+        return JSONResponse({"detail": "🛑 Couldn't load models · MultiProxy couldn't load the model list."}, status_code=503)
+    for pid, names in kept_lists.items():          # a provider's own kept list replaces its "<prefix>*" placeholder or built-in rows
+        prefix = provider_model_lists.SPECS[pid].prefix
+        listed = [m for m in listed if not m["id"].startswith(prefix)] + [{"id": n} for n in names]
+    by: dict = {}
+    for m in listed:
+        ai = m["id"]
+        if ai.endswith("*"):
+            continue
+        kinds = model_kinds.BOOK.get(ai)
+        if kinds and want not in kinds:
+            continue
+        if not _program_running(ai) and ai not in keep_ais:
+            continue                                           # a program that is stopped is not offered for new picks (a saved choice keeps its row)
+        short, service = _ai_name(ai)
+        pay = _task_payment(ai)
+        by.setdefault(service, {"service": service, "shown": _service_shown(service, ai), "configured": True, "models": []})["models"].append(
+            {"ai": ai, "name": short, "payment": pay, "paymentWords": task_choices.PAYMENT_WORDS.get(pay, task_choices.PAYMENT_WORDS["unknown"])})
+    all_ids = [m["id"] for m in listed]
+    counted = {s: len(v["models"]) for s, v in by.items()}          # what each service offers by itself, before the row's own models are added
+    for ai in row_ais:          # the models the row uses now are always there to be seen and picked
+        short, service = _ai_name(ai)
+        entry = by.setdefault(service, {"service": service, "shown": _service_shown(service, ai), "configured": True, "models": []})
+        if not counted.get(service) and "why" not in entry:
+            why = _picker_why(ai, all_ids)
+            entry.update(why=why, configured=why != "nokey")
+            _picker_log(service, ai, why, len([i for i in all_ids if not i.endswith("*") and _provider_label_for(i) == service]))
+        if not any(m["ai"] == ai for m in entry["models"]):
+            pay = _task_payment(ai)
+            entry["models"].append({"ai": ai, "name": short, "payment": pay, "paymentWords": task_choices.PAYMENT_WORDS.get(pay, task_choices.PAYMENT_WORDS["unknown"])})
+    return {"services": sorted(by.values(), key=lambda x: x["shown"].lower()), "kinds": want}
+
+
+@app.post("/config/task-choices/set")
+async def task_choices_set(request: Request):
+    """{"stamp", "tasks": [..], "service", "model", "useFirst"?}: set the first choice of each task, or none of them (one task is a list of one)."""
+    body = await _json_body(request)
+    tasks = [t for t in (body.get("tasks") or ([body["task"]] if body.get("task") else [])) if isinstance(t, str)]
+    async with _task_choices_lock:
+        tc = await _task_choices_now()
+        try:
+            return await tc.write_many(tasks, body.get("service"), str(body.get("model") or ""), stamp=body.get("stamp"), use_first=bool(body.get("useFirst")))
+        except task_choices.Refused as e:
+            return _refused(e)
+
+
+async def _default_everything_else(ai: str) -> str:
+    """Set-up gave the person an AI: Everything else gets it as its first model when it has none yet (never replaces one). The line to say, or "" when nothing changed."""
+    async with _task_choices_lock:
+        return await (await _task_choices_now()).default_everything_else(ai)
+
+
+@app.post("/config/task-choices/list")
+async def task_choices_list(request: Request):
+    """{"stamp", "task", "ais": [..], "how": "turns" | "order"}: a task with more than one model, changed whole (Quick Switch's own editor): one change, one Undo entry."""
+    body = await _json_body(request)
+    async with _task_choices_lock:
+        tc = await _task_choices_now()
+        try:
+            return await tc.write_list(str(body.get("task") or ""), body.get("ais"), str(body.get("how") or "order"), stamp=body.get("stamp"))
+        except task_choices.Refused as e:
+            return _refused(e)
+
+
+@app.post("/config/task-choices/first-default")
+async def task_choices_first_default(request: Request):
+    """{"provider": "<provider id>"}: the Get started walk-through finished setting up that AI. When Everything else has no choice, it gets that provider's first chat model.
+    {"set": bool, "words": the line to show}. Nothing is set when the provider lists no model yet (so no AI, no change)."""
+    body = await _json_body(request)
+    label = _PROVIDER_SHORT.get(str(body.get("provider") or ""))
+    if not label:
+        return {"set": False, "words": ""}
+    try:
+        listed = (await list_models())["data"]
+    except Exception:
+        return {"set": False, "words": ""}
+    ai = next((m["id"] for m in listed if not m["id"].endswith("*") and model_kinds.CHAT in (model_kinds.BOOK.get(m["id"]) or [model_kinds.CHAT])
+               and _provider_label_for(m["id"]) == label), "")
+    words = await _default_everything_else(ai) if ai else ""
+    return {"set": bool(words), "words": words}
+
+
+@app.post("/config/task-choices/undo")
+async def task_choices_undo(request: Request):
+    body = await _json_body(request)
+    async with _task_choices_lock:
+        tc = await _task_choices_now()
+        try:
+            return await tc.undo_last(stamp=body.get("stamp"))
+        except task_choices.Refused as e:
+            return _refused(e)
+
+
+@app.post("/config/routing/rules-notice")
+async def routing_close_rules_notice(request: Request):
+    """The player closed the notice about the two rules that are gone: the tasks it named are not named again."""
+    keys = (await _json_body(request)).get("keys")
+    _change_routing(lambda b: routing_store.close_rules_notice(b, routing_shapes.clean_keys(keys)))
+    return await _routing_view()
+
+
 @app.post("/config/routing/replace-model")
 async def routing_replace_model(request: Request):
     """The "Use <model> instead" button on a model its provider no longer offers: every route that names `old` names `new` instead (other jobs are left alone)."""
@@ -12152,12 +15063,19 @@ async def routing_replace_model(request: Request):
         body = None
     old, new = (str(body.get("old") or "").strip(), str(body.get("new") or "").strip()) if isinstance(body, dict) else ("", "")
     if not old or not new:
-        raise HTTPException(status_code=400, detail="Send the model to replace and the one to use.")
+        raise HTTPException(status_code=400, detail="Two models needed · Send both the model to replace and the one to use.")
     cfg = _load_config()
-    cfg["routing"] = routing.clean_settings(routing_view.swap_model(routing.clean_settings(cfg.get("routing")), old, new))
+    before = routing.clean_settings(cfg.get("routing"))
+    try:
+        cfg["routing"], left = _keep_locked_tasks(before, routing.clean_settings(routing_view.swap_model(before, old, new)))
+    except task_choices.Refused as e:
+        return _refused(e)
     _save_config(cfg)
     _keepwarm_kick.set()
-    return await _routing_view()
+    view = await _routing_view()
+    if left:
+        view["lockNote"] = task_choices.left_alone_words(_changed_task_count(before, cfg["routing"]), len(left))
+    return view
 
 
 @app.post("/config/routing")
@@ -12169,12 +15087,28 @@ async def set_routing(request: Request):
     except Exception:
         body = None
     if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Send the routing settings as a JSON object.")
+        raise HTTPException(status_code=400, detail="Invalid routing format · Send the routing settings as a JSON object.")
+    if "_stamp" in body:                                   # the Routing tab sends the stamp it read: a change made since (the Quick switch card, another tab) is never overwritten
+        sent = body.pop("_stamp")
+        if sent != (await _task_choices_now()).read()["stamp"]:
+            return _refused(task_choices.Refused("stale", task_choices.STALE_WORDS))
     cfg = _load_config()
-    cfg["routing"] = routing.clean_settings(body)
+    if "everything_else" not in body:                      # a page that does not know the "Everything else" route must not wipe it
+        body = {**body, "everything_else": (cfg.get("routing") or {}).get("everything_else")}
+    before = routing.clean_settings(cfg.get("routing"))
+    body = {k: v for k, v in body.items() if k not in routing_shapes.SERVER_FIELDS}          # the 5.0 fields are only MultiProxy's to write: what is saved stays
+    body.update({k: before[k] for k in routing_shapes.SERVER_FIELDS if k in before})
+    try:
+        kept, left = _keep_locked_tasks(before, routing.clean_settings(body))
+    except task_choices.Refused as e:
+        return _refused(e)
+    cfg["routing"] = _follow_old_settings(before, kept)
     _save_config(cfg)
     _keepwarm_kick.set()                                  # a route may now start with an Ollama model (or the switch changed): look now, not in 30 s
-    return await _routing_view()
+    view = await _routing_view()
+    if left:
+        view["lockNote"] = task_choices.left_alone_words(_changed_task_count(before, cfg["routing"]), len(left))
+    return view
 
 
 # --- Share a setup as a file (2026-10-25): Settings > Share your setup. The file logic is setup_file.py; these are the dialogs and the wiring. ---
@@ -12185,17 +15119,17 @@ _setup_pending: dict = {}                       # the one list a player is looki
 def _setup_unavailable_one(part: str, listed: set, wild: tuple) -> str:
     """"" when this PC can use that model, else why not, as a plain sentence."""
     if is_remote_model(part):
-        return "It runs on another PC."
+        return "Runs on another PC."
     provider = _provider_label_for(part)
     if provider == _PROVIDER_SHORT["claude"] and not is_unclaimed_slash_model(part):
-        return "" if auth.is_ready else "You are not signed in to Claude."
+        return "" if auth.is_ready else "You aren't signed in to Claude."
     if part in listed or any(part.startswith(w) for w in wild):
         return ""
     if is_local_model(part) or is_ollama_model(part) or is_lmstudio_model(part):
-        return "You do not have this model."
+        return "You don't have this model."
     if is_unclaimed_slash_model(part):
-        return "This PC cannot use it."
-    return f"{provider} is not set up on this PC."
+        return "This PC can't use it."
+    return f"`{provider}` isn't set up on this PC."
 
 
 async def _setup_have():
@@ -12230,7 +15164,7 @@ async def setup_save():
     except setup_file.SetupError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except OSError:
-        raise HTTPException(status_code=400, detail="Could not save the file there. Pick another place.")
+        raise HTTPException(status_code=400, detail="Couldn't save file · Couldn't save the file there. Pick another place.")
     return {"saved": True}
 
 
@@ -12251,13 +15185,20 @@ async def setup_open():
     except (OSError, UnicodeDecodeError):
         raise HTTPException(status_code=400, detail=setup_file.NOT_A_SETUP)
     _refresh_job_names()
-    plan = setup_file.plan(doc, _routing_settings(), await _setup_have(), lambda ai: _ai_name(ai)[0], routing.label)
+    plan = setup_file.plan(doc, _routing_settings(), await _setup_have(), lambda ai: _ai_name(ai)[0], routing.label, lambda s: _PROVIDER_SHORT.get(s, s))
     if not plan["lines"]:
         raise HTTPException(status_code=400, detail=setup_file.NOTHING_NEW)
     token = uuid.uuid4().hex
     _setup_pending.clear()
     _setup_pending.update({"token": token, "plan": plan})
-    return {"token": token, "file": os.path.basename(path), "count": plan["count"], "lines": [{"text": ln["text"], "skip": ln["skip"], "warn": ln["warn"]} for ln in plan["lines"]]}
+    return {"token": token, "file": os.path.basename(path), "count": plan["count"], "lines": [{"text": ln["text"], "skip": ln["skip"], "warn": ln["warn"]} for ln in plan["lines"]],
+            **_setup_locked_question(setup_file.locked_jobs(plan, _routing_settings()))}
+
+
+def _setup_locked_question(held: list) -> dict:
+    """{"locked": the names of the tasks set in Routing a load would change, "lockedAsk": the question about them, or ""}."""
+    names = _locked_names(held)
+    return {"locked": names, "lockedAsk": setup_file.LOCKED_ASK.format(names=", ".join(names)) if names else ""}
 
 
 @app.post("/config/setup/apply")
@@ -12268,15 +15209,30 @@ async def setup_apply(request: Request):
     except Exception:
         body = None
     if not _setup_pending or not isinstance(body, dict) or body.get("token") != _setup_pending.get("token"):
-        raise HTTPException(status_code=400, detail="Choose the file again.")
+        raise HTTPException(status_code=400, detail="File needed · Choose the file again.")
     plan = _setup_pending["plan"]
+    held = setup_file.locked_jobs(plan, _routing_settings())
+    choice = body.get("locked")
+    if held and choice not in ("keep", "replace"):          # asked first: nothing is changed, and the list stays for the answer
+        names = _locked_names(held)
+        return _refused(task_choices.Refused("locked", setup_file.LOCKED_ASK.format(names=", ".join(names)), tasks=names, keys=held))
     _setup_pending.clear()
     try:
         setup_file.backup_file(CONFIG_FILE, os.path.dirname(CONFIG_FILE))
     except OSError:
-        raise HTTPException(status_code=400, detail="Could not back up your settings, so nothing was loaded.")
+        raise HTTPException(status_code=400, detail="Couldn't back up settings · Couldn't back up your settings, so nothing loaded.")
     cfg = _load_config()
-    cfg["routing"] = setup_file.apply(plan, routing.clean_settings(cfg.get("routing")))
+    before = routing.clean_settings(cfg.get("routing"))
+    start = before
+    if held and choice == "keep":
+        plan = {**plan, "lines": [ln for ln in plan["lines"] if ln["job"] not in held]}
+    elif held:                                          # replace: those tasks stop being set in Routing and take what the file says, all the tasks of a row together
+        members = {k: routing_store.keys_for(k, _hard_groups()) for k in held}
+        start = routing_store.unlock(before, [m for ms in members.values() for m in ms])
+        have = {(ln["job"], ln["part"]) for ln in plan["lines"]}
+        plan = {**plan, "lines": plan["lines"] + [{**ln, "job": m} for ln in plan["lines"] if ln["job"] in held for m in members[ln["job"]] if (m, ln["part"]) not in have]}
+    brought = tuple(ln["job"] for ln in plan["lines"] if ln["part"] == "task_settings" and not ln["skip"])
+    cfg["routing"] = _follow_old_settings(start, setup_file.apply(plan, start), brought)
     _save_config(cfg)
     _keepwarm_kick.set()
     return {"canUndo": True}
@@ -12284,11 +15240,777 @@ async def setup_apply(request: Request):
 
 @app.post("/config/setup/undo")
 async def setup_undo():
+    before = _routing_settings()
     if not setup_file.restore_backup(CONFIG_FILE, os.path.dirname(CONFIG_FILE)):
-        raise HTTPException(status_code=400, detail="There is nothing to undo.")
+        raise HTTPException(status_code=400, detail="Nothing to undo · There's nothing to undo.")
     _config_reader.forget()
+    # Undoing a load never changes a task set in Routing, nor what only the Routing pages save.
+    restored = _routing_settings()
+    back, _left = routing_store.keep_locked(before, restored)
+    back.update({k: before[k] for k in ("service_order", "rules_notice", "aging_s", "rest", "priority", "keep_loaded_off", "slow_handover") if k in before})          # a load never changes these
+    if routing.clean_settings(back) != restored:          # (nothing to keep: the file is left exactly as it was put back)
+        _save_routing_block(back)
     _keepwarm_kick.set()
     return {"canUndo": False}
+
+
+# --- Routing 5.0: what the new flow map and Advanced page read (routing_live.py), "Try now", and which models can be started from here ---
+_routing_counts_cache = speed_store.AnswerCache(ttl_s=3.0, still_s=20.0)
+
+
+def _courier_running(r) -> dict:
+    """{program: whether it answers right now} for the programs a Courier's last report says are installed there."""
+    return {x["id"]: x["running"] for x in other_pcs.engines_of(r.report) if x["id"] not in ("claude", "copilot")}
+
+
+def _map_state(ai: str, reachable: set, wild: list, installed: Optional[set] = None) -> str:
+    """A model's state for the map: ready, loading, stopped, offline (its device is off), unavailable (nothing can answer for it) or unknown (its device did not say)."""
+    if is_local_model(ai):
+        mid = strip_local_prefix(ai)
+        st = local_svc.state_of(mid)[0]
+        if st == "running":
+            return routing_live.READY
+        if st == "starting":
+            return routing_live.LOADING
+        return routing_live.STOPPED if mid in (installed if installed is not None else {m.id for m in local_svc.installed()}) else routing_live.UNAVAILABLE
+    m = remote_svc.match(ai) if is_remote_model(ai) else None
+    if m and m[0].online is False:
+        return routing_live.OFFLINE
+    if m and m[0].kind == "courier" and m[0].report is not None:
+        entry = next((x for x in m[0].models or [] if x.get("id") == m[1]), None)
+        return routing_live.courier_state((entry or {}).get("state") if entry else None, (entry or {}).get("program"), _courier_running(m[0]), bool(m[0].models))
+    return {"running": routing_live.READY, "loading": routing_live.LOADING, "off": routing_live.STOPPED, "unreachable": routing_live.UNAVAILABLE}.get(_task_state(ai, reachable, wild), routing_live.UNKNOWN)
+
+
+def _start_action(ai: str, state: str, installed: Optional[set] = None) -> Optional[dict]:
+    """{"url", "body"} to start a stopped model, only where MultiProxy really can: a model it runs on this PC, or one a Courier device loads. None: no button."""
+    if state not in (routing_live.STOPPED, routing_live.UNAVAILABLE):
+        return None
+    if is_local_model(ai):
+        mid = strip_local_prefix(ai)
+        have = installed if installed is not None else {m.id for m in local_svc.installed()}
+        return {"url": "/config/local-models/start", "body": {"id": mid}} if mid in have else None
+    m = remote_svc.match(ai) if is_remote_model(ai) else None
+    if not m or m[0].kind != "courier" or m[0].online is not True:
+        return None
+    entry = next((x for x in m[0].models or [] if x.get("id") == m[1]), None)
+    program = (entry or {}).get("program")
+    off = [x for x in other_pcs.engines_of(m[0].report) if x["id"] in routing_live.ON_DEMAND_WHILE_RUNNING and not x["running"]] if m[0].report else []
+    if off and program in (None, off[0]["id"]) and (entry is None or program == off[0]["id"]):
+        # the program itself is off there: starting it is what brings its models back, where the Courier can start it
+        if (entry is None and len(off) > 1) or not off[0].get("can", {}).get("start"):
+            return None
+        return {"url": "/config/other-pcs/courier/action", "body": {"id": m[0].id, "program": off[0]["id"], "action": "start", "model": ""}}
+    if not program or program in ("claude", "copilot") or entry.get("state") in ("running", "starting"):
+        return None
+    return {"url": "/config/other-pcs/courier/action", "body": {"id": m[0].id, "program": program, "action": "load", "model": m[1]}}
+
+
+def _map_trouble(key: str) -> Optional[str]:
+    """What the model's own engine says is wrong with it ("couldn't load (ran out of memory while starting)"), or None. Never a path, a code or the engine's own words."""
+    try:
+        return _trouble.clause(key) or None
+    except Exception:
+        return None
+
+
+def _map_model(ai: str, reachable: set, wild: list, installed: Optional[set] = None) -> dict:
+    name, service = _ai_name(ai)
+    key = _routing_engine.key(ai)          # (the name the engine itself rests it under)
+    state = _map_state(ai, reachable, wild, installed)
+    recent, _n = _routing_engine.first_words.ewma(key)          # measured on this PC, from its own recent requests: for the Fastest right now cards
+    until = _routing_engine.rest.until(key)
+    why = next((r["why"] for r in _routing_engine.rest.resting() if r["ai"] == key), None) if until else None
+    return {"ai": ai, "model": name, "service": service, "serviceId": _service_id(ai), "state": state,
+            "resting": {"secondsLeft": max(0, int(round(until - _routing_engine.rest.clock()))), "why": why} if until else None,
+            "trial": _routing_engine.rest.on_trial(key), "start": _start_action(ai, state, installed), "firstWord": round(recent, 1) if recent else None,
+            "trouble": _map_trouble(_engine_key(ai))}
+
+
+def _covered_by_everything_else(keys, table: dict) -> bool:
+    """Whether Everything else answers this task: it sends MultiProxy's own name (in SkyrimNet's settings, or in what it last asked for), so it is never a task where SkyrimNet
+    uses its own model name."""
+    for k in keys:
+        if any(routing.is_reserved(m) for m in (table.get(k) or {}).get("models", [])):
+            return True
+        if routing.is_reserved((task_choices.SEEN.get(k) or {}).get("model")):
+            return True
+    return False
+
+
+async def _skyrimnet_task_lists() -> tuple:
+    """(SkyrimNet's own task list with each task's choices, whether SkyrimNet is set up to use MultiProxy for any task), read from its settings (never written; names only), at most
+    every few seconds. ([], None) when it isn't linked or readable: None means it can't be told, and nothing is said then."""
+    def read() -> tuple:
+        if not skyrim_install_path:
+            return [], None
+        try:
+            setup = _read_skyrimnet_setup()
+            if setup.status != "found":
+                return [], None
+            tasks = list(setup.tasks) + ([setup.default] if setup.default else [])
+            if not setup.providers or not tasks:          # its provider list can't be read: nothing to judge by
+                return tasks, None
+            return tasks, any(m.get("onMultiProxy") for t in tasks for m in t.get("models") or [])
+        except Exception as e:
+            logger.debug(f"Routing: couldn't read SkyrimNet's task lists ({e.__class__.__name__})")
+            return [], None
+    return await poll_cache.shared("routing-skyrimnet-lists", lambda v: 5.0, lambda: asyncio.to_thread(read))
+
+
+def _heard_from_skyrimnet(within_s: float = 86400.0) -> bool:
+    """A task asked by MultiProxy's own name (or `job/<name>`) in the last day: SkyrimNet is set up to use it, whatever its settings look like from here (another computer's address, say)."""
+    now = time.time()
+    for k in task_choices.SEEN.keys():
+        got = task_choices.SEEN.get(k) or {}
+        model = str(got.get("model") or "")
+        if now - (got.get("at") or 0) < within_s and (routing.is_reserved(model) or model.lower().startswith(routing.EXPLICIT_PREFIX)):
+            return True
+    return False
+
+
+async def _routing_counts() -> Optional[dict]:
+    """routing_log.read, shared between the pages that ask and reused for a few seconds; None when the history is off or can't be read."""
+    if not ENABLE_SPEED_TRACKING:
+        return None
+    try:
+        return await _routing_counts_cache.get(("routing-counts", SPEED_HISTORY_DB), routing_log.read, SPEED_HISTORY_DB)
+    except Exception as e:
+        logger.warning(f"Routing history: couldn't read the counts ({e.__class__.__name__})")
+        return None
+
+
+def _entry_names(keys: list) -> list:
+    """The rows behind some keys by the names a player reads ("Everything else" for itself)."""
+    return _locked_names(keys)
+
+
+def _service_name(service: str) -> str:
+    """A service by the name a player reads."""
+    if service.startswith("pc:"):
+        pc = remote_svc.get(service[3:])
+        return pc.label if pc else service[3:]
+    return _PROVIDER_SHORT.get(service, service)
+
+
+def _tested_for_column(keys: list, column: dict) -> Optional[dict]:
+    """The tested settings one column offers a task (tested_settings.card for its first model that has any), or None. "defaultOn" is what applies with no saved switch."""
+    if not column["tested_there"]:
+        return None
+    for ai in column["ais"]:
+        try:
+            kind = _override_kind(ai)
+            engine = _tested_engine(kind, ai)[0]
+            for k in keys:
+                card = None if engine is None else tested_settings.card(k, ai, kind, _tested_program(kind, ai), {}, _last_sent.get(k))
+                if card and card["anyTested"]:
+                    return {"model": _ai_name(ai)[0], "family": card.get("family"), "jobName": card["jobName"], "testedOn": card["testedOn"],
+                            "rows": [{"id": r["id"], "label": r["label"], "tested": r["tested"], "evidence": r["evidence"], "recommended": r["recommended"],
+                                      "builtInAlways": r["builtInAlways"], "defaultOn": r["on"]} for r in card["rows"]]}
+        except Exception as e:
+            logger.debug(f"Routing: no tested settings for a column ({e.__class__.__name__})")
+    return None
+
+
+def _keep_for_column(settings: dict, flow: list, column: dict) -> Optional[dict]:
+    """The "Keep loaded" box of an Ollama column: whether the task keeps it loaded when it saved no choice, and what Ollama says about the model now."""
+    if not column["keeps"]:
+        return None
+    ai = next((a for a in column["ais"] if is_ollama_model(a)), None)
+    if ai is None:
+        return None
+    name = ollama_keepwarm.full_name(strip_ollama_prefix(ai))
+    default = routing_advanced.keep_default(settings, flow, name, lambda a: is_ollama_model(a) and ollama_keepwarm.full_name(strip_ollama_prefix(a)) == name)
+    card = _keepwarm.card(strip_ollama_prefix(ai), _keepwarm_plan(settings)[1])
+    return {"model": name, "default": default, "words": card["words"], "dot": card["dot"], "problem": card.get("problem", ""), "label": ollama_keepwarm.LABEL, "why": ollama_keepwarm.WHY}
+
+
+def _task_settings_view(entry: dict, settings: dict, table: dict) -> dict:
+    """Task settings for one entry: a column per service of its flow (the unsaved one when there is one), what SkyrimNet last sent, and what a task with no models saved has."""
+    keys = entry["keys"]
+    ais = entry["draft"]["ais"] if entry.get("draft") else entry["savedAis"]
+    flow = routing_store.expanded(ais, _expand_route_entry)
+    columns = []
+    for c in routing_advanced.columns(settings, keys, ais, _service_facts, _expand_route_entry):
+        columns.append({"service": c["service"], "label": _service_name(c["service"]), "positions": c["positions"], "fields": c["fields"], "values": c["values"],
+                        "tested": _tested_for_column(keys, c), "keep": _keep_for_column(settings, flow, c)})
+    sent = next((got for got in (_last_sent.get(k) for k in keys) if got), {})
+    old = routing_advanced.old_settings(settings, keys) if not entry["savedAis"] else {}
+    about, elsewhere, mine = [], {}, []
+    for k in keys:
+        info = job_names.NAMES.info(k)
+        if info.get("about"):
+            about.append({"key": k, "label": info["name"], "about": info["about"], "mod": info.get("mod") or ""})
+        row = table.get(k) or {}
+        models, provs = list(row.get("models") or []), list(row.get("providers") or [])
+        for m, pid in zip(models, provs + [None] * len(models)):
+            if routing.elsewhere_name(pid):
+                elsewhere.setdefault(routing.elsewhere_name(pid), []).append(info["name"])
+            elif not routing.is_reserved(m) and not m.lower().startswith(routing.EXPLICIT_PREFIX) and m not in mine:
+                mine.append(m)
+    return {"columns": columns, "ais": list(ais), "sent": {n: sent[n] for n in fine_tune.FIELD_NAMES if n in sent},
+            "also": [{"name": n, "value": v} for n, v in sorted(sent.items()) if n not in fine_tune.FIELD_NAMES], "hasSent": bool(sent),
+            "old": setup_file.settings_words(old) if old else "", "about": about,
+            "elsewhere": [{"provider": prov, "tasks": list(dict.fromkeys(who))} for prov, who in sorted(elsewhere.items())], "skyrimnetModels": mine}
+
+
+def _busy_view(tasks: list, settings: dict, table: dict) -> dict:
+    """"When a service is full": every waiting line two or more users share, each with its own order, and the two settings of the page."""
+    counts = _service_counts()
+    ee = next((t for t in tasks if t["id"] == routing.EVERYTHING_ELSE), None)
+    decisions = _decision_line_uses()
+    uses: dict = {}                      # service -> [user]
+
+    def add(flow: list, via: str, user: dict) -> None:
+        found: dict = {}
+        for i, ai in enumerate(flow):
+            service = _service_id(ai)
+            if service in _REQUEST_LINE_LABELS:
+                found.setdefault(service, []).append(i)
+        for service, positions in found.items():
+            uses.setdefault(service, []).append({**user, "via": via, "positions": positions if via != "skyrimnet" else []})
+    for t in tasks:
+        if t["id"] == routing.EVERYTHING_ELSE or t["away"]:
+            continue
+        user = {"id": t["id"], "keys": t["keys"], "name": " and ".join(t["labels"]) if len(t["labels"]) < 3 else ", ".join(t["labels"][:-1]) + " and " + t["labels"][-1],
+                "how": t["how"]}
+        if t["hasRoute"]:
+            add([m["ai"] for m in t["flow"]], "own", user)
+        elif t["usesEverythingElse"] and ee:
+            add([m["ai"] for m in ee["flow"]], "everything_else", {**user, "how": ee["how"]})
+        else:
+            own = []
+            for k in t["keys"]:
+                row = table.get(k) or {}
+                models, provs = list(row.get("models") or []), list(row.get("providers") or [])
+                own += [m for m, pid in zip(models, provs + [None] * len(models)) if not routing.elsewhere_name(pid) and not routing.is_reserved(m)
+                        and not m.lower().startswith(routing.EXPLICIT_PREFIX) and m not in own]
+            add(own, "skyrimnet", user)
+    for service, places in decisions.items():
+        uses.setdefault(service, []).append({"id": "decisions", "keys": ["decisions"], "name": routing.label("decisions"), "via": "own", "positions": places, "how": "order"})
+    defaults = {pid: default for _ini, pid, _label, default in _REQUEST_LINE_PROVIDERS}
+    boxes = []
+    for _ini, service, label, _default in _REQUEST_LINE_PROVIDERS:
+        users = uses.get(service) or []
+        if len(users) < 2:
+            continue
+        rows = routing_advanced.service_rows(settings, service, users)
+        boxes.append({"service": service, "label": label, **{k: counts[service][k] for k in ("limit", "running", "waiting")}, "default": defaults[service],
+                      "rows": [{k: u[k] for k in ("id", "name", "via", "positions", "how")} for u in rows], "version": routing_store.order_version(settings, service),
+                      "own": (settings.get("service_order") or {}).get(service)})
+    return {"boxes": boxes, "aging_s": settings["aging_s"], "rest": settings["rest"]}
+
+
+async def _routing_live_view(draft: Optional[dict] = None, settings_for: Optional[str] = None, busy: bool = False) -> dict:
+    """Everything the new Routing page reads, as it is now. Read only: opening it changes nothing and marks no task (except that a `job/<name>` SkyrimNet's characters
+    already ask for joins the Custom list, with no models, as one SkyrimNet sends in a request does)."""
+    _refresh_job_names()
+    try:
+        if _skyrimnet_linked():
+            _char_models.refresh_if_due()
+        _add_pending_custom()
+    except Exception:
+        pass
+
+    async def list_ais() -> list:
+        try:
+            return [{"id": m["id"], "owned_by": m.get("owned_by", ""), "kinds": model_kinds.BOOK.get(m["id"])} for m in (await list_models())["data"]]
+        except Exception as e:
+            logger.warning(f"Routing view: couldn't list the AIs ({e.__class__.__name__})")
+            return []
+    listed = await poll_cache.shared("routing-reachable", lambda v: 5.0, list_ais, stale_ok=True, max_stale=_DEVICE_VIEW_MAX_STALE)
+    reachable = {m["id"].lower() for m in listed if not m["id"].endswith("*")}
+    wild = [m["id"][:-1].lower() for m in listed if m["id"].endswith("*")]
+    settings, table, groups = _routing_settings(), _skyrimnet_job_table(), _hard_groups()
+    history = await _routing_counts()
+    sn_lists, sn_set_up = await _skyrimnet_task_lists()
+    entries = _routing_task_entries()
+    _seed_first_words()
+    installed = {m.id for m in local_svc.installed()}
+    seen_models: dict = {}                  # (a model in many flows is looked at once per read)
+
+    def model_of(ai: str) -> dict:
+        if ai not in seen_models:
+            seen_models[ai] = {**_map_model(ai, reachable, wild, installed), "gone": routing_view.gone_of(ai, listed, _ai_name, _ai_class)}
+        return dict(seen_models[ai])
+
+    def one(entry: dict, ee: Optional[dict]) -> dict:
+        keys, is_ee = entry["keys"], entry["id"] == routing.EVERYTHING_ELSE
+        setup = routing_store.setup_of(settings, keys)
+        route = routing_store.entry_route(settings, keys)
+        saved = routing_store.expanded((route or {}).get("ais"), _expand_route_entry)          # the saved list as it is: a model in it twice is shown twice
+        flow, first_at = [], {}
+        for i, a in enumerate(saved):
+            same = _routing_engine.key(a)
+            flow.append({**model_of(a), "duplicateOf": first_at.get(same)})
+            first_at.setdefault(same, i)
+        state = routing_live.flow_state(setup["how"], flow)
+        next_pick = None
+        if route and setup["how"] == "fastest":          # the model the next request would ask first (looking changes nothing)
+            first = _routing_engine.order(entry["id"], route, settings, expand=_expand_route_entry, advance=False)[0].ai
+            next_pick = saved.index(first) if first in saved else None
+        counts = routing_log.summarize(history["rows"], keys) if history is not None else None
+        asked = any(task_choices.SEEN.get(k) for k in keys) or bool(counts and (counts["week"]["total"] or counts["week"]["unanswered"]))
+        is_custom = routing.is_custom(entry["id"])
+        covered = not flow and not is_ee and not is_custom and ee is not None and bool(ee["flow"]) and _covered_by_everything_else(keys, table)
+        backup = bool(counts and counts["backupUsedToday"])
+        if covered:                              # it has no flow of its own: what can answer it is Everything else's
+            state = {k: ee[k] for k in ("standingIn", "skippingResting", "allResting", "nothingCanAnswer")}
+            dot = ee["dot"]
+            word = ee["word"] if ee["nothingCanAnswer"] else routing_live.WORD_EVERYTHING_ELSE
+        else:
+            dot, word = routing_live.dot_and_word(models=flow, state=state, backup_used=backup, seen=asked or (is_ee and history is None))
+        return {"nextPick": next_pick, "id": entry["id"], "keys": keys, "labels": ["Everything else"] if is_ee else [routing.label(k) for k in keys], "away": entry["away"],
+                "hasRoute": setup["hasRoute"], "setInRouting": setup["setInRouting"], "version": setup["version"], "how": setup["how"], "slow_limit_s": setup["slow_limit_s"],
+                "flow": flow, "usesEverythingElse": covered, "dot": dot, "word": word, **state,
+                **({"custom": _custom_view(entry["id"], settings, bool(flow))} if is_custom else {}),
+                "plainNames": {} if is_ee or is_custom else {k: n for k, n in ((k, _plain_name_note(k)) for k in keys) if n},
+                "savedAis": list((route or {}).get("ais") or []), "hasTaskSettings": bool(setup["setInRouting"] and setup["taskSettings"]),
+                "changed": routing_advanced.changed(settings, keys, _service_facts, _expand_route_entry),
+                "counts": None if counts is None else {"today": counts["today"], "week": counts["week"]},
+                "skyrimnetChoices": [] if is_ee else routing_live.skyrimnet_choices(sn_lists, keys, routing.label)}
+    ee_entry = one(entries[-1], None)
+    tasks = [one(e, ee_entry) for e in entries[:-1]] + [ee_entry]
+
+    def preview(entry_id: str) -> dict:
+        """The map for a list that is not saved: the same states and rules as a saved one."""
+        flow, first_at = [], {}
+        ais = routing_store.expanded(draft["ais"], _expand_route_entry)
+        for i, a in enumerate(ais):
+            same = _routing_engine.key(a)
+            flow.append({**model_of(a), "duplicateOf": first_at.get(same)})
+            first_at.setdefault(same, i)
+        state = routing_live.flow_state(draft["how"], flow)
+        pick = None
+        if ais and draft["how"] == "fastest":
+            first = _routing_engine.order(entry_id, {"ais": ais, "how": "fastest", "slow_limit_s": None}, settings, expand=_expand_route_entry, advance=False)[0].ai
+            pick = ais.index(first) if first in ais else None
+        return {"how": draft["how"], "ais": draft["ais"], "flow": flow, "nextPick": pick, **state}
+    if draft:
+        for t in tasks:
+            if draft["task"] == t["id"] or draft["task"] in t["keys"]:
+                t["draft"] = preview(t["id"])
+    if settings_for:
+        for t in tasks:
+            if settings_for == t["id"] or settings_for in t["keys"]:
+                t["settings"] = _task_settings_view(t, settings, table)
+    since = history["since"] if history else None
+    return {"history": history is not None, "countsSince": since,
+            "countsStartedInside": {"today": bool(since and since > history["midnight"]), "week": bool(since and since > history["weekStart"])} if history else {"today": False, "week": False},
+            "tasks": tasks, "hows": [{"id": h, "label": routing.HOW_LABELS[h]} for h in routing.HOWS], "services": _service_counts(), "moveUpSeconds": settings["aging_s"],
+            "rest": settings["rest"], "skyrimnetNotSetUp": sn_set_up is False and not _heard_from_skyrimnet(), "rulesNotice": _rules_notice(settings),
+            "moveLine": _routing_move_result.get("line") or None, "undo": _undo_offered(settings), "maxModels": routing_store.MAX_ADD,
+            "nameClashes": task_choices.name_clashes(_skyrimnet_job_table()),          # two SkyrimNet tasks sending one MultiProxy name: the entry's amber line (routing_map_ui.fmNotesHtml)
+            "routingPresets": routing_presets.bar(_routing_preset_book(), settings),
+            "fields": routing_advanced.field_specs(), "presetFlag": await asyncio.to_thread(_preset_flag), **({"busy": _busy_view(tasks, settings, table)} if busy else {})}
+
+
+def _routing_preset_book() -> "routing_store.RoutingPresetBook":
+    return routing_store.RoutingPresetBook(_ROUTING_PRESETS_FILE)
+
+
+def _undo_offered(settings: dict) -> Optional[dict]:
+    step = _routing_undo.offered(settings)
+    if not step:
+        return None
+    return {"id": step["id"], "kind": step["kind"], "names": _entry_names(step["keys"]), **({"preset": step.get("preset") or ""} if step["kind"] == "preset" else {})}
+
+
+@app.get("/config/routing/live")
+async def get_routing_live(request: Request):
+    """The map's read. With `task`, `how` and one `draft` per model, that entry also carries `draft`: how the map looks for changes not saved yet. Read only."""
+    q = request.query_params
+    draft = None
+    if q.get("task") and q.get("how") in routing.HOWS:
+        draft = {"task": q.get("task"), "how": q.get("how"), "ais": [a.strip()[:400] for a in q.getlist("draft") if a.strip()][:64]}
+    return await _routing_live_view(draft, settings_for=q.get("settings"), busy=q.get("busy") == "1")
+
+
+# --- The Routing pages' own writes, Routing presets among them (design/routing-5-0-spec.md 4, 5, 8 and 9). The only ones that change a task set in Routing. -------------
+def _routing_entry_keys(task) -> list:
+    """The keys one entry of the Routing pages stands for; raises Refused for a name that is no task there."""
+    if isinstance(task, str):
+        for e in _routing_task_entries():
+            if task == e["id"] or task in e["keys"]:
+                return list(e["keys"])
+    raise task_choices.Refused("unknown-task", "Task not found · SkyrimNet doesn't have that task.")
+
+
+def _after_routing_page_change(keys: list, block: dict) -> None:
+    """The older Undo buttons (Quick Switch's, "Undo the last load") are brought up to date, so neither takes back what was just done in Routing."""
+    if not keys:                                            # no task's setup changed (a waiting order, the resting rule)
+        return
+    try:
+        _task_choices([]).after_routing_change(keys, block)
+        setup_file.note_routing_change(os.path.dirname(CONFIG_FILE), keys, block)
+    except Exception as e:                                  # the save itself is done: never a reason to say it failed
+        logger.warning(f"Routing: couldn't bring an older Undo up to date ({e.__class__.__name__})")
+
+
+async def _routing_page_write(work, *, undo_extra: Optional[dict] = None, then=None, **read) -> Response:
+    """One write from the Routing pages, in the same line as every Quick Switch change (so neither overwrites the other). `work(block) -> (new block, keys changed, undo)`:
+    `undo` is None, "clear", or the kind of a new Undo step. `undo_extra`: what else that step keeps (`work` may fill it). `then(new block)` runs once the save is done,
+    before any other change. Answers with the map's read; a refused write changes nothing."""
+    async with _task_choices_lock:
+        seen: dict = {}
+
+        def change(block: dict) -> dict:
+            new, keys, undo = work(block)
+            new = routing.clean_settings(new)
+            seen.update(before=block, new=new, keys=keys, undo=undo)
+            return new
+        try:
+            _change_routing(change)
+        except task_choices.Refused as e:
+            return _refused(e)
+        if seen["undo"] == "clear":
+            _routing_undo.clear()
+        elif seen["undo"]:
+            try:
+                _routing_undo.save(seen["undo"], seen["keys"], seen["before"], seen["new"], undo_extra)
+            except OSError as e:
+                logger.warning(f"Routing: couldn't keep the Undo step ({e.__class__.__name__})")
+        _after_routing_page_change(seen["keys"], seen["new"])
+        if then:
+            then(seen["new"])
+    return JSONResponse(await _routing_live_view(**read))
+
+
+def _stale_unless(block: dict, keys: list, version) -> None:
+    if not isinstance(version, str) or version != routing_store.setup_version(block, keys):
+        raise task_choices.Refused("stale", task_choices.STALE_WORDS)
+
+
+@app.post("/config/routing/task")
+async def routing_save_task(request: Request):
+    """Save on the flow map or Task settings: {task, version, ais, how, slow_limit_s, task_settings?: {service: {setting: value}}} (a service sent has exactly those settings;
+    one left out keeps what applies to it now). The task becomes set in Routing. All of it or nothing; refused when the saved setup moved on."""
+    body = await _json_body(request)
+
+    def work(block: dict):
+        keys = _routing_entry_keys(body.get("task"))
+        wrong = routing_advanced.bad_setting(body.get("task_settings"))
+        if wrong:
+            raise task_choices.Refused("bad-choice", wrong)
+        new = routing_store.save_setup(block, keys, version=body.get("version"), ais=body.get("ais"), how=body.get("how"), slow_limit_s=body.get("slow_limit_s"),
+                                       task_settings=body.get("task_settings"), facts=_service_facts, expand=_expand_route_entry, resolve=_engine_key)
+        return new, keys, None
+    return await _routing_page_write(work, settings_for=body.get("task") if body.get("task_settings") is not None else None)
+
+
+NO_OWN_ROUTE_WORDS = "No saved models · This task has no saved models of its own."          # (Gemini, 2026-12-04: a plain status, shown on the error line it always used)
+
+# --- Custom routes (routing_custom.py): check a name as it is typed, make one, rename one, delete one ------------------------------------------------------------------
+CUSTOM_WORDS = {"builtin": "Name already reserved · That name is used by a built-in task.", "taken": "Name already in use · That name is already in use.",
+                "chars": "Invalid characters in name · Use letters, numbers, and dashes only.", "empty": "Name needed", "unknown": "Custom route not found · That custom route is gone.",
+                "full": "Too many custom routes · You've reached the limit for custom routes.", "start": "Starting choice needed · Pick what to start with."}          # (Gemini, 2026-12-04)
+
+
+def _custom_refused(e: "routing_custom.Refused") -> "task_choices.Refused":
+    return task_choices.Refused(e.code, CUSTOM_WORDS.get(e.code, "Action not allowed"))
+
+
+@app.get("/config/routing/custom/check")
+async def routing_custom_check(request: Request):
+    """{name: cleaned, problem: "" | "empty" | "chars" | "builtin" | "taken"} for what is typed in the New custom route or Rename box (`key`: the route being renamed). Read only."""
+    q = request.query_params
+    name, problem = routing_custom.check(_routing_settings(), q.get("name") or "", _skyrimnet_job_table(), keep_key=q.get("key") or None)
+    return {"name": name, "problem": problem}
+
+
+@app.post("/config/routing/custom/new")
+async def routing_custom_new(request: Request):
+    """{name, start}: a new custom route; `start` is a task's id whose models it starts with, "empty" for none, absent for Dialogue's. Answers with the map's read and `made`."""
+    body = await _json_body(request)
+    made: dict = {}
+
+    def work(block: dict):
+        try:
+            new, key = routing_custom.make(block, body.get("name"), body.get("start"), _skyrimnet_job_table(), _hard_groups())
+        except routing_custom.Refused as e:
+            raise _custom_refused(e)
+        made["key"] = key
+        return new, [], None          # (no task of Quick Switch changed)
+    resp = await _routing_page_write(work)
+    if made.get("key") and resp.status_code == 200:
+        data = json.loads(resp.body)
+        data["made"] = made["key"]
+        return JSONResponse(data)
+    return resp
+
+
+@app.post("/config/routing/custom/rename")
+async def routing_custom_rename(request: Request):
+    """{task: the custom route's key, name}: only its name changes (its models, settings and history stay with it)."""
+    body = await _json_body(request)
+
+    def work(block: dict):
+        try:
+            return routing_custom.rename(block, str(body.get("task") or ""), body.get("name"), _skyrimnet_job_table()), [], None
+        except routing_custom.Refused as e:
+            raise _custom_refused(e)
+    return await _routing_page_write(work)
+
+
+@app.post("/config/routing/custom/delete")
+async def routing_custom_delete(request: Request):
+    """{task: the custom route's key}: the route and everything saved under it go. Characters still asking for it are answered like Dialogue."""
+    body = await _json_body(request)
+
+    def work(block: dict):
+        try:
+            return routing_custom.delete(block, str(body.get("task") or "")), [], None
+        except routing_custom.Refused as e:
+            raise _custom_refused(e)
+    return await _routing_page_write(work)
+
+
+@app.post("/config/routing/forget")
+async def routing_forget_route(request: Request):
+    """"Go back to SkyrimNet's model name": {task, version}. A task that is not set in Routing loses its saved models, so SkyrimNet's own model name answers it again. One Undo."""
+    body = await _json_body(request)
+
+    def work(block: dict):
+        keys = _routing_entry_keys(body.get("task"))
+        _stale_unless(block, keys, body.get("version"))
+        if routing_store.is_set_in_routing(block, keys):
+            raise task_choices.Refused("locked", "Set in Routing · Switch this task back to **Quick Switch** first.")
+        if keys == [routing.EVERYTHING_ELSE] or not routing_store.entry_route(block, keys):
+            raise task_choices.Refused("bad-choice", NO_OWN_ROUTE_WORDS)
+        new = {**block, "routes": {k: v for k, v in (block.get("routes") or {}).items() if k not in keys}}
+        return new, keys, "forget"
+    return await _routing_page_write(work)
+
+
+@app.post("/config/routing/forget-settings")
+async def routing_forget_settings(request: Request):
+    """{task, version}: remove the task settings of a task that has no models of its own saved (they come from before 5.0 and have no column to be changed in). One Undo."""
+    body = await _json_body(request)
+
+    def work(block: dict):
+        keys = _routing_entry_keys(body.get("task"))
+        _stale_unless(block, keys, body.get("version"))
+        if routing_store.entry_route(block, keys) or not routing_advanced.old_settings(block, keys):
+            raise task_choices.Refused("bad-choice", "No settings to remove · There are no saved settings to remove.")
+        new = {**block, **{name: {k: v for k, v in (block.get(name) or {}).items() if k not in keys} for name in ("overrides", "tested", "task_settings")}}
+        return new, keys, "settings-removed"
+    return await _routing_page_write(work, settings_for=body.get("task"))
+
+
+# --- Busy and failing: each change is saved at once, and carries what the page saw so it never overwrites a newer one -----------------------------------------------
+@app.post("/config/routing/service-order")
+async def routing_service_order(request: Request):
+    """One service's waiting order, only that service: {service, version, tasks: [task ids, in the new order]} from a drag, or {service, version, restore: [keys] or null}
+    to put back exactly what was there before (Undo; null: no order of its own)."""
+    body = await _json_body(request)
+    service = body.get("service")
+
+    def work(block: dict):
+        if service not in _REQUEST_LINE_LABELS:
+            raise task_choices.Refused("bad-choice", "No waiting line · That service has no waiting line.")
+        if "restore" in body:
+            before = body.get("restore")
+            order = routing_shapes.clean_keys(before) if isinstance(before, list) else None
+            return routing_advanced.put_service_order(block, service, order or None, body.get("version")), [], None
+        tasks = body.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            raise task_choices.Refused("bad-choice", routing_store.BAD_RULE_WORDS)
+        keys = [k for t in tasks for k in (("decisions",) if t == "decisions" else _routing_entry_keys(t))]
+        return routing_advanced.put_service_order(block, service, routing_advanced.reordered(block, service, keys), body.get("version")), [], None
+    return await _routing_page_write(work, busy=True)
+
+
+MAX_REQUESTS_AT_ONCE = 999
+LIMIT_WORDS = "Number out of range · Type a whole number from 1 to 999."
+
+
+@app.post("/config/routing/limit")
+async def routing_request_limit(request: Request):
+    """"Requests at once" for one service, live: {service, limit (0 = No limit), expect (the limit the page showed)}. Running requests finish; No limit lets everyone waiting in."""
+    body = await _json_body(request)
+    service, limit = body.get("service"), body.get("limit")
+    if service not in _REQUEST_LINE_LABELS or isinstance(limit, bool) or not isinstance(limit, int) or not 0 <= limit <= MAX_REQUESTS_AT_ONCE:
+        return _refused(task_choices.Refused("bad-choice", LIMIT_WORDS))
+    if REQUEST_LIMITS.get(service, 0) != body.get("expect"):          # (no await between this check and the change: two pages can't both pass it)
+        return _refused(task_choices.Refused("stale", task_choices.STALE_WORDS))
+    REQUEST_LIMITS[service] = limit
+    _ini_set("Concurrency", next(ini for ini, pid, _l, _d in _REQUEST_LINE_PROVIDERS if pid == service), str(limit))
+    _apply_request_limits()
+    logger.info(f"Request limits changed: {{'{service}': {limit}}}")
+    return JSONResponse(await _routing_live_view(busy=True))
+
+
+@app.post("/config/routing/busy")
+async def routing_busy_settings(request: Request):
+    """"Move a waiting task up one place every" and the resting rule, saved at once: {aging_s? , rest?: {failures, within_s, for_s}, expect: {the same, as the page showed them}}."""
+    body = await _json_body(request)
+    expect = body.get("expect") if isinstance(body.get("expect"), dict) else {}
+    changes = {k: body[k] for k in ("aging_s", "rest") if k in body}
+
+    def work(block: dict):
+        if not changes:
+            raise task_choices.Refused("bad-choice", routing_store.BAD_RULE_WORDS)
+        if any(block.get(k) != expect.get(k) for k in changes):
+            raise task_choices.Refused("stale", task_choices.STALE_WORDS)
+        new = routing.clean_settings({**block, **changes})
+        if any(new.get(k) != v for k, v in changes.items()):          # a value the program would change is not what the player chose
+            raise task_choices.Refused("bad-choice", routing_store.BAD_RULE_WORDS)
+        return new, [], None
+    return await _routing_page_write(work, busy=True)
+
+
+@app.post("/config/routing/copy")
+async def routing_copy_flow(request: Request):
+    """Copy flow to other tasks: {from, version, to: {task: version}}. The saved models, rule and slow limit; one Undo for all of them."""
+    body = await _json_body(request)
+    to = body.get("to") if isinstance(body.get("to"), dict) else {}
+
+    def work(block: dict):
+        source = _routing_entry_keys(body.get("from"))
+        _stale_unless(block, source, body.get("version"))
+        targets = []
+        for task, version in to.items():
+            keys = _routing_entry_keys(task)
+            if keys == source or keys in targets:
+                continue
+            _stale_unless(block, keys, version)
+            targets.append(keys)
+        if not targets:
+            raise task_choices.Refused("unknown-task", "No tasks selected · Choose at least one task.")
+        new = routing_store.copy_flow(block, source, targets, facts=_service_facts, expand=_expand_route_entry, resolve=_engine_key)
+        return new, [k for keys in targets for k in keys], "copy"
+    return await _routing_page_write(work)
+
+
+@app.post("/config/routing/switch-back")
+async def routing_switch_back(request: Request):
+    """{task, version}: one task goes back to Quick Switch. {all: true, tasks: {task: version}}: every task set in Routing (the list the player was asked about; refused when
+    it is no longer that list). One Undo brings everything back."""
+    body = await _json_body(request)
+
+    def work(block: dict):
+        if body.get("all") is True:
+            asked = body.get("tasks") if isinstance(body.get("tasks"), dict) else {}
+            entries = [_routing_entry_keys(t) for t in asked]
+            marked = routing_store.locked_keys(block)
+            if not asked or {k for keys in entries for k in keys if k in marked} != marked:
+                raise task_choices.Refused("stale", task_choices.STALE_WORDS)
+            for task, keys in zip(asked, entries):
+                _stale_unless(block, keys, asked[task])
+            kind = "switch-all"
+        else:
+            entries = [_routing_entry_keys(body.get("task"))]
+            _stale_unless(block, entries[0], body.get("version"))
+            kind = "switch-back"
+        new = block
+        for keys in entries:
+            new = routing_store.switch_back(new, keys, _expand_route_entry)
+        return new, [k for keys in entries for k in keys], kind
+    return await _routing_page_write(work)
+
+
+@app.post("/config/routing/undo")
+async def routing_undo_step(request: Request):
+    """{id}: put back what the last Switch back, Switch all back, Copy flow or Routing preset changed. Refused once any of those tasks has been changed since."""
+    body = await _json_body(request)
+    step: dict = {}
+
+    def work(block: dict):
+        step.update(_routing_undo.load() or {})
+        new, keys = _routing_undo.undo(block, str(body.get("id") or ""))
+        return new, keys, "clear"
+
+    def then(_new: dict):
+        if step.get("kind") == "preset":          # the bar names the preset that was in use before
+            _keep_current_preset(step.get("was"))
+    return await _routing_page_write(work, then=then)
+
+
+# --- Routing presets (spec 9; routing_presets.py) ------------------------------------------------------------------------------------------------------------------
+def _keep_current_preset(current: Optional[dict]) -> None:
+    try:
+        routing_presets.set_current(_routing_preset_book(), current)
+    except OSError as e:                      # the tasks are saved: only the name on the bar is lost
+        logger.warning(f"Routing: couldn't keep which preset is in use ({e.__class__.__name__})")
+
+
+def _preset_check_view(preset: dict, plan: dict) -> dict:
+    """What the player is told before a preset is used: the tasks it sets, and every model that is not there now and what happens to its task."""
+    missing = []
+    for m in plan["missing"]:
+        model, service = _ai_name(m["ai"])
+        missing.append({"task": ", ".join(_entry_names(m["keys"])), "model": model, "service": service, "words": m["words"],
+                        "result": routing_presets.STAYS if m["stays"] else routing_presets.LEFT_OUT})
+    return {"id": preset["id"], "name": preset["name"], "version": plan["version"], "sets": _entry_names([k for e in plan["entries"] for k in e["keys"]]), "missing": missing,
+            "canUse": bool(plan["entries"])}
+
+
+@app.post("/config/routing/presets/{action}")
+async def routing_presets_act(action: str, request: Request):
+    """save {name, replace?} | update {id} | rename {id, name, replace?} | copy {id} | delete {id}: answer {"routingPresets": the bar}.
+    check {id}: what using it would do (nothing changes). use {id, version (from check), rest?}: puts the whole preset in with one save and one Undo, and answers with the
+    map's read; refused as "stale" when anything the check looked at has changed, and as "missing" while a model is missing and `rest` is not true."""
+    body = await _json_body(request)
+    if action not in ("save", "update", "rename", "copy", "delete", "check", "use"):
+        raise HTTPException(status_code=404, detail="🛑 Action not recognized · That isn't a valid preset action.")
+    pid = str(body.get("id") or "")
+    book = _routing_preset_book()
+    if action in ("check", "use"):
+        avail = await _model_availability()
+    if action == "use":
+        undo_extra: dict = {}
+        used: dict = {}
+
+        def work(block: dict):
+            data = book.load()
+            preset = routing_presets.find(data, pid)
+            plan = routing_presets.plan(preset, block, _hard_groups(), avail, _expand_route_entry)
+            if body.get("version") != plan["version"]:
+                raise task_choices.Refused("stale", task_choices.STALE_WORDS)
+            if plan["missing"] and body.get("rest") is not True:
+                raise task_choices.Refused("missing", routing_presets.WORDS["missing"])
+            if not plan["entries"]:
+                raise task_choices.Refused("nothing-to-use", routing_presets.WORDS["nothingToUse"])
+            new, keys = routing_presets.apply_plan(block, plan["entries"], plan.get("addCustom") or ())
+            undo_extra.update(preset=preset["name"], was=data["current"])
+            used.update(partial=bool(plan["missing"]))
+            return new, keys, "preset" if keys else None          # (nothing really changed: the Undo there was stays)
+
+        def then(new: dict):
+            _keep_current_preset({"id": pid, "baseline": routing_presets.snapshot(new), "partial": used["partial"]})
+        return await _routing_page_write(work, undo_extra=undo_extra, then=then)
+    async with _task_choices_lock:          # none of these changes a task: they only read the saved setups and write the presets file
+        try:
+            block = _routing_settings()
+            if action == "check":
+                preset = routing_presets.find(book.load(), pid)
+                return _preset_check_view(preset, routing_presets.plan(preset, block, _hard_groups(), avail, _expand_route_entry))
+            name, replace = body.get("name") if isinstance(body.get("name"), str) else "", body.get("replace") is True
+            if action == "save":
+                routing_presets.save_new(book, name, block, replace, uuid.uuid4().hex[:12], time.time())
+            elif action == "update":
+                routing_presets.update(book, pid, block, time.time())
+            elif action == "rename":
+                routing_presets.rename(book, pid, name, replace)
+            elif action == "copy":
+                routing_presets.copy(book, pid, uuid.uuid4().hex[:12], time.time())
+            else:
+                routing_presets.delete(book, pid)
+        except task_choices.Refused as e:
+            return _refused(e)
+        return {"routingPresets": routing_presets.bar(book, block)}
+
+
+@app.post("/config/routing/try-now")
+async def routing_try_now(request: Request):
+    """"Try now": end one model's rest, for every task. One request tries it first; the rest pass it by until it has answered, so a model that is still broken is not rushed."""
+    ai = str((await _json_body(request)).get("model") or "").strip()
+    if not ai:
+        raise HTTPException(status_code=400, detail="Model needed · Send the model to try.")
+    ended = _routing_engine.rest.end_early(_routing_engine.key(ai))
+    if ended:
+        logger.info(f"routing: {_ai_name(ai)[0]} will be tried again now (its rest was ended)")
+    return {"ended": ended, **await _routing_live_view()}
 
 
 @app.get("/routing/status")
@@ -12320,17 +16042,27 @@ async def _engine_is_loaded(ai: str) -> Optional[bool]:
 
 
 async def _route_test_once(request: Request, job_key: str) -> dict:
-    """One short streamed request for a job, sent through its route exactly as SkyrimNet's would be. -> {"ok", "firstWord", "total", "who" (provider and model that answered), "skipped", "error", "note"}."""
+    """One short streamed request through a task's saved flow, as SkyrimNet's would go, marked as a test: it is left out of every count, never rests a model, never moves a Take
+    turns position or the recent speed figures, and uses the real model. -> {"ok", "firstWord", "total", "who" (provider and model that answered), "skipped", "error", "note"}."""
     rid = uuid.uuid4().hex[:8]
-    _begin_request(request, rid, "chat", (), count=False)
+    rec = _begin_request(request, rid, "chat", (), count=False)
+    rec.test = True
     picture = job_key in routing.IMAGE_JOBS          # a Vision job is tested with a known picture, and counts only when the answer names what is in it (vision_test.py)
     req = ChatRequest(model="job/" + job_key, messages=[ChatMessage(role="user", content=vision_test.message_content() if picture else ROUTE_TEST_MESSAGE)], stream=True,
                       max_tokens=150 if picture else 60)
+    settings = _routing_settings()                    # (the saved flow as it is now: the test keeps it, like any request)
+    keys = routing_store.keys_for(job_key, _hard_groups())
+    route = routing_store.entry_route(settings, keys)
+    found = routing.Recognition((job_key,), routing.HOW_NAME, True)
+    rec.job_key, rec.job_how = job_key, routing.HOW_NAME
+    rec.job = "Everything else" if job_key == routing.EVERYTHING_ELSE else routing.label(job_key)
+    rec.queue_keys, rec.queue_rank, rec.queue_aging_s = (job_key,), routing.priority_rank(settings, job_key), settings["aging_s"]
+    _note_setup(rec, settings, found, job_key)
     t0 = time.time()
     first = None
     words = ""
     try:
-        result = await _chat_completions_impl(req, request, rid)
+        result = await _answer_by_route(_RoutePlan(found, route, job_key, settings), req, request, rid)
         body = getattr(result, "body_iterator", None)
         if body is None:
             words = (((result or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
@@ -12341,16 +16073,14 @@ async def _route_test_once(request: Request, job_key: str) -> dict:
                     first = first if first is not None else time.time() - t0
                     words += piece
     except (HTTPException, _ClientGone) as e:
-        rec = request_facts.current()
         return {"ok": False, "total": time.time() - t0, "error": str(e.detail) if isinstance(e, HTTPException) else "", "note": _fail_note(e),
-                "skipped": list(rec.skipped) if rec is not None else []}
+                "skipped": list(rec.skipped), "notes": dict(rec.test_notes)}
     finally:
         _in_flight.leave(rid)
-    rec = request_facts.current()
-    who = " ".join(x for x in (getattr(rec, "provider", None), getattr(rec, "model", None)) if x)
+    who = " ".join(x for x in (rec.provider, rec.model) if x)
     unseen = picture and bool(words.strip()) and not vision_test.saw_picture(words)
-    return {"ok": bool(words.strip()) and not unseen, "unseen": unseen, "firstWord": first, "total": time.time() - t0, "who": who, "skipped": list(rec.skipped) if rec is not None else [],
-            "error": "", "note": None}
+    return {"ok": bool(words.strip()) and not unseen, "unseen": unseen, "firstWord": first, "total": time.time() - t0, "who": who, "skipped": list(rec.skipped),
+            "error": "", "note": None, "notes": dict(rec.test_notes)}
 
 
 def _secs_text(seconds: float) -> str:
@@ -12369,10 +16099,13 @@ async def test_route(request: Request):
     key = str((body or {}).get("job") or "") if isinstance(body, dict) else ""
     settings = _routing_settings()
     group = next((g for g in _hard_groups() if key in g), None) or (key,)          # jobs that can't be told apart share the first route any of them has
-    route, key = routing.route_for(settings, group) if key else (None, None)
+    if key == routing.EVERYTHING_ELSE:
+        route = settings.get("everything_else")
+    else:
+        route, key = routing.route_for(settings, group) if key else (None, None)
     if route is None:
-        return {"ok": False, "line": "Set a route for this job first.", "seconds": 0}
-    cands = _routing_engine.order(key, route, settings, expand=_expand_route_entry)
+        return {"ok": False, "line": "No route set · Set a route for this job first.", "seconds": 0}
+    cands = _routing_engine.order(key, route, settings, expand=_expand_route_entry, advance=False)
     first_ai = cands[0].ai if cands else None
     cold = (await _engine_is_loaded(first_ai) is False) if first_ai else False
     token = _wait_budget.set(engine_trouble.TEST_PATIENCE_S)
@@ -12390,11 +16123,13 @@ async def test_route(request: Request):
 def _route_test_line(one: dict, loaded_in: Optional[float], first_ai: Optional[str]) -> str:
     """The one line the Test button shows (every part is a plain sentence: no path, number from an error or raw error text)."""
     if one.get("unseen"):
-        return f"{vision_test.LINE_NOT_SEEN} {vision_test.HINT_NOT_SEEN}"
-    passed = []
+        return f"{vision_test.LINE_NOT_SEEN} {vision_test.HINT_NOT_SEEN.split(' · ', 1)[1]}"          # (one line: its lead-in, then both sentences)
+    passed = []                                                            # (lead-in, details) for each model passed over (Gemini, 2026-12-04)
+    notes = one.get("notes") or {}
     for ai, _why in one.get("skipped") or []:
-        clause = _trouble.clause(_engine_key(ai))
-        passed.append(f"{_provider_label_for(ai)} {_resolve_model_name(ai)}" + (f": {clause}" if clause else " didn't answer") + ".")
+        clause = notes.get(_engine_key(ai)) or _trouble.clause(_engine_key(ai))
+        who = f"`{_provider_label_for(ai)}` `{_resolve_model_name(ai)}`"
+        passed.append(("Model skipped", f"{who}: {clause}.") if clause else ("Model didn't answer", f"{who} didn't answer."))
     if one["ok"]:
         line = f"Answered by {one['who']} in {_secs_text(one['total'])}"
         if one.get("firstWord") is not None:
@@ -12403,15 +16138,15 @@ def _route_test_line(one: dict, loaded_in: Optional[float], first_ai: Optional[s
         if loaded_in is not None:
             line = f"{one['who']} loaded in {_secs_text(loaded_in)}. Its next reply took {_secs_text(one['total'])}" + (
                 f" (first word after {_secs_text(one['firstWord'])})." if one.get("firstWord") is not None else ".")
-        return " ".join([line] + passed)
+        return " ".join([line] + [f"{lead} · {words}" for lead, words in passed])          # (the screen draws each "Lead-in · details" after the answer as its own warning words)
     if passed:
-        return "Nothing answered. " + " ".join(passed)
-    clause = _trouble.clause(_engine_key(first_ai)) if first_ai else None
+        return "Nothing answered · " + " ".join(words for _lead, words in passed)
+    clause = (notes.get(_engine_key(first_ai)) or _trouble.clause(_engine_key(first_ai))) if first_ai else None
     if clause:
-        return f"Nothing answered. {_provider_label_for(first_ai)} {_resolve_model_name(first_ai)}: {clause}."
+        return f"Nothing answered · `{_provider_label_for(first_ai)}` `{_resolve_model_name(first_ai)}`: {clause}."
     if one.get("error"):
-        return "Nothing answered: " + str(one["error"])[:200].rstrip(". ") + "."
-    return "Nothing answered, and no reason came back."
+        return "Nothing answered · " + str(one["error"])[:200].rstrip(". ") + "."
+    return "Nothing answered · No model answered, and no reason came back."
 
 
 def _last_known_voice(r) -> Optional[dict]:
@@ -12430,12 +16165,19 @@ def _last_known_voice(r) -> Optional[dict]:
 async def other_pcs_state(refresh: bool = False):
     if refresh:
         await remote_svc.poll_all()
+    unused = set()                    # the offline devices that run nothing in use: their card's dot is grey (overview.pc_in_use, the Overview's own rule)
+    offline = [r.id for r in remote_svc.all() if r.online is False]
+    if offline:
+        in_use_keys = await asyncio.to_thread(_overview_in_use)
+        voice = _overview_service(voice_handles.routed or voice_handles.engine) or {}
+        decisions = _overview_service(decision_handles.active()) or {}
+        unused = {i for i in offline if not overview.pc_in_use(i, in_use_keys, decisions.get("pc") if decisions.get("installed") else None, voice.get("pc"))}
     return {
         "newCodeConfirm": other_pcs.NEW_CODE_CONFIRM,
         "backup": _backup_state(),
         "gamingModels": model_sender.gaming_models(),
         "ollamaCatalog": model_matches.ollama_names(local_models.CATALOG),
-        "servers": [{**r.to_json(), "coveredBy": _backup_model() if r.online is False else None,
+        "servers": [{**r.to_json(), "unused": r.id in unused, "coveredBy": _backup_model() if r.online is False else None,
                      "problem": other_pcs.problem_of(r) if r.online is not False else None,
                      "sends": model_sender.jobs_for(r.id), "update": update_sender.job_json(r.id),
                      "lastKnownVoice": _last_known_voice(r)} for r in remote_svc.all()],
@@ -12479,6 +16221,25 @@ async def add_a_pc_done(request: Request):
     await request.json()
     return await add_a_pc_svc.done()
 update_sender = courier_update_sender.UpdateSender(remote_svc, logger)
+
+
+def _restart_read_models(rep: dict) -> dict:
+    """The models in a Courier's built-in llama.cpp (they close with the Courier; Ollama and LM Studio are programs of their own and keep theirs)."""
+    out = {}
+    for p in (rep or {}).get("programs", []) or []:
+        if p.get("id") != "llamacpp":
+            continue
+        for m in p.get("models", []) or []:
+            st = "ready" if m.get("loaded") else ("loading" if m.get("state") == "loading" else ("error" if m.get("state") == "error" else "stopped"))
+            out["model:" + str(m["id"])] = (f"model {m.get('name') or m['id']}", st, str(m["id"]))
+    return out
+
+
+async def _restart_start_model(r, key, model_id) -> None:
+    await remote_svc.courier_action(r.id, "llamacpp", "load", str(model_id))
+courier_restarts.of(remote_svc).register("models", _restart_read_models, _restart_start_model)
+if voice_handles.remote is not None:
+    voice_handles.remote.update_fixes = update_sender.fixes_older          # the voice's "needs an update" lines name Update Courier only when it would fix that device
 
 
 @app.get("/config/other-pcs/courier/update")
@@ -12538,7 +16299,7 @@ async def other_pcs_set_backup(request: Request):
     data = await request.json()
     model = str(data.get("model", "")).strip()
     if model and is_remote_model(model):
-        return JSONResponse(status_code=400, content={"detail": "Pick a model on this device or in the cloud, not one on another device."})
+        return JSONResponse(status_code=400, content={"detail": "Pick a closer backup · Choose a model on this device or in the cloud, not on another device."})
     cfg = _load_config()
     cfg["other_pcs_backup"] = {"enabled": bool(data.get("enabled")), "model": model}
     _save_config(cfg)
@@ -12582,7 +16343,11 @@ async def other_pcs_courier_action(request: Request):
     data = await request.json()
     action = str(data.get("action", ""))
     if action not in ("load", "unload", "delete", "download", "cancel", "start", "restart", "stop", "uninstall"):
-        return JSONResponse(status_code=400, content={"detail": "Unknown action."})
+        return JSONResponse(status_code=400, content={"detail": "Unknown action · MultiProxy didn't recognize that action."})
+    if action == "uninstall" and str(data.get("program", "")) == "llamacpp":
+        users = other_pcs.engine_users_of(remote_svc.report_of(str(data.get("id", ""))))
+        if users:                                                        # refused before the device is asked (nothing stops, nothing is removed)
+            return JSONResponse(status_code=409, content={"detail": local_models.ENGINE_USED_LINE.format(user=users[0])})
     try:
         await remote_svc.courier_action(str(data.get("id", "")), str(data.get("program", "")), action, str(data.get("model", "")))
     except other_pcs.OtherPcsError as e:
@@ -12593,11 +16358,22 @@ async def other_pcs_courier_action(request: Request):
 _engine_info_down: set = set()          # devices whose engine question is failing right now (one log line when it starts, one when it recovers)
 
 
+async def _device_read(coro, lead: str):
+    """A read from another device, with a time limit (8 s): the page gets a plain "couldn't read" (`lead`: "Couldn't read engine") instead of waiting for that device's own long timeout."""
+    try:
+        return await asyncio.wait_for(coro, DEVICE_READ_LIMIT_S)
+    except asyncio.TimeoutError:
+        raise other_pcs.OtherPcsError(504, f"{lead} · Check that the device is on and connected.")
+
+
+DEVICE_READ_LIMIT_S = 8.0
+
+
 @app.get("/config/other-pcs/courier/engine")
 async def other_pcs_courier_engine(id: str = ""):
     """The model engine (llama.cpp) on a Courier device: the same facts the Local device tab shows for this one (kind with its label, build, a newer build, faster versions)."""
     try:
-        d = await remote_svc.courier_engine(id)
+        d = await _device_read(remote_svc.courier_engine(id), "Couldn't read engine")
     except other_pcs.OtherPcsError as e:
         if e.status >= 500 and id not in _engine_info_down:
             _engine_info_down.add(id)
@@ -12622,7 +16398,7 @@ async def other_pcs_courier_engine_post(request: Request):
     data = await request.json()
     action = str(data.get("action", ""))
     if action not in ("update", "use"):
-        return JSONResponse(status_code=400, content={"detail": "Unknown action."})
+        return JSONResponse(status_code=400, content={"detail": "Unknown action · MultiProxy didn't recognize that action."})
     try:
         build = str(data.get("build") or "")
         await remote_svc.courier_engine_post(str(data.get("id", "")), {"action": action, **({"kind": str(data.get("kind", ""))} if action == "use" else {}),
@@ -12650,7 +16426,7 @@ async def other_pcs_courier_scan(request: Request):
     data = await request.json()
     action = str(data.get("action", "status"))
     if action not in ("start", "stop", "status"):
-        return JSONResponse(status_code=400, content={"detail": "Unknown action."})
+        return JSONResponse(status_code=400, content={"detail": "Unknown action · MultiProxy didn't recognize that action."})
     try:
         return await remote_svc.courier_scan(str(data.get("id", "")), action)
     except other_pcs.OtherPcsError as e:
@@ -12663,7 +16439,7 @@ async def other_pcs_courier_add_models(request: Request):
     data = await request.json()
     paths = data.get("paths")
     if not isinstance(paths, list):
-        return JSONResponse(status_code=400, content={"detail": "You didn't choose any model files."})
+        return JSONResponse(status_code=400, content={"detail": "No files chosen · Choose at least one model file first."})
     try:
         return await remote_svc.courier_add_models(str(data.get("id", "")), [str(p) for p in paths])
     except other_pcs.OtherPcsError as e:
@@ -12674,7 +16450,7 @@ async def other_pcs_courier_add_models(request: Request):
 async def other_pcs_courier_drives(id: str = ""):
     """A Courier device's drives with free space, for choosing where its models are saved."""
     try:
-        return await remote_svc.courier_drives(id)
+        return await _device_read(remote_svc.courier_drives(id), "Couldn't read drives")
     except other_pcs.OtherPcsError as e:
         return _other_error(e)
 
@@ -12714,7 +16490,7 @@ async def other_pcs_courier_send_cancel(request: Request):
 async def other_pcs_courier_log(id: str = ""):
     """A Courier device's recent log (the last ~200 lines, secrets masked on that device), for the Log button."""
     try:
-        return {"lines": await remote_svc.courier_log(id)}
+        return {"lines": await _device_read(remote_svc.courier_log(id), "Couldn't read log")}
     except other_pcs.OtherPcsError as e:
         return _other_error(e)
 
@@ -12741,7 +16517,7 @@ async def other_pcs_courier_new_code(request: Request):
         return _other_error(e)
     except Exception as e:
         logger.warning(f"A new pairing code couldn't be made ({e.__class__.__name__})")
-        return _other_error(other_pcs.OtherPcsError(502, "Couldn't reach Courier on that device. Is it running, and allowed through the Windows firewall?"))
+        return _other_error(other_pcs.OtherPcsError(502, other_pcs.COULDNT_CONNECT))
     return {"status": "ok"}
 
 
@@ -12755,7 +16531,7 @@ async def other_pcs_courier_set_code(request: Request):
         return _other_error(e)
     except Exception as e:
         logger.warning(f"A pairing code couldn't be checked ({e.__class__.__name__})")
-        return _other_error(other_pcs.OtherPcsError(502, "Couldn't reach Courier on that device. Is it running, and allowed through the Windows firewall?"))
+        return _other_error(other_pcs.OtherPcsError(502, other_pcs.COULDNT_CONNECT))
     return {"status": "ok"}
 
 
@@ -12821,7 +16597,7 @@ async def set_lmstudio_address(request: Request):
 
 
 # What the player sees on THIS device (the Courier's own sentence says "on that device", which is wrong here).
-LMSTUDIO_SETUP_NEEDED = "LM Studio needs a quick setup step. Open Settings in LM Studio, click \"Install CLI\", then try again here."
+LMSTUDIO_SETUP_NEEDED = "LM Studio setup needed · Open Settings in LM Studio, click Install CLI, then try again here."
 
 
 @app.post("/config/lmstudio-start")
@@ -12850,6 +16626,14 @@ async def refresh_gemini_models():
     }
 
 
+def _forget_decision_state(provider_id: str) -> None:
+    """A new or removed key: a decision provider on the same key re-reads its models and drops its old "said no" line."""
+    decision_providers.CACHE.pop(provider_id, None)
+    decision_handles.provider_lines.pop(provider_id, None)
+    if provider_id == "inworld" and voice_handles is not None:
+        voice_handles.cloud.forget()          # a clone belongs to the account that made it: a new key clones again
+
+
 def _register_key_source_routes(src) -> None:
     # POST /config/<id>-key (save or clear) and GET /config/<id>-models (the panel's Refresh), the same two routes every key provider has.
     async def set_key(request: Request):
@@ -12861,6 +16645,7 @@ def _register_key_source_routes(src) -> None:
             cfg.pop(src.config_key, None)
             _save_config(cfg)
             _ks_models_cache.clear()
+            _forget_decision_state(src.id)
             logger.info(f"{src.pill} API key cleared")
             return {"status": "cleared"}
         problem = key_sources.key_problem(src, key)
@@ -12870,6 +16655,7 @@ def _register_key_source_routes(src) -> None:
         cfg[src.config_key] = key
         _save_config(cfg)
         _ks_models_cache.clear()          # a changed key may see a different live list
+        _forget_decision_state(src.id)
         logger.info(f"{src.pill} API key configured and saved to config.json")
         return {"status": "saved"}
 
@@ -12894,6 +16680,36 @@ async def refresh_xai_models():
         "testable": status["testable"], "any": status["any"], "empty": status["empty"],
         "label": status["label"],
     }
+
+
+def _register_pml_route(pid: str) -> None:
+    async def check_models():
+        """The Check for models button for a key provider with its own list address (provider_model_lists.py): asks that provider with its saved key, now."""
+        await _pml_check(pid)
+        included = await _nano_included() if pid == "nano" else None
+        fixed = _static_rows_for(pid, included)
+        v = _pml_view(pid, fixed, included)
+        return {"state": v["state"], "status": v["status"], "models": v["models"], "testable": v["testable"], "any": _pml_any(pid, v), "empty": v["empty"], "label": v["label"]}
+
+    app.add_api_route(f"/config/{pid}-models", check_models, methods=["GET"])
+
+
+def _static_rows_for(pid: str, included: Optional[list]) -> list:
+    """The fixed rows a provider shows until a check works (the same ones its card has always had)."""
+    if pid == "nano":
+        return nano_subscription.picker_rows(NANO_PREFIX, included, [[f"{NANO_PREFIX}gpt-4o-mini", "GPT-4o mini", "Fast, cheap baseline"],
+                                                                     [f"{NANO_PREFIX}qwen/qwen3.8-27b-uncensored", "Qwen3.8 27B (uncensored)", "Good for immersive NPC dialogue"]])
+    return {"openai": [[f"{OPENAI_PREFIX}gpt-4o-mini", "GPT-4o mini", "Fast, cheap baseline"], [f"{OPENAI_PREFIX}gpt-5.5", "GPT-5.5", "Current flagship"]],
+            "deepseek": [[f"{DEEPSEEK_PREFIX}deepseek-flash", "DeepSeek Flash", "Fast, cheap baseline"], [f"{DEEPSEEK_PREFIX}deepseek-v4-pro", "DeepSeek V4 Pro", "Flagship, reasoning-heavy"]],
+            "kilo": []}.get(pid, [])
+
+
+def _pml_any(pid: str, view: dict) -> Optional[str]:
+    return f"{KILO_PREFIX}provider/model" if pid == "kilo" else None
+
+
+for _pid in provider_model_lists.SPECS:
+    _register_pml_route(_pid)
 
 
 @app.get("/config/continuum-models")
@@ -13000,13 +16816,13 @@ async def add_codex_provider(request: Request):
     data = await request.json()
     provider_type = (data.get("type") or "").strip()
     if provider_type not in ("builtin", "custom"):
-        raise HTTPException(status_code=400, detail="Please pick a built-in or custom service.")
+        raise HTTPException(status_code=400, detail="Pick a service · Choose a built-in or custom service first.")
 
     entry: dict = {"type": provider_type}
     if provider_type == "builtin":
         preset = (data.get("preset") or "").strip()
         if preset not in _CODEX_PRESET_DEFAULT_NAMES:
-            raise HTTPException(status_code=400, detail="Pick OpenAI, Ollama, or LM Studio.")
+            raise HTTPException(status_code=400, detail="Pick a service · Choose OpenAI, Ollama, or LM Studio.")
         entry["preset"] = preset
         entry["base_url"] = _codex_preset_base_url(preset)
         entry["name"] = (data.get("name") or "").strip() or _CODEX_PRESET_DEFAULT_NAMES[preset]
@@ -13020,9 +16836,9 @@ async def add_codex_provider(request: Request):
         name = (data.get("name") or "").strip()
         base_url = (data.get("base_url") or "").strip()
         if not name:
-            raise HTTPException(status_code=400, detail="Please type a name.")
+            raise HTTPException(status_code=400, detail="Name needed")
         if not base_url:
-            raise HTTPException(status_code=400, detail="Please type an address.")
+            raise HTTPException(status_code=400, detail="Address needed")
         entry["name"] = name
         entry["base_url"] = base_url
         key = (data.get("api_key") or "").strip()
@@ -13045,21 +16861,21 @@ async def edit_codex_provider(provider_id: str, request: Request):
     remove and re-add to change those. The default entry isn't stored here, so it can't be edited
     even if someone tries."""
     if provider_id == "default":
-        raise HTTPException(status_code=400, detail="You cannot edit the default ChatGPT provider.")
+        raise HTTPException(status_code=400, detail="Default provider locked · The default ChatGPT provider can't be edited.")
     entry = _codex_find_provider(provider_id)
     if entry is None:
-        raise HTTPException(status_code=404, detail=f"Couldn't find provider '{provider_id}'.")
+        raise HTTPException(status_code=404, detail=f"Provider not found · MultiProxy couldn't find {provider_id}.")
 
     data = await request.json()
     if "name" in data:
         name = (data["name"] or "").strip()
         if not name:
-            raise HTTPException(status_code=400, detail="Please type a name.")
+            raise HTTPException(status_code=400, detail="Name needed")
         entry["name"] = name
     if "base_url" in data and entry["type"] == "custom":
         base_url = (data["base_url"] or "").strip()
         if not base_url:
-            raise HTTPException(status_code=400, detail="Please type an address.")
+            raise HTTPException(status_code=400, detail="Address needed")
         entry["base_url"] = base_url
     if "api_key" in data:
         key = (data["api_key"] or "").strip()
@@ -13083,7 +16899,7 @@ async def remove_codex_provider(provider_id: str):
         raise HTTPException(status_code=400, detail="You cannot remove the default ChatGPT provider.")
     entry = _codex_find_provider(provider_id)
     if entry is None:
-        raise HTTPException(status_code=404, detail=f"Couldn't find provider '{provider_id}'.")
+        raise HTTPException(status_code=404, detail=f"Provider not found · MultiProxy couldn't find {provider_id}.")
 
     codex_providers.remove(entry)
     cfg = _load_config()
@@ -13270,7 +17086,8 @@ HEALTH_BASELINE_MIN_SAMPLES = 5     # need this many earlier replies to say what
 _REASON_PHRASES = {  # (count -> text) for the failure line under a model card
     "busy": lambda n: f'{n} "too busy"',
     "timeout": lambda n: f"{n} took too long",
-    GAVE_UP: lambda n: f"{n} gave up waiting",
+    GAVE_UP: lambda n: f"SkyrimNet stopped waiting for {n}",
+    TEST_LEFT: lambda n: f"Quick Test stopped waiting for {n}",
     EMPTY: lambda n: f"{n} answered with nothing",
     "server": lambda n: f"{n} server error{'s' if n != 1 else ''}",
     "auth": lambda n: f"{n} login problem{'s' if n != 1 else ''}",
@@ -13280,7 +17097,8 @@ _REASON_PHRASES = {  # (count -> text) for the failure line under a model card
 _HEALTH_REASON_PHRASES = {  # the same, phrased for "3 were ..." on a health card
     "busy": lambda n: f'{n} {"was" if n == 1 else "were"} "too busy"',
     "timeout": lambda n: f"{n} took too long",
-    GAVE_UP: lambda n: f"{n} {'was' if n == 1 else 'were'} given up on",
+    GAVE_UP: lambda n: f"SkyrimNet stopped waiting for {n}",
+    TEST_LEFT: lambda n: f"Quick Test stopped waiting for {n}",
     EMPTY: lambda n: f"{n} {'was' if n == 1 else 'were'} empty",
     "server": lambda n: f"{n} {'was a server error' if n == 1 else 'were server errors'}",
     "auth": lambda n: f"{n} {'was a login problem' if n == 1 else 'were login problems'}",
@@ -13334,12 +17152,12 @@ def _failure_line(rows: list) -> Optional[str]:
             reasons[r[6]] = reasons.get(r[6], 0) + 1
     if not failed or not reasons:
         return None
-    order = ("busy", "timeout", GAVE_UP, EMPTY, "server", "auth", "broken reply", "other")
+    order = ("busy", "timeout", GAVE_UP, TEST_LEFT, EMPTY, "server", "auth", "broken reply", "other")
     parts = [_REASON_PHRASES.get(k, _REASON_PHRASES["other"])(reasons[k]) for k in order if k in reasons]
     unrecorded = len(failed) - sum(reasons.values())
     if unrecorded:
         parts.append(f"{unrecorded} with no reason saved")
-    return f"{len(failed)} failed: " + ", ".join(parts)
+    return speed_queries.failure_line_head(len(failed), reasons) + ", ".join(parts)
 
 
 def _repair_line(rows: list) -> Optional[str]:
@@ -13471,6 +17289,13 @@ def _polled_json(request: Request, payload) -> Response:
 _CLOUD_PROVIDER_NAMES = {name.lower() for name in _PROVIDER_SHORT.values() if name not in ("Local", "LM Studio")} | {"typesafe", "openrouter"}
 
 
+def _local_decision_model() -> str:
+    """The Speeds name of the local decision model where it runs now: `local/decisions` on this device, `<device id>/decisions` on another (2026-12-03: so Speeds
+    shows the device it ran on, e.g. MSI, and not "This device"). Read at the time of the request."""
+    loc = decision_handles.location() if decision_handles is not None else "this"
+    return "local/decisions" if loc in ("", "this") else f"{loc}/decisions"
+
+
 def _speed_where(model: Optional[str], provider: Optional[str]) -> str:
     """"This device", another device's nickname, or "Cloud" for one model's calls.
 
@@ -13483,6 +17308,8 @@ def _speed_where(model: Optional[str], provider: Optional[str]) -> str:
     match = remote_svc.match(model or "")
     if match:
         return match[0].id
+    if provider == "Local decision model":
+        return (model or "").partition("/")[0]          # the decision model on a device that was removed since: its history keeps the device's name
     if provider and provider.lower() not in _CLOUD_PROVIDER_NAMES:
         return provider                      # a device that was removed since: its history keeps its name
     return "Cloud"
@@ -13492,6 +17319,68 @@ def _pc_shown(where):
     """A device's name as the player typed it or the device calls itself (MSI) for a Speeds label; history is saved under the lower-case id (msi), so only the label shown changes."""
     r = remote_svc.get(where) if where else None
     return r.label if r else where
+
+
+def _paid_by(provider: Optional[str], model: str) -> str:
+    """How a provider is paid for, by its setup now (speed_tokens): a key = pay per token, a sign-in login = subscription, a model on one of the player's own PCs = free, else not known."""
+    cls = _COST_CLASS_BY_PROVIDER.get(provider or "")
+    if provider and any(provider == s.pill for s in key_sources.SOURCES):
+        return speed_tokens.PAY                                   # a key of its own (with a small free allowance, still a key)
+    if cls == routing.CLASS_PAID:
+        return speed_tokens.PAY
+    if cls == routing.CLASS_INCLUDED:
+        return speed_tokens.SUBSCRIPTION
+    if cls == routing.CLASS_FREE or str(provider or "").startswith("Local") or remote_svc.get(provider or "") or remote_svc.match(model or ""):
+        return speed_tokens.FREE                                  # this PC's own models, or a PC of the player's own (a removed device's old rows cannot be told)
+    return speed_tokens.UNKNOWN
+
+
+def _token_task_name(key: str) -> str:
+    """A task's name as the Speeds and Overview screens say it: SkyrimNet's own name, 'Quick decisions' for the decision model (rows saved under an older label are read as the job)."""
+    k = routing.LEGACY_LABELS.get(key) or (key.lower() if key.lower() in routing.JOB_ORDER else key)
+    return "Quick decisions" if k == "decisions" else routing.label(k)
+
+
+def _token_service_of(provider: Optional[str], model: str) -> tuple:
+    """(id, name) of the service a request counts under: a cloud provider as one service; a model on a PC of the player's own as 'model on PC'."""
+    where = _speed_where(model, provider)
+    if where == "Cloud":
+        return (provider or "?"), (provider or "Not known")
+    bare = re.sub(r"\.gguf$", "", strip_local_prefix(model.split("/", 1)[1] if "/" in model and where != "This device" else model), flags=re.I)
+    here = where == "This device" or str(provider or "").startswith("Local")          # (the quick-decisions model runs on this PC too)
+    return f"{provider}/{model}", f"{bare} on {'this PC' if here else (_pc_shown(where) or where)}"
+
+
+@app.get("/stats/tokens")
+async def stats_tokens(window: str = "7d", paid: str = "all"):
+    """Where your tokens go (speed_tokens.py): by task and by service for a window, optionally only requests paid one way (pay, subscription, free, unknown)."""
+    if not ENABLE_SPEED_TRACKING:
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
+    if window not in speed_record.WINDOWS:
+        raise HTTPException(status_code=400, detail="Invalid window · Window must be one of: " + ", ".join(speed_record.WINDOWS) + ".")
+    _refresh_job_names()
+    return await asyncio.to_thread(speed_tokens.build, SPEED_HISTORY_DB, window, time.time(), paid_of=_paid_by, task_name=_token_task_name, service_of=_token_service_of, paid=paid)
+
+
+@app.post("/config/stats/tokens/save")
+async def stats_tokens_save(request: Request):
+    """The table as a file: the native Save window asks where (parented to the app), then the file is written there. {window, paid, show: task|service}."""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    window = data.get("window") if data.get("window") in speed_record.WINDOWS else "7d"
+    show = "service" if data.get("show") == "service" else "task"
+    _refresh_job_names()
+    out = await asyncio.to_thread(speed_tokens.build, SPEED_HISTORY_DB, window, time.time(), paid_of=_paid_by, task_name=_token_task_name, service_of=_token_service_of, paid=str(data.get("paid") or "all"))
+    path = await asyncio.to_thread(local_models.save_file_dialog, "Save", f"tokens-by-{show}.csv", [("CSV file", "*.csv"), ("All files", "*.*")], ".csv")
+    if path is None:
+        return {"cancelled": True}
+    try:
+        await asyncio.to_thread(lambda: open(path, "w", encoding="utf-8", newline="").write(speed_tokens.csv_text(out, show)))
+    except OSError:
+        raise HTTPException(status_code=500, detail="Couldn't save file · MultiProxy couldn't save the file there.")
+    return {"saved": True}
 
 
 def _where_matches(where: str, pc: str) -> bool:
@@ -13511,7 +17400,7 @@ async def stats_speeds_pcs():
     """The Speeds tab's filter choices. `show` is False when there's nothing but cloud services (no local
     models and no other devices), so the dashboard hides the filter."""
     if not ENABLE_SPEED_TRACKING:
-        raise HTTPException(status_code=404, detail="Speed tracking is off. Turn it on in Settings.")
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
     remotes = remote_svc.all()
     options = [{"id": "all", "label": "All devices and services"}, {"id": "this", "label": "This device"}]
     options += [{"id": r.id, "label": r.label} for r in remotes]
@@ -13553,16 +17442,23 @@ def _health_card(provider: str, rows: list, baseline: list) -> dict:
     n = len(recent)
     card = {"provider": provider, "calls": len(rows)}
     if failed and len(failed) / n > HEALTH_ERROR_RATE:
+        left = sum(1 for r in failed if r[6] in failure_reasons.LEFT)
+        errors = len(failed) - left
         reasons: dict = {}
         for r in failed:
-            if r[6]:
+            if r[6] and r[6] not in failure_reasons.LEFT:
                 reasons[r[6]] = reasons.get(r[6], 0) + 1
-        why = f"{len(failed)} of the last {n} failed"
+        if errors / n <= HEALTH_ERROR_RATE:          # it is callers leaving that makes these count: never called the service's errors
+            why = f"SkyrimNet stopped waiting for {left} of the last {n}" + (f" · {errors} failed" if errors else "")
+            return {**card, "verdict": "errors", "level": "bad", "title": "Replies not waited for", "why": why}
+        why = f"{errors} of the last {n} failed"
         if reasons:
             top = max(reasons, key=lambda k: reasons[k])
             phrase = _HEALTH_REASON_PHRASES.get(top)
             if phrase:
                 why += " · " + phrase(reasons[top])
+        if left:
+            why += f" · SkyrimNet stopped waiting for {left}"
         return {**card, "verdict": "errors", "level": "bad", "title": "Hitting errors", "why": why}
     recent_ft = _median([r[3] for r in recent if r[2] and r[3] is not None])
     usual = _median(baseline) if len(baseline) >= HEALTH_BASELINE_MIN_SAMPLES else None
@@ -13571,13 +17467,18 @@ def _health_card(provider: str, rows: list, baseline: list) -> dict:
         return {**card, "verdict": "slow", "level": "warn", "title": "Slow to start talking",
                 "why": f"Replies starting in {recent_ft:.1f}s, usually {usual:.1f}s"}
     replies = f"{len(rows)} repl{'y' if len(rows) == 1 else 'ies'}"
-    bad = sum(1 for r in rows if not r[2])
-    return {**card, "verdict": "smooth", "level": "ok", "title": "Running smooth",
-            "why": f"{replies}, {'none failed' if not bad else f'{bad} failed'}"}
+    left = sum(1 for r in rows if not r[2] and r[6] in failure_reasons.LEFT)
+    bad = sum(1 for r in rows if not r[2]) - left
+    why = f"{replies}, {'none failed' if not bad else f'{bad} failed'}"
+    if left:
+        replies = f"{len(rows)} request{'' if len(rows) == 1 else 's'}"
+        why = f"{replies}, SkyrimNet stopped waiting for {left}" + (f", {bad} failed" if bad else "")
+    return {**card, "verdict": "smooth", "level": "ok", "title": "Running smooth", "why": why}
 
 
-_SILENT_PHRASES = {  # (count -> text) for "0 replies, 6 gave up waiting" on a card whose AI was asked and never answered
-    GAVE_UP: lambda n: f"{n} gave up waiting",
+_SILENT_PHRASES = {  # (count -> text) for "0 replies, SkyrimNet stopped waiting for 6" on a card whose AI was asked and never answered
+    GAVE_UP: lambda n: f"SkyrimNet stopped waiting for {n}",
+    TEST_LEFT: lambda n: f"Quick Test stopped waiting for {n}",
     EMPTY: lambda n: f"{n} answered with nothing",
     "timeout": lambda n: f"{n} timed out",
     "server": lambda n: f"{n} got an error",
@@ -13589,7 +17490,7 @@ _SILENT_PHRASES = {  # (count -> text) for "0 replies, 6 gave up waiting" on a c
 
 
 def _silent_text(failures: list) -> str:
-    """'0 replies, 6 gave up waiting' for models that were asked and never answered (reasons added together, most common first)."""
+    """'0 replies, SkyrimNet stopped waiting for 6' for models that were asked and never answered (reasons added together, most common first)."""
     reasons: dict = {}
     for f in failures:
         for k, n in f["reasons"].items():
@@ -13622,7 +17523,9 @@ def _silent_models(card: dict, fails: list, route_sizes: dict) -> None:
 
     covered = all(route_sizes.get(f["job"], 0) > 1 for f in silent)
     if all(not f["ok"] for f in mine) and sum(f["failed"] for f in mine) >= card.get("calls", 0):
-        card.update({"verdict": "silent", "level": "warn" if covered else "bad", "title": "Not answering", "why": _silent_text(silent), "covered": covered})
+        only_left = all(k in failure_reasons.LEFT for f in silent for k in f["reasons"])
+        card.update({"verdict": "silent", "level": "warn" if covered else "bad", "title": "No reply in time" if only_left else "Not answering", "why": _silent_text(silent),
+                     "covered": covered})
         if len(silent) == 1:
             card["model"] = silent[0]["model"]
             card["detail"] = [x for x in (why_text(silent[0]), job_text(silent[0])) if x]
@@ -13650,9 +17553,9 @@ def _health_cards(recent_rows: list, baseline: dict, ready_providers: Optional[l
 @app.get("/stats/speeds/health")
 async def stats_speeds_health(request: Request, show: str = "hour", pc: str = "all"):
     if not ENABLE_SPEED_TRACKING:
-        raise HTTPException(status_code=404, detail="Speed tracking is off. Turn it on in Settings.")
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
     if show not in ("hour", "ready"):
-        raise HTTPException(status_code=400, detail="show must be one of: hour, ready")
+        raise HTTPException(status_code=400, detail="Invalid display option · Show must be one of: `hour`, `ready`.")
     recent, baseline = await _speed_cache.get(("health", SPEED_HISTORY_DB), speed_queries.health_rows, SPEED_HISTORY_DB, time.time(), HEALTH_WINDOW_SECONDS, _V2_ROW_COLUMNS)
     fails = await _speed_cache.get(("hour-failures", SPEED_HISTORY_DB), speed_queries.hour_failures, SPEED_HISTORY_DB, time.time(), HEALTH_WINDOW_SECONDS)
     route_sizes = {k: len(r.get("ais") or []) for k, r in (_routing_settings().get("routes") or {}).items()}
@@ -13701,9 +17604,9 @@ def _query_v2_rows_by_role(role: str, since_ts: Optional[float]) -> dict:
 @app.get("/stats/speeds")
 async def stats_speeds(request: Request, range: str = "today", pc: str = "all"):
     if not ENABLE_SPEED_TRACKING:
-        raise HTTPException(status_code=404, detail="Speed tracking is off. Turn it on in Settings.")
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
     if range not in ("today", "7d", "30d", "all"):
-        raise HTTPException(status_code=400, detail="range must be one of: today, 7d, 30d, all")
+        raise HTTPException(status_code=400, detail="Invalid range · Range must be one of: `today`, `7d`, `30d`, `all`.")
 
     role_chips = _get_role_chips_cached()
 
@@ -13853,9 +17756,9 @@ async def stats_speeds_time(request: Request, range: str = "today", pc: str = "a
     """Time breakdown: per job and model, the typical line split into waiting in line, reading the prompt up to the first word and writing; the writing speed,
     tokens and cost; and one total of what the pay-as-you-go models that report a cost cost in this range (speeds_time.py)."""
     if not ENABLE_SPEED_TRACKING:
-        raise HTTPException(status_code=404, detail="Speed tracking is off. Turn it on in Settings.")
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
     if range not in ("today", "7d", "30d", "all"):
-        raise HTTPException(status_code=400, detail="range must be one of: today, 7d, 30d, all")
+        raise HTTPException(status_code=400, detail="Invalid range · Range must be one of: `today`, `7d`, `30d`, `all`.")
     _refresh_job_names()
     since = _range_since(range)
     answer = await _speed_cache.get(
@@ -13865,11 +17768,18 @@ async def stats_speeds_time(request: Request, range: str = "today", pc: str = "a
 
 
 @app.get("/stats/speeds/roles")
-async def stats_speeds_roles():
+async def stats_speeds_roles(range: str = ""):
+    """Every task label seen (all time) and, with `range`, how many requests carried each in that window (`counts`: the By task picker lists a task with data in the period, busiest first)."""
     if not ENABLE_SPEED_TRACKING:
-        raise HTTPException(status_code=404, detail="Speed tracking is off. Turn it on in Settings.")
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
+    if range and range not in ("today", "7d", "30d", "all"):
+        raise HTTPException(status_code=400, detail="Invalid range · Range must be one of: `today`, `7d`, `30d`, `all`.")
     roles = await _speed_cache.get(("roles", SPEED_HISTORY_DB), speed_queries.distinct_roles, SPEED_HISTORY_DB, _roles_of, ttl_s=10.0)
-    return {"roles": roles}
+    if not range:
+        return {"roles": roles}
+    since_ts = None if range == "all" else time.time() - SPEED_RANGE_WINDOW_SECONDS[range]
+    counts = await _speed_cache.get(("rolecounts", SPEED_HISTORY_DB, range), speed_queries.role_counts, SPEED_HISTORY_DB, since_ts, _roles_of, ttl_s=10.0)
+    return {"roles": roles, "counts": counts}
 
 
 def _pair_of_key(card: str) -> tuple:
@@ -13895,9 +17805,9 @@ def _by_role_models(db: str, role: str, since_ts: Optional[float]) -> list:
 @app.get("/stats/speeds/by-role")
 async def stats_speeds_by_role(request: Request, role: str, range: str = "all", pc: str = "all"):
     if not ENABLE_SPEED_TRACKING:
-        raise HTTPException(status_code=404, detail="Speed tracking is off. Turn it on in Settings.")
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
     if range not in ("today", "7d", "30d", "all"):
-        raise HTTPException(status_code=400, detail="range must be one of: today, 7d, 30d, all")
+        raise HTTPException(status_code=400, detail="Invalid range · Range must be one of: `today`, `7d`, `30d`, `all`.")
 
     since_ts = None if range == "all" else time.time() - SPEED_RANGE_WINDOW_SECONDS[range]
     # (the read AND the per-model arithmetic run in the worker thread, once, shared: see _by_role_models)
@@ -13944,7 +17854,7 @@ async def settings_set(request: Request):
             _ensure_skyrim_watcher()
     if "pageWidth" in data:
         if data["pageWidth"] not in PAGE_WIDTHS:
-            raise HTTPException(status_code=400, detail="Pick Comfortable, Wide or Full.")
+            raise HTTPException(status_code=400, detail="Invalid layout option · Pick **Comfortable**, **Wide**, or **Full**.")
         cfg = _load_config()
         cfg["page_width"] = data["pageWidth"]
         _save_config(cfg)
@@ -13960,15 +17870,6 @@ async def settings_set(request: Request):
         else:
             field_log.disable()
         logger.info(f"Log what SkyrimNet sends: {'on for one hour' if data['logFields'] else 'off'}")
-    if "moveJob" in data:                         # read live by the Routing tab from the same saved routing block: no restart
-        if data["moveJob"] not in routing.ON_MOVE:
-            raise HTTPException(status_code=400, detail="Pick Ask me each time, Keep the old model as a backup, or Just move it.")
-        cfg = _load_config()
-        block = routing.clean_settings(cfg.get("routing"))
-        block["on_move"] = data["moveJob"]
-        cfg["routing"] = block
-        _save_config(cfg)
-        logger.info(f"When a job is moved to another model: {data['moveJob']}")
     for key, (var, ini_key) in SETTINGS_OPTIONS.items():
         if key in data:
             on = bool(data[key])
@@ -13988,6 +17889,19 @@ async def settings_set(request: Request):
         if on and data.get("stopRunning") is True:        # only after the player said yes to the list of running models; nothing is stopped by surprise
             await local_svc.stop_all()
         logger.info(f"Don't run models on this PC: {'on' if on else 'off'}")
+    if "quickSwitch" in data:                     # the Quick switch tab shows its card or the "turn it on" panel; nothing in SkyrimNet or in the saved choices changes
+        cfg = _load_config()
+        welcome_state.set_quick_switch(cfg, bool(data["quickSwitch"]))
+        _save_config(cfg)
+        logger.info(f"Quick Switch: {'on' if welcome_state.quick_switch_on(cfg) else 'off'}")
+    if "startModelsMyself" in data:               # read live at every automatic start: no restart; nothing already running is stopped
+        cfg = _load_config()
+        if bool(data["startModelsMyself"]):
+            cfg[manual_start.KEY] = True
+        else:
+            cfg.pop(manual_start.KEY, None)
+        _save_config(cfg)
+        logger.info(f"Start local models myself: {'on' if cfg.get(manual_start.KEY) else 'off'}")
     if "graphicsGuard" in data:                   # read live by the guard on every look: no restart
         cfg = _load_config()
         cfg["graphics_guard"] = bool(data["graphicsGuard"])
@@ -13998,7 +17912,7 @@ async def settings_set(request: Request):
         if _started_by_tray():                   # a tray-started copy: the real per-user Run entry (nothing real is touched from a terminal run)
             entry = settings_files.run_entry(os.path.dirname(os.path.abspath(__file__)))
             if entry.supported and not entry.set(on):
-                raise HTTPException(status_code=500, detail="Could not change this. Turn it off in Windows Settings under Startup apps.")
+                raise HTTPException(status_code=500, detail="Couldn't change setting · Turn it off in Windows **Settings** under **Startup apps**.")
         cfg = _load_config()
         cfg["start_with_windows"] = on
         _save_config(cfg)
@@ -14011,9 +17925,21 @@ async def start_here_hide(request: Request):
     data = await request.json()
     name = data.get("name") if isinstance(data, dict) else None
     if not isinstance(name, str) or not start_here_ui.NAME_RE.match(name):
-        raise HTTPException(status_code=400, detail="Give the Start here box a valid name.")
+        raise HTTPException(status_code=400, detail="Invalid name · Give **Start here** a valid name.")
     cfg = _load_config()
     cfg["hidden_start_here"] = start_here_ui.clean_names(list(cfg.get("hidden_start_here") or []) + [name])
+    _save_config(cfg)
+    return {"hidden": cfg["hidden_start_here"]}
+
+
+@app.post("/start-here/show")
+async def start_here_show(request: Request):
+    data = await request.json()
+    name = data.get("name") if isinstance(data, dict) else None
+    if not isinstance(name, str) or not start_here_ui.NAME_RE.match(name):
+        raise HTTPException(status_code=400, detail="Invalid name · Give **Start here** a valid name.")
+    cfg = _load_config()
+    cfg["hidden_start_here"] = [n for n in start_here_ui.clean_names(list(cfg.get("hidden_start_here") or [])) if n != name]
     _save_config(cfg)
     return {"hidden": cfg["hidden_start_here"]}
 
@@ -14037,8 +17963,8 @@ def _port_problem(port: int) -> Optional[str]:
         except OSError:
             who = _port_owner_name(port)
             if who:
-                return f"Port {port} is in use by {who}. MultiProxy needs its own port. The default is 8000."
-            return f"Port {port} is used by another program. Pick a different one."
+                return f"Port in use · Port `{port}` is in use by {who}. MultiProxy needs its own port (default `8000`)."
+            return f"Port in use · Port `{port}` is used by another program. Pick a different one."
     return None
 
 
@@ -14092,7 +18018,7 @@ async def settings_port(request: Request):
     data = await request.json()
     raw = str(data.get("port", "")).strip()
     if not raw.isdigit() or not (1024 <= int(raw) <= 65535):
-        raise HTTPException(status_code=400, detail="Pick a whole number between 1024 and 65535.")
+        raise HTTPException(status_code=400, detail="Port out of range · Pick a whole number between `1024` and `65535`.")
     port = int(raw)
     if port == MAIN_PORT:
         return {"port": port, "restarting": False}
@@ -14145,8 +18071,15 @@ async def settings_limits(request: Request):
             REQUEST_LIMITS[k] = n
             _ini_set("Concurrency", ini_keys[k], str(n))
     if parsed:
+        _apply_request_limits()          # whoever may go now goes at once; running requests finish
         logger.info(f"Request limits changed: {parsed}")
     return _limits_state()
+
+
+@app.get("/config/update-state")
+async def settings_update_state():
+    """What the last update check found (the same dict About shows): the new-version link beside the cog reads it."""
+    return dict(_update_state)
 
 
 @app.post("/config/settings/check-update")
@@ -14258,7 +18191,10 @@ async def settings_pick_folder(request: Request):
              "voicedownloads": "Choose where to keep voice downloads"}.get(what)
     if not title:
         raise HTTPException(status_code=400, detail="Unknown folder.")
-    return {"path": await asyncio.to_thread(local_models.pick_folder_dialog, title)}
+    picked = await asyncio.to_thread(local_models.pick_folder_dialog, title)
+    if what == "skyrimnet" and picked:
+        _PICKED_SKYRIMNET_FOLDERS.add(_norm_folder(str(picked)))           # S5: the Welcome may read a folder the player picked in this run
+    return {"path": picked}
 
 
 @app.post("/config/settings/open-folder")
@@ -14266,14 +18202,29 @@ async def settings_open_folder(request: Request):
     what = str((await request.json()).get("what", ""))
     if what == "settings":
         target, select = _settings_dir(), None
+    elif what == "logs":
+        try:
+            os.makedirs(LOGS_DIR, exist_ok=True)          # nothing is written until the log starts: opening an empty folder beats an error
+        except OSError as e:
+            raise HTTPException(status_code=500, detail=f"Couldn't create folder · Couldn't make the log folder: {e.strerror or e}.")
+        target, select = LOGS_DIR, None
     elif what == "models":
         if not local_svc.folder:
-            raise HTTPException(status_code=404, detail="No models folder has been chosen yet.")
+            raise HTTPException(status_code=404, detail="Models folder needed · No models folder has been chosen yet.")
         target, select = str(local_svc.folder), None
+    elif what == "downloads":
+        folder = voice_handles.store.folder
+        if not folder.is_dir():
+            raise HTTPException(status_code=404, detail="Folder not found · That folder doesn't exist yet.")
+        target, select = str(folder), None
+    elif what == "presets":
+        target, select = os.path.abspath(os.path.join(_WELCOME_OUT_DIR, skyrimnet_import.PRESET_FOLDER)), None
+        if not os.path.isdir(target):
+            raise HTTPException(status_code=404, detail="Folder not found · That folder doesn't exist yet.")
     elif what == "mod":
         select = _mod_package_path()
         if not select:
-            raise HTTPException(status_code=404, detail="The mod package is missing.")
+            raise HTTPException(status_code=404, detail="Mod package missing · The mod package is missing.")
         target = os.path.dirname(select)
     else:
         raise HTTPException(status_code=400, detail="Unknown folder.")
@@ -14285,8 +18236,12 @@ def _open_in_file_manager(folder: str, select: Optional[str] = None) -> None:
     """Show a folder in the device's file manager (with `select` highlighted on Windows, for drag and drop into a mod manager)."""
     try:
         if sys.platform == "win32":
-            if select:
-                hidden_process.popen(["explorer", f"/select,{select}"])
+            if select and os.path.isfile(select):
+                # One string, not a list: a list makes Python quote the whole `/select,<path>` (the path has a space), Explorer can't read that and opens
+                # Documents instead (the director's test38). Explorer wants the switch bare and the path quoted.
+                hidden_process.popen(f'explorer /select,"{os.path.normpath(select)}"')
+            elif select:
+                os.startfile(os.path.dirname(os.path.normpath(select)) or folder)  # noqa: S606 (the file is gone: its folder, never Documents)
             else:
                 os.startfile(folder)  # noqa: S606 (opens a window on purpose)
         elif sys.platform == "darwin":
@@ -14294,15 +18249,25 @@ def _open_in_file_manager(folder: str, select: Optional[str] = None) -> None:
         else:
             hidden_process.popen(["xdg-open", folder])
     except OSError as e:
-        raise HTTPException(status_code=500, detail=f"Could not open that folder. {e.strerror or e}")
+        raise HTTPException(status_code=500, detail=f"Couldn't open folder · Couldn't open that folder: {e.strerror or e}.")
+
+
+SKYRIM_READ_FAILED = "Still waiting for the Skyrim folder ({path}). Check that the drive is connected."
 
 
 @app.get("/config/skyrim-path/detect")
 async def detect_skyrim_path_route():
     global skyrim_install_path
-    if skyrim_install_path and os.path.isdir(skyrim_install_path):
-        return {"linked": True, "path": skyrim_install_path, "source": "saved", "skyrimnet_found": bool(_resolve_skyrimnet_dir_cached(skyrim_install_path))}
-    detected = _detect_skyrim_install()
+    saved = skyrim_install_path
+    if saved:
+        ok, found = await read_limit.within("skyrim-folder", lambda: (os.path.isdir(saved), bool(_resolve_skyrimnet_dir_cached(saved)) if os.path.isdir(saved) else False))
+        if not ok:
+            return {"linked": True, "path": saved, "source": "saved", "skyrimnet_found": False, "readFailed": SKYRIM_READ_FAILED.format(path=saved)}
+        if found[0]:
+            return {"linked": True, "path": saved, "source": "saved", "skyrimnet_found": found[1]}
+    ok, detected = await read_limit.within("skyrim-detect", _detect_skyrim_install)
+    if not ok:
+        return {"linked": False, "path": None, "readFailed": SKYRIM_READ_FAILED.format(path="your Skyrim folder")}
     if detected:
         skyrim_install_path = detected
         cfg = _load_config()
@@ -14353,7 +18318,7 @@ async def save_skyrim_path(request: Request):
         logger.info("Skyrim install unlinked from the Speeds tab")
         return {"linked": False, "path": None}
     if not os.path.isdir(path):
-        raise HTTPException(status_code=400, detail="That folder does not exist.")
+        raise HTTPException(status_code=400, detail="Folder not found · That folder doesn't exist.")
     skyrim_install_path = path
     cfg = _load_config()
     cfg["skyrim_install_path"] = path
@@ -14376,7 +18341,7 @@ def _clean_threshold_set(data, label: str) -> dict:
     if not isinstance(data, dict) or set(data.keys()) != set(DEFAULT_SPEED_THRESHOLDS.keys()):
         raise HTTPException(
             status_code=400,
-            detail="You need a threshold for exactly these: dialogue, gamemaster, vision, background.",
+            detail="Missing threshold categories · You need a threshold for `dialogue`, `gamemaster`, `vision`, and `background`.",
         )
     cleaned = {}
     for category, bounds in data.items():
@@ -14384,11 +18349,11 @@ def _clean_threshold_set(data, label: str) -> dict:
             good = float(bounds["good"])
             slow = float(bounds["slow"])
         except (KeyError, TypeError, ValueError):
-            raise HTTPException(status_code=400, detail=f"Check the {label}threshold values for '{category}'.")
+            raise HTTPException(status_code=400, detail=f"Check threshold values · Check the {label}threshold values for `{category}`.")
         if good < 0 or slow < 0 or slow < good:
             raise HTTPException(
                 status_code=400,
-                detail=f"In '{category}': {label}slow must be at least as high as good, and both must be 0 or higher.",
+                detail=f"Invalid threshold order · In `{category}`: {label}slow must be at least as high as good, and both must be 0 or higher.",
             )
         cleaned[category] = {"good": good, "slow": slow}
     return cleaned
@@ -14401,7 +18366,7 @@ async def save_speed_thresholds(request: Request):
     global speed_thresholds, starts_talking_thresholds
     data = await request.json()
     if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="You need a threshold for exactly these: dialogue, gamemaster, vision, background.")
+        raise HTTPException(status_code=400, detail="Missing threshold categories · You need a threshold for `dialogue`, `gamemaster`, `vision`, and `background`.")
     data = dict(data)
     starts = data.pop("starts_talking", None)
     cleaned = _clean_threshold_set(data, "")
@@ -14440,9 +18405,10 @@ CLAUDE_MODEL_LIST_MAX_PAGES = 5
 _CLAUDE_MODEL_NOTES = (
     ("claude-opus-5-5", "For complex tasks and hard work."),
     ("claude-sonnet-5-5", "The best mix of speed and smarts."),
-    ("claude-fable-5-1", "For deep reasoning and multi-step tasks."),
+    ("claude-fable-5-1", "For demanding reasoning and long-horizon agentic work."),
     ("claude-haiku-5-5", "The fastest model for frequent, quick tasks."),
     ("claude-haiku-4-5", "The fastest model with near-frontier intelligence"),
+    ("claude-fable-5-2", "For demanding reasoning and long-horizon agentic work."),
 )
 
 CLAUDE_STATIC_FALLBACK_MODELS = [
@@ -14745,6 +18711,33 @@ async def list_models():
     return {"object": "list", "data": data}
 
 
+_page_errors = page_trace.PageErrors()
+
+
+@app.post("/config/page-error")
+async def page_error_route(request: Request):
+    """The page reports a script error, a tab that could not draw, and (once) which browser it is open in: plain lines in the log (page_trace.PageErrors keeps only a cleaned, cut message)."""
+    try:
+        said = _page_errors.lines(await request.json())
+    except Exception:
+        said = []
+    for line in said:
+        logger.info(line)
+    return {"status": "ok"}
+
+
+@app.post("/config/page-trace")
+async def page_trace_route(request: Request):
+    """The page reports a slow tab, a tab left while it was still loading, or a refresh it gave up on: one plain line in the log (page_trace.py takes only a tab's name and seconds)."""
+    try:
+        said = page_trace.line(await request.json())
+    except Exception:
+        said = None
+    if said:
+        logger.info(said)
+    return {"status": "ok"}
+
+
 @app.get("/health")
 async def health():
     # "status" reports the PROXY itself, not Claude specifically -- Claude is now optional (see
@@ -14892,7 +18885,7 @@ def _remote_provider_entry() -> dict:
         "keyless": True, "hasKey": False, "testable": bool(rows),
         "help": 'These are models running on your other devices. (More in Help)',
         "any": None, "live": True, "label": "Models on your other devices",
-        "empty": "Nothing online yet. Add a device on the Other devices tab.",
+        "empty": "No devices online · Nothing is online yet. Add a device in the Other devices tab.", "emptyStatus": True,
         "models": rows,
     }
 
@@ -14904,9 +18897,9 @@ def _local_provider_entry() -> dict:
     return {
         "id": "local", "name": "Local device", "state": st["state"], "status": st["status"],
         "keyless": True, "hasKey": False, "testable": st["testable"],
-        "help": 'Runs on this device. No subscription needed. Download and manage models on the Local device tab. (More in Help)',
+        "help": 'Runs on this device. No subscription needed. Download and manage models in the Local device tab. (More in Help)',
         "any": None, "live": True, "label": "Your local models",
-        "empty": "Nothing downloaded yet. Go to the Local device tab to get a model.",
+        "empty": "No local models yet · Nothing is downloaded yet. Go to the Local device tab to get a model.", "emptyStatus": True,
         "models": st["models"],
     }
 
@@ -14926,14 +18919,18 @@ _PICKER_INFO = {
     "kilo": ("key", "Kilo Gateway", ""),
     "ollama": ("pc", "Ollama", ""), "remote": ("pc", "Other devices", ""), "lmstudio": ("pc", "LM Studio", ""), "local": ("pc", "Local device", ""),
 }
-_PICKER_INFO.update({_s.id: ("key", _s.pill, "free allowance") for _s in key_sources.SOURCES})
+_PICKER_INFO.update({_s.id: ("key", _s.pill, _s.tag) for _s in key_sources.SOURCES})
 
 
 def _with_picker_info(entries: list) -> list:
-    """Adds `group`, `pill` and `tag` to each provider (an unlisted one lands under "With a key" with its own name, so it still shows)."""
+    """Adds `group`, `pill` and `tag` to each provider (an unlisted one lands under "With a key" with its own name, so it still shows), and `kinds` for the models a row puts in the Decisions
+    group (Nano-GPT's), so the chat tests (Quick Test, Check it like SkyrimNet, the Overview's Test) leave them out."""
     for e in entries:
         group, pill, tag = _PICKER_INFO.get(e["id"], ("key", e.get("name", e["id"]), ""))
         e.update(group=group, pill=pill, tag=tag)
+        kinds = model_kinds.row_kinds(e.get("models"), e.get("kinds"))
+        if kinds:
+            e["kinds"] = kinds
     return entries
 
 
@@ -15013,12 +19010,12 @@ async def _dashboard_providers() -> list[dict]:
     # What a request that names no model uses (this used to be a "Default model" box in the Setup header).
     claude_help = f"No key needed. A job with no model named uses {_claude_model_label(_default_claude_model())}. (More in Help)"
 
-    def _key_provider(id_, name, key, endpoint, placeholder, help_html, models, any_=None, testable=None):
+    def _key_provider(id_, name, key, endpoint, placeholder, help_html, models, any_=None, testable=None, included=None):
         # testable=None (default) keeps the normal "a key is saved" rule every other provider
         # uses. Jev passes testable=False explicitly (queue: let-jev-decisions-through, 2026-09-29)
         # -- it's a typed-question model, not a chat one, so Quick Test's own "send a chat message"
         # flow can never work with it regardless of whether a key is saved.
-        return {
+        entry = {
             "id": id_, "name": name,
             "state": "ok" if key else "off",
             "status": "Key saved" if key else "No key yet",
@@ -15030,7 +19027,11 @@ async def _dashboard_providers() -> list[dict]:
             "any": any_,
             "models": models,
         }
+        if id_ in provider_model_lists.SPECS:            # a provider with its own list address: the Check for models button, and the list it read last
+            entry.update(_pml_view(id_, models, included))
+        return entry
 
+    nano_included = await _nano_included()
     return _with_picker_info([
         {
             "id": "claude", "name": "Claude (Anthropic)", "state": claude_state, "status": claude_status,
@@ -15052,8 +19053,10 @@ async def _dashboard_providers() -> list[dict]:
             "nano", "Nano-GPT", nano_api_key, "/config/nano-key",
             "Paste your Nano-GPT key (sk-nano-...)",
             'Get a key at <a href="https://nano-gpt.com/api" target="_blank">nano-gpt.com</a>.',
-            [[f"{NANO_PREFIX}gpt-4o-mini", "GPT-4o mini", "Fast, cheap baseline"],
-             [f"{NANO_PREFIX}qwen/qwen3.8-27b-uncensored", "Qwen3.8 27B (uncensored)", "Good for immersive NPC dialogue"]],
+            nano_subscription.picker_rows(NANO_PREFIX, nano_included,
+                [[f"{NANO_PREFIX}gpt-4o-mini", "GPT-4o mini", "Fast, cheap baseline"],
+                 [f"{NANO_PREFIX}qwen/qwen3.8-27b-uncensored", "Qwen3.8 27B (uncensored)", "Good for immersive NPC dialogue"]]),
+            included=nano_included,
         ),
         _key_provider(
             "openai", "OpenAI", openai_api_key, "/config/openai-key",
@@ -15251,14 +19254,13 @@ function prefGet(key, fallback) {
 function prefSet(key, value) {
   try { window.localStorage.setItem(key, value); } catch (e) {}
 }
-let speedUnit = prefGet('speeds.unit', 'words') === 'tokens' ? 'tokens' : 'words';       // words/s by default
-let healthShow = prefGet('speeds.healthShow', 'hour') === 'ready' ? 'ready' : 'hour';     // last hour by default
 
+let speedUnit = 'words';          // the Time breakdown view's unit (the By model table shows words per second only)
 let speedsTabLoaded = false;
 let currentThresholds = null;
 let currentStartsThresholds = null;
-let lastSpeedModels = [];
-let currentSpeedRange = 'today';
+let currentSpeedRange = (function () { try { const w = localStorage.getItem('speeds.window'); return ['hour', 'today', '7d', '30d', 'all'].indexOf(w) >= 0 ? w : 'today'; } catch (e) { return 'today'; } })();
+function legacyRange() { return currentSpeedRange === 'hour' ? 'today' : currentSpeedRange; }       // (the Time breakdown, Local models and By task views have no "Last hour" window)
 let currentRole = null;        // the By-role tab; null until roles load, then Dialogue if it exists
 let byRoleLoaded = false;
 
@@ -15316,11 +19318,6 @@ function shortVerdict(level, cat, label) {
   if (level === 'warn') return 'A bit slow for ' + label;
   return 'Slow for ' + label;
 }
-function reliabilityText(rel) {
-  if (!rel || rel.pct == null) return '';
-  const word = rel.level === 'ok' ? 'Reliable' : rel.level === 'warn' ? 'Some errors' : 'Unreliable';
-  return word + ' · ' + rel.pct + '%';
-}
 
 // ---- the "where" filter (2026-10-01): All devices and services / This device / each other device / Cloud services ----
 let speedPc = 'all';          // remembered while the page stays open
@@ -15343,79 +19340,48 @@ async function fetchSpeedPcs() {
 }
 function setSpeedPc(v) {
   speedPc = v;
-  fetchHealth();
+  if (typeof flOn !== 'undefined' && flOn) { flLoad(); return; }          // the Failures view reads the same Where filter
   fetchSpeeds();
   if (byRoleLoaded) fetchByRole();
-  if ($('speedsTimeView') && $('speedsTimeView').style.display !== 'none') fetchTime();
 }
 function whereTag(m) { return m.where ? `<span class="where-tag">${_escapeHtml(m.where)}</span>` : ''; }
 
-// ---- health cards ----
-function setHealthShow(v) {
-  healthShow = v === 'ready' ? 'ready' : 'hour';
-  prefSet('speeds.healthShow', healthShow);
-  fetchHealth();
-}
-async function fetchHealth() {
-  let data;
-  try {
-    const res = await fetch('/stats/speeds/health?show=' + encodeURIComponent(healthShow) + pcParam());
-    data = await res.json();
-  } catch (e) { return; }
-  renderHealth(data.cards || []);
-}
-function renderHealth(cards) {
-  $('healthGrid').innerHTML = cards.map(c => `
-    <div class="hcard">
-      <div class="name">${_escapeHtml(c.provider)}${c.model ? ' ' + _escapeHtml(modelDisplayName(c.model)) : ''}</div>
-      <div class="hverdict lv-${levelWord(c.level)}"><span class="hdot"></span>${_escapeHtml(c.title)}</div>
-      <div class="why">${_escapeHtml(c.why)}</div>
-      ${(c.detail || []).map(d => `<div class="why">${_escapeHtml(d)}</div>`).join('')}
-    </div>`).join('');
-  $('healthEmpty').style.display = cards.length ? 'none' : 'block';
-  $('healthEmpty').textContent = healthShow === 'ready'
-    ? 'No providers are ready yet. Go to the Providers tab to add one.'
-    : 'No AI replies in the last hour. Talk to an NPC, then check back.';
-}
-
-// ---- unit switch ----
-function setSpeedUnit(u) {
-  speedUnit = u === 'tokens' ? 'tokens' : 'words';
-  prefSet('speeds.unit', speedUnit);
-  applyUnitToggle();
-  renderSpeedRows(lastSpeedModels);
-  if ($('speedsTimeView') && $('speedsTimeView').style.display !== 'none') fetchTime();
-}
-function applyUnitToggle() {
-  $('unitWords').className = 'view-opt' + (speedUnit === 'words' ? ' active' : '');
-  $('unitTokens').className = 'view-opt' + (speedUnit === 'tokens' ? ' active' : '');
-}
-function applyHealthShowSelect() { $('healthShow').value = healthShow; }
-
+function skSyncRange() { const w = typeof flOn !== 'undefined' && flOn ? flRange : typeof tkOn !== 'undefined' && tkOn ? tkRange : currentSpeedRange; document.querySelectorAll('#rangePicker .range-opt').forEach(o => o.classList.toggle('active', o.dataset.r === w)); }
 function selectSpeedRange(r) {
+  if (typeof flOn !== 'undefined' && flOn) { flSetRange(r); skSyncRange(); return; }          // the Failures view keeps its own window (the Overview's, until the person picks another)
+  if (typeof tkOn !== 'undefined' && tkOn) { tkSetRange(r); skSyncRange(); return; }          // the Tokens view keeps its own window (7 days unless the person chose another)
   currentSpeedRange = r;
-  document.querySelectorAll('#rangePicker .range-opt').forEach(o => o.classList.toggle('active', o.dataset.r === r));
+  try { localStorage.setItem('speeds.window', r); } catch (e) {}
+  skSyncRange();
   fetchSpeeds();
   if (byRoleLoaded) fetchByRole();
-  if ($('speedsTimeView') && $('speedsTimeView').style.display !== 'none') fetchTime();
 }
 
+var curMainTab = null;          // the tab that is open now (Help reads it to know where a link to Help came from)
 function showMainTab(which) {
-  for (const [id, key] of [['tabOverview', 'overview'], ['tabSetup', 'setup'], ['tabLocal', 'local'], ['tabQuick', 'quick'], ['tabOther', 'other'], ['tabVoice', 'voice'], ['tabDecisions', 'decisions'], ['tabModels', 'models'], ['tabBenchmarks', 'benchmarks'], ['tabRouting', 'routing'], ['tabSpeeds', 'speeds'], ['tabHelp', 'help']]) {
+  if (typeof fmLeaveBlocked === 'function' && fmLeaveBlocked(which)) return;          // unsaved Routing changes: asked first (routing_map_ui.py)
+  if (which !== 'help' && typeof helpFrom !== 'undefined') helpFrom = null;          // opening any other tab by hand (or going back) ends "Help was opened from a link"
+  curMainTab = which;
+  for (const [id, key] of [['tabOverview', 'overview'], ['tabQuickSwitch', 'qswitch'], ['tabSetup', 'setup'], ['tabLocal', 'local'], ['tabQuick', 'quick'], ['tabOther', 'other'], ['tabVoice', 'voice'], ['tabDecisions', 'decisions'], ['tabModels', 'models'], ['tabBenchmarks', 'benchmarks'], ['tabRouting', 'routing'], ['tabSpeeds', 'speeds'], ['tabHelp', 'help']]) {
     if ($(id)) $(id).className = 'tab' + (which === key ? ' active' : '');
   }
-  for (const [id, key] of [['paneOverview', 'overview'], ['paneSetup', 'setup'], ['paneLocal', 'local'], ['paneQuick', 'quick'], ['paneOther', 'other'], ['paneVoice', 'voice'], ['paneDecisions', 'decisions'], ['paneModels', 'models'], ['paneBenchmarks', 'benchmarks'], ['paneRouting', 'routing'], ['paneSpeeds', 'speeds'], ['paneHelp', 'help'], ['paneSettings', 'settings'], ['paneStart', 'start']]) {
+  for (const [id, key] of [['paneOverview', 'overview'], ['paneQuickSwitch', 'qswitch'], ['paneSetup', 'setup'], ['paneLocal', 'local'], ['paneQuick', 'quick'], ['paneOther', 'other'], ['paneVoice', 'voice'], ['paneDecisions', 'decisions'], ['paneModels', 'models'], ['paneBenchmarks', 'benchmarks'], ['paneRouting', 'routing'], ['paneSpeeds', 'speeds'], ['paneHelp', 'help'], ['paneSettings', 'settings'], ['paneStart', 'start']]) {
     if ($(id)) $(id).style.display = which === key ? 'block' : 'none';
   }
   if ($('tabCog')) $('tabCog').className = 'tab-cog' + (which === 'settings' ? ' active' : '');
+  if (typeof tabsKeepActive === 'function') tabsKeepActive();          // (the tab row may be scrolled sideways on a narrow page)
   if (which === 'settings') stLoad();
-  if (typeof mpTabChanged === 'function') mpTabChanged(which);
-  if (which === 'overview') ovOpened(); else ovClosed();
+  try { if (typeof snProvRefresh === 'function') snProvRefresh(); } catch (e) {}          // (the name of the player's own MultiProxy provider is read fresh each time a tab opens)
+  try { if (typeof tuRefresh === 'function') tuRefresh(); } catch (e) {}      // (the new-version link beside the cog: never able to stop a tab from opening)
+  try { if (typeof mpTabChanged === 'function') mpTabChanged(which); } catch (e) {}      // (the ModPacer link is a nicety: it must never stop a tab from opening)
+  if (which === 'overview' || which === 'qswitch') ovOpened(); else ovClosed();          // (the Quick switch tab is drawn from the Overview's answer, so it shares its refresh)
+  if (which === 'qswitch') qsTabOpened(); else qsTabClosed();
   if (which === 'other') opOpened();
   if (which === 'voice') vcOpened();
   if (which === 'routing') rtOpened();
   if (which === 'quick') dqOpened();
   if (which === 'quick') ckOpened();
+  if (which === 'quick' && typeof qtVoiceOpened === 'function') qtVoiceOpened();
   if (which !== 'routing' && typeof rtClosed === 'function') rtClosed();
   if (which === 'models' && typeof mdOpened === 'function') mdOpened();
   if (which !== 'models' && typeof mdClosed === 'function') mdClosed();
@@ -15431,8 +19397,7 @@ function showMainTab(which) {
   }
   if (which === 'speeds' && !speedsTabLoaded) {
     speedsTabLoaded = true;
-    applyUnitToggle();
-    applyHealthShowSelect();
+    skSyncRange();
     detectSkyrimPath();
   }
   speedsTimerSync();       // the first round (and every later one) comes from here: only while this tab is the one on screen
@@ -15451,10 +19416,8 @@ async function speedsRound() {
   if (speedsRoundRunning || !speedsShown()) return;
   speedsRoundRunning = true;
   try {
-    const jobs = [fetchSpeedPcs(), fetchSpeeds(), fetchHealth()];
+    const jobs = [fetchSpeedPcs(), fetchSpeeds()];
     if (byRoleLoaded && $('speedsByRoleView').style.display !== 'none') jobs.push(fetchByRole());
-    if ($('speedsTimeView') && $('speedsTimeView').style.display !== 'none') jobs.push(fetchTime());
-    if ($('speedsLocalView') && $('speedsLocalView').style.display !== 'none') jobs.push(fetchLocalSpeeds());
     await Promise.allSettled(jobs);
   } finally { speedsRoundRunning = false; }
 }
@@ -15470,21 +19433,20 @@ try { document.addEventListener('visibilitychange', speedsTimerSync); } catch (e
 function showSpeedsView(which) {
   $('optSpeedsByModel').className = 'view-opt' + (which === 'model' ? ' active' : '');
   $('optSpeedsByRole').className = 'view-opt' + (which === 'role' ? ' active' : '');
-  if ($('optSpeedsTime')) $('optSpeedsTime').className = 'view-opt' + (which === 'time' ? ' active' : '');
-  if ($('optSpeedsLocal')) $('optSpeedsLocal').className = 'view-opt' + (which === 'local' ? ' active' : '');
   $('speedsByModelView').style.display = which === 'model' ? 'block' : 'none';
   $('speedsByRoleView').style.display = which === 'role' ? 'block' : 'none';
-  if ($('speedsTimeView')) $('speedsTimeView').style.display = which === 'time' ? 'block' : 'none';
-  if ($('speedsLocalView')) $('speedsLocalView').style.display = which === 'local' ? 'block' : 'none';
-  for (const id of ['rangePicker', 'unitToggle']) if ($(id)) $(id).style.display = which === 'size' ? 'none' : '';       // Prompt size has its own range
-  if ($('optSpeedsSize')) $('optSpeedsSize').className = 'view-opt' + (which === 'size' ? ' active' : '');
-  if ($('speedsSizeView')) $('speedsSizeView').style.display = which === 'size' ? 'block' : 'none';
-  if (which === 'time') sttOpened();
-  if (which === 'local') slOpened();
-  if (which === 'size') pszOpened();
+  if ($('optSpeedsTokens')) { $('optSpeedsTokens').className = 'view-opt' + (which === 'tokens' ? ' active' : ''); $('speedsTokensView').style.display = which === 'tokens' ? 'block' : 'none'; }
+  if (which === 'tokens') tkOpen(); else tkClose();
+  if ($('optSpeedsFailures')) { $('optSpeedsFailures').className = 'view-opt' + (which === 'failures' ? ' active' : ''); $('speedsFailuresView').style.display = which === 'failures' ? 'block' : 'none'; }
+  if (which === 'failures') flOpen(); else flClose();
+  if ($('optSpeedsCharacters')) { $('optSpeedsCharacters').className = 'view-opt' + (which === 'characters' ? ' active' : ''); $('speedsCharactersView').style.display = which === 'characters' ? 'block' : 'none'; }
+  if (which === 'characters') chOpen(); else chClose();
+  if ($('rangePicker')) $('rangePicker').style.visibility = which === 'characters' ? 'hidden' : '';          // the Characters view has its own period switch (the space is kept: nothing moves)
+  skSyncRange();
+  if ($('speedPcBox')) $('speedPcBox').dataset.hide = which === 'model' || which === 'characters' ? '1' : '';       // the table has its own Where filter
   if (which === 'role' && !byRoleLoaded) {
     byRoleLoaded = true;
-    fetchSpeedRoles().then(fetchByRole);
+    fetchByRole();
   }
 }
 
@@ -15494,28 +19456,73 @@ function orderRoles(roles) {
   const rest = roles.filter(r => r !== 'Dialogue');
   return roles.includes('Dialogue') ? ['Dialogue', ...rest] : rest;
 }
+// The task picker (2026-11-22): one control with a search line instead of a row of pills. It lists the tasks that had requests in the chosen period or are set up in routing, busiest first.
+let roleCounts = {}, roleList = [], rpOpen = false, rpQ = '', rpIdx = 0;
+function roleRouted(role) {
+  return (((typeof skOv !== 'undefined' && skOv) ? (skOv.v2 || {}).tasks : null) || []).some(t => (t.task === role || t.task === (ROLE_TAB_TEXT[role] || role)) && (t.steps || []).length);
+}
+function roleCount(n) { return n === 1 ? '1 request' : n + ' requests'; }
+function roleListFrom(roles, counts, routedFn) {
+  return roles.filter(r => (counts[r] || 0) > 0 || routedFn(r)).sort((a, b) => (counts[b] || 0) - (counts[a] || 0) || String(a).localeCompare(String(b)));
+}
+function rpFiltered() {
+  const q = rpQ.trim().toLowerCase();
+  return roleList.filter(r => !q || (ROLE_TAB_TEXT[r] || r).toLowerCase().indexOf(q) >= 0);
+}
+function rpDrawList() {
+  const box = $('rpList');
+  if (!box) return;
+  const list = rpFiltered();
+  rpIdx = Math.max(0, Math.min(rpIdx, list.length - 1));
+  box.innerHTML = list.map((r, i) => `<div class="rp-row${i === rpIdx ? ' sel' : ''}${r === currentRole ? ' cur' : ''}" role="option" data-role="${_escapeHtml(r)}" onmousedown="event.preventDefault(); rpChoose(this.dataset.role)"><span>${_escapeHtml(ROLE_TAB_TEXT[r] || r)}</span><span class="soft">${roleCount(roleCounts[r] || 0)}</span></div>`).join('');
+  const sel = box.querySelector('.sel');
+  if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+}
+function rpDraw() {
+  const host = $('roleTabs');
+  if (!host) return;
+  if (!roleList.length) { host.innerHTML = ''; return; }
+  const label = ROLE_TAB_TEXT[currentRole] || currentRole || '';
+  const btn = `<button type="button" class="rp-btn" id="rpBtn" aria-haspopup="listbox" aria-expanded="${rpOpen}" onclick="rpToggle()" onkeydown="rpBtnKey(event)"><span><b>${_escapeHtml(label)}</b> <span class="soft">${roleCount(roleCounts[currentRole] || 0)}</span></span><span class="soft">${rpOpen ? '\u25b4' : '\u25be'}</span></button>`;
+  const menu = rpOpen ? `<div class="rp-menu"><input type="search" id="rpQ" class="rp-q" placeholder="Search tasks..." value="${_escapeHtml(rpQ)}" oninput="rpQ = this.value; rpIdx = 0; rpDrawList()" onkeydown="rpKey(event)"><div id="rpList" role="listbox"></div></div>` : '';
+  host.innerHTML = `<span class="soft rp-label">Task</span><span class="rp-wrap">${btn}${menu}</span>`;
+  if (rpOpen) { rpDrawList(); const q = $('rpQ'); if (q) q.focus(); }
+}
+function rpToggle() { rpOpen = !rpOpen; rpQ = ''; rpIdx = Math.max(0, roleList.indexOf(currentRole)); rpDraw(); if (!rpOpen && $('rpBtn')) $('rpBtn').focus(); }
+function rpClose() { if (!rpOpen) return; rpOpen = false; rpDraw(); }
+function rpBtnKey(e) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!rpOpen) rpToggle(); } }
+function rpKey(e) {
+  const list = rpFiltered();
+  if (e.key === 'ArrowDown') { e.preventDefault(); rpIdx = Math.min(rpIdx + 1, list.length - 1); rpDrawList(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); rpIdx = Math.max(rpIdx - 1, 0); rpDrawList(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (list[rpIdx]) rpChoose(list[rpIdx]); }
+  else if (e.key === 'Escape') { e.preventDefault(); rpOpen = false; rpDraw(); if ($('rpBtn')) $('rpBtn').focus(); }
+}
+function rpChoose(role) { rpOpen = false; selectRole(role); }
+try { document.addEventListener('mousedown', e => { if (rpOpen && !(e.target.closest && e.target.closest('.rp-wrap'))) rpClose(); }); } catch (e) {}
 async function fetchSpeedRoles() {
   let data = { roles: [] };
   try {
-    const res = await fetch('/stats/speeds/roles');
+    const res = await fetch('/stats/speeds/roles?range=' + encodeURIComponent(legacyRange()));
     data = await res.json();
   } catch (e) {}
-  const roles = orderRoles(data.roles || []);
-  if (!currentRole || !roles.includes(currentRole)) currentRole = roles.length ? roles[0] : null;
-  $('roleTabs').innerHTML = roles.map(r =>
-    `<span class="rtab${r === currentRole ? ' active' : ''}" data-role="${_escapeHtml(r)}" onclick="selectRole(this.dataset.role)">${_escapeHtml(ROLE_TAB_TEXT[r] || r)}</span>`
-  ).join('');
+  roleCounts = data.counts || {};
+  const all = new Set(data.roles || []);
+  ((typeof skOv !== 'undefined' && skOv) ? (skOv.v2 || {}).tasks : []).forEach(t => { if ((t.steps || []).length) all.add(t.task); });          // (a task set up in routing is listed even before it has run)
+  roleList = roleListFrom(orderRoles([...all]), roleCounts, roleRouted);
+  if (!currentRole || !roleList.includes(currentRole)) currentRole = roleList.length ? roleList[0] : null;          // the busiest, or the page's first load
+  if (!rpOpen) rpDraw(); else rpDrawList();
 }
 function selectRole(role) {
   currentRole = role;
-  document.querySelectorAll('#roleTabs .rtab').forEach(t => t.classList.toggle('active', t.dataset.role === role));
+  rpDraw();
   fetchByRole();
 }
 function renderByRoleRow(role, m) {
   const first = role === 'Dialogue';
   const nowBadge = m.currently_serving ? '<span class="now-badge">Current</span>' : '';
   const rel = m.reliability && m.reliability.pct != null
-    ? `<span class="hverdict lv-${levelWord(m.reliability.level)}"><span class="hdot"></span>${_escapeHtml(reliabilityText(m.reliability).replace(' · ', ' '))}</span>` : '—';
+    ? `<span class="hverdict lv-${levelWord(m.reliability.level)}"><span class="hdot"></span>${m.reliability.pct}%</span>` : '—';
   const startsCell = m.first_token != null ? fmtSecs(m.first_token) : '—';
   return `<tr class="${m.currently_serving ? 'current' : ''}">
     <td class="mono">${_escapeHtml(m.model)}${whereTag(m)}${nowBadge}</td>
@@ -15526,24 +19533,25 @@ function renderByRoleRow(role, m) {
   </tr>`;
 }
 async function fetchByRole() {
+  await fetchSpeedRoles();          // the picker's list and counts follow the chosen period; the chosen task stays unless it is no longer listed
   if (!currentRole) {
     $('roleRows').innerHTML = '';
     $('roleExplain').style.display = 'none';
     $('roleTable').style.display = 'none';
-    $('byRoleEmpty').textContent = 'No roles seen yet -- link your Skyrim install and let a few AI calls happen first.';
+    $('byRoleEmpty').innerHTML = '<b>No roles seen yet</b> Link your Skyrim install and let a few AI calls happen first.';          // (a plain status, Gemini 2026-12-04: its lead-in bold, no amber)
     $('byRoleEmpty').style.display = 'block';
     return;
   }
   const role = currentRole;
   let data = { models: [] };
   try {
-    const res = await fetch('/stats/speeds/by-role?role=' + encodeURIComponent(role) + '&range=' + encodeURIComponent(currentSpeedRange) + pcParam());
+    const res = await fetch('/stats/speeds/by-role?role=' + encodeURIComponent(role) + '&range=' + encodeURIComponent(legacyRange()) + pcParam());
     data = await res.json();
   } catch (e) {}
   if (role !== currentRole) return;   // the player switched tabs while this was loading
   const models = data.models || [];
   const first = role === 'Dialogue';
-  $('roleExplain').innerHTML = ROLE_EXPLAIN[role] || ROLE_EXPLAIN_FALLBACK;
+  $('roleExplain').innerHTML = (ROLE_EXPLAIN[role] || ROLE_EXPLAIN_FALLBACK) + (typeof skRoleLink === 'function' ? skRoleLink(role) : '');
   $('roleExplain').style.display = 'block';
   $('thFirst').className = first ? 'hotcell' : '';
   $('thFull').className = first ? '' : 'hotcell';
@@ -15557,7 +19565,7 @@ async function fetchByRole() {
 async function fetchSpeeds() {
   let data;
   try {
-    const res = await fetch('/stats/speeds?range=' + encodeURIComponent(currentSpeedRange) + pcParam());
+    const res = await fetch('/stats/speeds?range=' + encodeURIComponent(legacyRange()) + pcParam());
     data = await res.json();
   } catch (e) {
     return;
@@ -15566,8 +19574,8 @@ async function fetchSpeeds() {
   currentStartsThresholds = data.starts_talking_thresholds;
   fillThreshInputs(data.thresholds, data.starts_talking_thresholds);
   renderLinkState(data.linked, data.skyrim_install_path, data.skyrimnet_found);
-  renderSpeedRows(data.models);
-  renderOwnTime(data.ownTime);
+  renderOwnTime(currentSpeedRange === 'hour' ? null : data.ownTime);
+  skFetch();                      // the table of every kind (speeds_kinds_ui.py): drawn from the shared record
 }
 
 // "MultiProxy's own time: median 3.2 ms": how much time MultiProxy itself adds to a reply (2026-10-02). `ownTime` is {medianMs, requests}
@@ -15584,7 +19592,7 @@ function renderOwnTime(ownTime) {
   if (!el) return;
   const text = ownTimeText(ownTime);
   el.textContent = text;
-  el.style.display = text ? 'block' : 'none';
+  el.style.display = text ? 'inline-flex' : 'none';
 }
 
 // skyrimnetFound (2026-09-22): undefined/null when not linked (nothing to warn about) or true --
@@ -15612,7 +19620,7 @@ async function detectSkyrimPath() {
   if (data.linked) {
     renderLinkState(true, data.path, data.skyrimnet_found);
   } else {
-    $('detectSearching').innerHTML = "<span>Couldn't find it via Steam — type the path yourself:</span>";
+    $('detectSearching').innerHTML = mpWarn("Skyrim install not found · Couldn't find it via Steam—type the path yourself:", { tag: 'span' });
     $('manualRow').style.display = 'flex';
   }
 }
@@ -15681,48 +19689,18 @@ async function saveThresh() {
     });
     const data = await res.json();
     if (!res.ok) {
-      $('threshError').textContent = (data.error && data.error.message) || 'Could not save.';
+      $('threshError').innerHTML = mpWarn((data.error && data.error.message) || "Couldn't save", { err: true, tag: 'span' });
       $('threshError').style.display = 'inline-flex';
       return;
     }
     currentThresholds = data.thresholds;
     currentStartsThresholds = data.starts_talking_thresholds;
     $('threshSaved').style.display = 'inline-flex';
-    renderSpeedRows(lastSpeedModels);
+    skDraw();
   } catch (e) {
-    $('threshError').textContent = 'Could not save.';
+    $('threshError').innerHTML = mpWarn("Couldn't save", { err: true, tag: 'span' });
     $('threshError').style.display = 'inline-flex';
   }
-}
-
-function renderSpeedRows(models) {
-  lastSpeedModels = models || [];
-  const hasAny = lastSpeedModels.length > 0;
-  $('trueEmptyCard').style.display = hasAny ? 'none' : 'block';
-  $('speedRows').style.display = hasAny ? 'block' : 'none';
-  if (!hasAny) { $('speedRows').innerHTML = ''; return; }
-  $('speedRows').innerHTML = lastSpeedModels.map(renderSpeedRow).join('');
-}
-
-function renderRangeBar(full) {
-  if (!full || full.typical == null) return '';
-  const axis = Math.max(full.slowest * 1.1, 0.1);
-  const left = (full.fastest / axis) * 100;
-  const width = Math.max(((full.slowest - full.fastest) / axis) * 100, 2);
-  const mid = (full.typical / axis) * 100;
-  return `
-    <div class="label sv-gap">Full reply, fastest to slowest</div>
-    <div class="range"><div class="span" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></div><div class="mid" style="left:${mid.toFixed(1)}%"></div></div>
-    <div class="range-l"><span>${fmtSecs(full.fastest)} fastest</span><span>typical ${fmtSecs(full.typical)}</span><span>${fmtSecs(full.slowest)} slowest</span></div>`;
-}
-
-function renderStrip(strip) {
-  if (!strip || !strip.length) return '';
-  const maxE = Math.max(...strip.filter(s => s.ok).map(s => s.e), 0.1);
-  const bars = strip.map(s => s.ok
-    ? `<i style="height:${Math.max(12, Math.round((s.e / maxE) * 100))}%" title="${s.e.toFixed(1)}s"></i>`
-    : `<i class="err" style="height:100%" title="Failed"></i>`).join('');
-  return `<div class="label sv-gap">Last ${strip.length === 40 ? 40 : strip.length} repl${strip.length === 1 ? 'y' : 'ies'}</div><div class="strip">${bars}</div>`;
 }
 
 // The model card's head shows the model's plain name (from the provider lists) when there is one, else the id it was called by.
@@ -15732,88 +19710,12 @@ function modelDisplayName(id) {
   return id;
 }
 
-function renderSpeedRow(m) {
-  const v2 = m.v2 || {};
-  const roles = m.roles || [];
-  const failing = v2.reliability && v2.reliability.pct != null && v2.reliability.level && v2.reliability.level !== 'ok';      // some of its requests failed: its job tags carry a dot
-  const chipsHtml = roles.map(r => `<span class="role ${r.class}">${_escapeHtml(r.label)}${failing ? ` <span class="hdot lv-${levelWord(v2.reliability.level)}" title="Some of its requests failed"></span>` : ''}</span>`).join('');
-  const cat = primaryCategory(roles);
-  const label = primaryRoleLabel(roles, cat);
-  const fullBounds = currentThresholds ? currentThresholds[cat] : null;
-  const startBounds = currentStartsThresholds ? currentStartsThresholds[cat] : null;
-
-  // Starts talking in
-  let startsN = '—', startsV = '';
-  if (v2.first_token != null) {
-    startsN = fmtSecs(v2.first_token);
-    const lvl = verdictLevel(v2.first_token, startBounds);
-    if (lvl) startsV = `<div class="v lv-${lvl}">${shortVerdict(lvl, cat, label)}</div>`;
-  } else {
-    // Only claim "whole reply at once" when the proxy KNOWS it (a call saved with the new fields that
-    // came in one piece). Older history simply predates the measurement.
-    const note = v2.first_token_note || 'not_measured';
-    startsV = `<div class="v muted">${START_NOTE[note] || START_NOTE.not_measured}</div>`;
-  }
-  // Full reply in: the typical (median) SUCCESSFUL reply -- the same number as "typical" on the bar
-  // below, so the card never shows two different "full reply" times. No successes -> no number.
-  const typicalFull = v2.full ? v2.full.typical : null;
-  const fullLvl = verdictLevel(typicalFull, fullBounds);
-  const fullV = fullLvl ? `<div class="v lv-${fullLvl}">${shortVerdict(fullLvl, cat, label)}</div>` : '';
-  // Talks at
-  let talksN = '—', talksV = '';
-  if (v2.speed) {
-    const val = speedUnit === 'words' ? v2.speed.words : v2.speed.tokens;
-    if (val != null) talksN = (v2.speed.estimated ? '≈ ' : '') + Math.round(val) + ` <small>${speedUnit === 'words' ? 'words/s' : 'tokens/s'}</small>`;
-  } else if (v2.speed_note === 'not_measured' && (v2.reliability && v2.reliability.pct)) {
-    talksV = `<div class="v muted">${START_NOTE.not_measured}</div>`;
-  }
-  const via = v2.provider ? `<div class="via">via ${_escapeHtml(VIA_NAME[v2.provider] || v2.provider)}</div>` : '';
-  const rel = v2.reliability && v2.reliability.pct != null
-    ? `<span class="rel lv-${levelWord(v2.reliability.level)}"><span class="hdot"></span>${_escapeHtml(reliabilityText(v2.reliability))}</span>` : '';
-  const errLine = v2.failure_line ? `<div class="errline">${_escapeHtml(v2.failure_line)}</div>` : '';
-
-  let callsLine;
-  if (currentSpeedRange === 'today') {
-    callsLine = m.calls_last_hour
-      ? `${m.calls_last_hour} call${m.calls_last_hour === 1 ? '' : 's'} in the last hour`
-      : 'No calls seen yet this session.';
-  } else {
-    const n = (m.calls_total || 0).toLocaleString();
-    callsLine = currentSpeedRange === 'all'
-      ? `${n} call${m.calls_total === 1 ? '' : 's'} all time`
-      : `${n} call${m.calls_total === 1 ? '' : 's'} over ${RANGE_CALLS_TEXT[currentSpeedRange]}`;
-  }
-  return `
-    <div class="mcard">
-      <div class="mhead">
-        <div>
-          <div class="model-name">${_escapeHtml(modelDisplayName(m.model))}${whereTag(m)}</div>
-          ${via}
-          <div class="roles">${chipsHtml}</div>
-        </div>
-        ${rel}
-      </div>
-      <div class="sv-stats">
-        <div class="sv-stat"><span class="l">Starts talking in</span><span class="n">${startsN}</span>${startsV}</div>
-        <div class="sv-stat"><span class="l">Full reply in</span><span class="n">${fmtSecs(typicalFull)}</span>${fullV}</div>
-        <div class="sv-stat"><span class="l">Talks at</span><span class="n">${talksN}</span>${talksV}</div>
-      </div>
-      ${renderRangeBar(v2.full)}
-      ${renderStrip(v2.strip)}
-      ${errLine}
-      <div class="calls">${callsLine}</div>
-    </div>`;
-}
-
-// Restore the two remembered choices as soon as the page loads (the Speeds tab may not be opened yet).
-if ($('unitWords')) { applyUnitToggle(); applyHealthShowSelect(); }
 """
 
 
 # --- Dashboard colours (2026-09-30) ---------------------------------------------------------
-# The dashboard wears whatever theme the player picked in SkyrimNet's own dashboard: three colours in
-# <SkyrimNet>/config/Dashboard.yaml (accent_color, bg_color, text_color). No picker here. The three
-# colours are read -- not the preset name -- so a custom theme works too. Everything else (panels,
+# The dashboard wears whatever theme the player picked in SkyrimNet's own dashboard: the built-in theme named by `theme_preset` in
+# <SkyrimNet>/config/Dashboard.yaml (our own table of its colours), or a custom theme's three colours. No picker here. Everything else (panels,
 # lines, muted text, tints) is mixed from them in CSS with color-mix, so any combination stays
 # readable. Status colours are SkyrimNet's own, chosen by whether the background is light or dark.
 _DRAGONBORN_THEME = {"accent": "#c9a84c", "bg": "#18181c", "text": "#e8e6e1"}
@@ -15839,12 +19741,60 @@ def _normalize_hex_color(value) -> Optional[str]:
     return value
 
 
+# SkyrimNet's six built-in themes. SkyrimNet keeps these colours in its own page code (assets/web-new/main.*.js, the object next to "label":"Dragonborn", re-read
+# 2026-11-22) and writes the three colour fields into Dashboard.yaml only for a custom theme, so for a built-in one those fields are stale (a player who picked
+# Stormcloak still had the old gold there). Our own table; the ids are SkyrimNet's (silverblood has no hyphen); "silver-blood" is accepted as well.
+_SKYRIMNET_PRESETS = {
+    "dragonborn": {"accent": "#c9a84c", "bg": "#18181c", "text": "#e8e6e1"},
+    "parchment": {"accent": "#a07218", "bg": "#eae6df", "text": "#1c1a16"},
+    "stormcloak": {"accent": "#5b9bf5", "bg": "#0a0c0f", "text": "#d8dce6"},
+    "silverblood": {"accent": "#46627e", "bg": "#d3d8df", "text": "#1a1c20"},
+    "imperial": {"accent": "#c44040", "bg": "#141112", "text": "#cfb488"},
+    "terminal": {"accent": "#4ade80", "bg": "#0b0f1a", "text": "#4ade80"},
+}
+
+
+def _theme_from_fields(doc: dict) -> Optional[dict]:
+    theme = {"accent": _normalize_hex_color(doc.get("accent_color")), "bg": _normalize_hex_color(doc.get("bg_color")), "text": _normalize_hex_color(doc.get("text_color"))}
+    return theme if all(theme.values()) else None
+
+
+def _custom_theme(doc: dict) -> Optional[dict]:
+    """The player's chosen custom theme: `custom_themes` (a JSON list of {id, accent, bg, text}, as SkyrimNet writes it) and `active_custom_theme` (an id; the first one when
+    it names none), else the file's own three colour fields. None when there is nothing usable."""
+    raw = doc.get("custom_themes")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    themes = []
+    for t in raw if isinstance(raw, list) else []:
+        if isinstance(t, dict):
+            c = {"accent": _normalize_hex_color(t.get("accent")), "bg": _normalize_hex_color(t.get("bg")), "text": _normalize_hex_color(t.get("text"))}
+            if isinstance(t.get("id"), str) and all(c.values()):
+                themes.append((t["id"], c))
+    if themes:
+        return next((c for i, c in themes if i == doc.get("active_custom_theme")), themes[0][1])
+    return _theme_from_fields(doc)
+
+
+def _theme_from_dashboard(doc: dict) -> Optional[dict]:
+    """The three colours the file's `theme_preset` stands for: a built-in theme's own colours, a custom theme's, else the file's three colour fields (an older SkyrimNet
+    has no `theme_preset`; a theme this table does not know has no colours of ours). None when nothing is usable."""
+    preset = doc.get("theme_preset")
+    name = preset.strip().lower().replace("-", "").replace("_", "") if isinstance(preset, str) else ""
+    if name in _SKYRIMNET_PRESETS:
+        return dict(_SKYRIMNET_PRESETS[name])
+    if name == "custom":
+        return _custom_theme(doc)
+    return _theme_from_fields(doc)
+
+
 def _read_skyrimnet_theme(skyrim_path: str) -> dict:
-    """{"accent", "bg", "text"} from <SkyrimNet>/config/Dashboard.yaml, or the Dragonborn default when
-    nothing is linked, the file is missing/unreadable, or any of the three colours isn't a valid hex
-    colour (mixing a real colour with a default one could produce an unreadable pair). Never raises.
-    Deliberately not cached: re-read on every page load so a theme change in SkyrimNet shows up on
-    the next refresh without restarting the proxy."""
+    """{"accent", "bg", "text"} for the theme chosen in SkyrimNet (`_theme_from_dashboard`, from <SkyrimNet>/config/Dashboard.yaml), or the Dragonborn default when
+    nothing is linked, the file is missing/unreadable, or no valid colours can be found (mixing a real colour with a default one could produce an unreadable pair).
+    Never raises. Deliberately not cached: re-read on every page load so a theme change in SkyrimNet shows up on the next refresh without restarting the proxy."""
     try:
         skyrimnet_dir = _resolve_skyrimnet_dir_cached(skyrim_path) if skyrim_path else None
         if not skyrimnet_dir:
@@ -15856,14 +19806,7 @@ def _read_skyrimnet_theme(skyrim_path: str) -> dict:
             doc = yaml.safe_load(f)
         if not isinstance(doc, dict):
             return dict(_DRAGONBORN_THEME)
-        theme = {
-            "accent": _normalize_hex_color(doc.get("accent_color")),
-            "bg": _normalize_hex_color(doc.get("bg_color")),
-            "text": _normalize_hex_color(doc.get("text_color")),
-        }
-        if not all(theme.values()):
-            return dict(_DRAGONBORN_THEME)
-        return theme
+        return _theme_from_dashboard(doc) or dict(_DRAGONBORN_THEME)
     except Exception:
         return dict(_DRAGONBORN_THEME)
 
@@ -15932,6 +19875,11 @@ def _dashboard_theme_css(skyrim_path: str) -> str:
         "--accent-hover:color-mix(in srgb, var(--accent) 82%, var(--text))",
     ]
     lines += [f"--{name}:color-mix(in srgb, var(--{a}) {pct}%, var(--{b}))" for name, (a, pct, b) in mixes.items()]
+    # The shared reading treatment (welcome step 1, the Help tab): faint tints and rules mixed from the theme, never a colour of their own.
+    lines += ["--rule:color-mix(in srgb, var(--text) 10%, transparent)", "--rule2:color-mix(in srgb, var(--text) 20%, transparent)",
+              "--tint-accent:color-mix(in srgb, var(--accent) 8%, transparent)", "--tint-accent-line:color-mix(in srgb, var(--accent) 24%, transparent)",
+              "--tint-ok:color-mix(in srgb, var(--ok) 9%, transparent)", "--tint-ok-line:color-mix(in srgb, var(--ok) 28%, transparent)",
+              "--tint-code:color-mix(in srgb, var(--accent) 10%, transparent)", "--strong:color-mix(in srgb, var(--text) 92%, var(--bg))"]
     lines += [f"--{name}:{color}" for name, color in status.items()]
     lines += [f"--{name}-text:color-mix(in srgb, var(--{name}) {_text_share(status[name], theme, 100)}%, var(--text))" for name in ("ok", "warn", "err")]
     lines += [f"--role-{name}:{color}" for name, color in roles.items()]
@@ -15961,7 +19909,7 @@ def _overview_targets(ai: str) -> dict:
     out = {"key": "provider:" + label, "pc": None, "name": label}
     clause = _trouble.clause(_engine_key(ai))
     if clause:
-        out["trouble"] = f"{label} {_resolve_model_name(ai)}: {clause}"       # what its own engine says is wrong with this model ("Ollama gemma4:26b: couldn't load (...)")
+        out["trouble"] = f"`{label}` `{_resolve_model_name(ai)}`: {clause}"       # what its own engine says is wrong with this model ("Ollama gemma4:26b: couldn't load (...)")
     return out
 
 
@@ -15974,7 +19922,7 @@ def _overview_routes() -> tuple:
     settings = _routing_settings()
     saved = settings.get("routes") or {}
     table = _skyrimnet_job_table() or {}
-    in_group = {k: g for g in routing.hard_groups(table, named=_named_jobs(table)) for k in g}
+    in_group = {k: g for g in _hard_groups() for k in g}
     keys = list(routing.JOB_ORDER) + [k for k in list(table) + list(saved) + job_names.NAMES.known_keys() if k not in routing.JOB_ORDER]
     routes, uses, jobs = [], {}, []
     # what SkyrimNet itself says about a model name, read the way the Routing tab reads it (routing_view.build): a name given to a provider MultiProxy does not carry (OpenRouter),
@@ -15989,7 +19937,7 @@ def _overview_routes() -> tuple:
                 other[m] = routing.elsewhere_name(pid)
             else:
                 mine.add(m)
-            if m.lower() == decision_wiring.LOCAL_NAME or "multiproxy-decisions" in str(pid or "").lower():
+            if decision_wiring.is_own_name(m) or "multiproxy-decisions" in str(pid or "").lower():
                 mine_decisions.add(m)
     other = {m: n for m, n in other.items() if m not in mine}
 
@@ -16026,6 +19974,60 @@ def _overview_routes() -> tuple:
     return routes, uses, jobs
 
 
+def _overview_in_use() -> Optional[set]:
+    """The row keys something can send work to now, from what the program routes with; None when that can't be told (the monitoring pages then colour everything as in use): every
+    saved choice and its backups, the models SkyrimNet names for a task with no choice, Everything else, the usual order where it is in force, who answers decisions, the voice,
+    and the backup for another device's model. (Not _overview_routes' list of who serves which task: that one reads Quick Switch's own name as a model.)
+
+    A decision never follows a task route (_routing_plan leaves it alone): it goes down "Who answers decisions" (decision_handles.order), or to the local model alone when
+    SkyrimNet sends a `local/` name. So what SkyrimNet's settings name for the Decisions task says nothing about who answers."""
+    try:
+        table = _skyrimnet_job_table()
+        if not table:          # SkyrimNet's settings can't be read: what it asks for by name is unknown
+            return None
+        settings = _routing_settings()
+        saved = settings.get("routes") or {}
+        everything = routing_view.route_ais(settings.get("everything_else"))
+        used = {_overview_targets(a)["key"] for a in everything}
+        used |= {_overview_targets(a)["key"] for job, route in saved.items() if job != "decisions" for a in routing_view.route_ais(route)}
+        in_group = {k: g for g in _hard_groups() for k in g}
+        usual = _overview_targets(_default_claude_model())["key"]
+        for job, row in table.items():
+            if job == "decisions":
+                continue
+            names = [str(m) for m in row.get("models") or []]
+            if not (saved.get(job) or routing.route_for(settings, in_group.get(job) or [])[0]):          # no choice: the models SkyrimNet names answer
+                ids = list(row.get("providers") or []) + [None] * len(names)
+                mine = [m for m, pid in zip(names, ids) if not routing.elsewhere_name(pid) and not routing.is_reserved(m) and not m.lower().startswith(routing.EXPLICIT_PREFIX)]
+                used |= {_overview_targets(a)["key"] for a in routing_view.route_ais({"ais": mine})}
+            # the usual order: a task with no model at all names none; Quick Switch's own name is answered this way only while Quick Switch was never set up
+            if (job == "dialogue" and not names) or (not everything and not routing.quick_switch_in_use(settings) and any(routing.is_reserved(m) for m in names)):
+                used.add(usual)
+        if (_skyrimnet_decisions_use() or {}).get("use") != "own":
+            for sent in (table.get("decisions") or {}).get("models") or [None]:
+                order = decision_handles.order(sent, bool(typesafe_api_key), bool(nano_api_key))
+                if order is None:
+                    order = (["typesafe"] if typesafe_api_key else []) + (["nano"] if nano_api_key else []) + ["standin"]
+                for step in order:
+                    if step == "local":
+                        used.add("decisions")
+                        continue
+                    if step == "standin":
+                        step = _stand_in_first_ready()
+                    if step:
+                        known = decision_providers.REGISTRY.get(step)
+                        used |= {f"provider:{n}" for n in (_PROVIDER_SHORT.get(step), "TypeSafe" if step == "typesafe" else None, known.name if known else None) if n}
+        if (_skyrimnet_voice_use() or {}).get("use") != "own":
+            used.add("voice")
+        backup = _backup_model()
+        if backup and any(k.startswith("pc:") for k in used):
+            used.add(_overview_targets(backup)["key"])
+        return used
+    except Exception as e:
+        logger.debug(f"Overview: couldn't tell what is in use ({e.__class__.__name__})")
+        return None
+
+
 def _overview_gpu() -> dict:
     """{device name: {"cards": real graphics cards, "choices": {AI key: chosen card id or None}}} for this device and each Courier that reported its cards, from the GPU choice data
     the Routing tab already uses. Nothing is probed: this device's cards are the cached read."""
@@ -16058,12 +20060,20 @@ def _overview_day_start() -> float:
     return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
 
 
+@app.get("/config/decisions/stats")
+def decisions_stats(window: str = "today"):
+    """The Decisions page's per-model figures for "Who answers decisions" (window: hour | today | all): answered, share, average certainty and passed on for each row of the list. Local only;
+    reads the two small decision tables and nothing else (decision_stats.py)."""
+    return decision_stats.page_figures(SPEED_HISTORY_DB, list(decision_handles.settings()["decision_order"]), window, time.time(), _overview_day_start())
+
+
 def _overview_service(handle) -> Optional[dict]:
     try:
         st = handle.status()
     except Exception:
         return None
-    return {"state": st.get("state") or "", "label": st.get("label") or "", "pc": st.get("pc") or "", "installed": bool(st.get("installed"))}
+    return {"state": st.get("state") or "", "label": st.get("label") or "", "pc": st.get("pc") or "", "installed": bool(st.get("installed")),
+            "model": st.get("model") or "", "take": st.get("take") or ""}       # (the voice model and its take: the Voice row's name; the decision model has neither)
 
 
 async def _overview_pick_ollama_test(entry: dict, p: dict) -> None:
@@ -16086,12 +20096,71 @@ async def _overview_pick_ollama_test(entry: dict, p: dict) -> None:
         entry["testModel"] = None
 
 
-async def _overview_payload() -> dict:
+_OVERVIEW_NOTE_SEEN: dict = {}          # (device, warning) -> when the Overview first saw it: a device's warning shows once it has held overview.NOTE_HOLD_SECONDS
+_THIS_PC_FIGURES: dict = {"at": 0.0, "figures": {}, "cpu": None}
+THIS_PC_FIGURES_SECONDS = 2.0           # the Machines card's CPU, Memory and GPU temp for this device are read at most this often (a page refresh in between gets the same figures)
+
+
+def _read_this_pc_figures() -> dict:
+    """This device's CPU (smoothed), system memory and graphics card temperatures, for the Overview's Machines card (2026-12-04), read the way Benchmarks reads them
+    (benchmarks_sampler's processor times, courier_system's memory, the NVIDIA and AMD readers in courier_system.read_gpus). Runs off the event loop. A part that fails is left out."""
+    import courier_system
+    if _THIS_PC_FIGURES["cpu"] is None:
+        _THIS_PC_FIGURES["cpu"] = courier_system.CpuMeter()
+    out = {"cpuPct": _THIS_PC_FIGURES["cpu"].read()}
+    try:
+        mem = courier_system.read_pc_memory()
+        if mem:
+            out["ramUsedMb"], out["ramTotalMb"] = mem["used_mb"], mem["total_mb"]
+    except Exception:
+        pass
+    try:
+        out["temps"] = [{"name": g.get("name"), "c": g["temperature_c"]} for g in courier_system.read_gpus() if g.get("temperature_c") is not None]
+    except Exception:
+        out["temps"] = []
+    return out
+
+
+async def _this_pc_figures() -> dict:
+    now = time.monotonic()
+    if now - _THIS_PC_FIGURES["at"] >= THIS_PC_FIGURES_SECONDS:
+        try:
+            _THIS_PC_FIGURES["figures"] = await asyncio.to_thread(_read_this_pc_figures)
+        except Exception as e:
+            logger.debug(f"Overview: couldn't read this device's processor, memory or card heat ({e.__class__.__name__})")
+            _THIS_PC_FIGURES["figures"] = {}
+        _THIS_PC_FIGURES["at"] = time.monotonic()
+    return _THIS_PC_FIGURES["figures"]
+
+
+def _courier_figures(report: Optional[dict]) -> dict:
+    """A device's CPU, Memory and GPU temp from its Courier's last report: `cpu_percent` (Courier 39 and later; an older Courier sends none, so its CPU cell stays empty),
+    `pc_memory` and each card's `temperature_c` (NVIDIA's always; AMD's from Courier 39)."""
+    rep = report or {}
+    mem = rep.get("pc_memory") if isinstance(rep.get("pc_memory"), dict) else {}
+    return {"cpuPct": rep.get("cpu_percent"), "ramUsedMb": mem.get("used_mb"), "ramTotalMb": mem.get("total_mb"),
+            "temps": [{"name": g.get("name"), "c": g.get("temperature_c")} for g in (rep.get("gpus") or []) if isinstance(g, dict) and g.get("temperature_c") is not None]}
+
+
+def _overview_characters(window: str) -> Optional[dict]:
+    """The Characters counts for the Overview's window (its Chattiest character tile). None when they can't be read."""
+    try:
+        return _characters.page(window if window in characters.PERIODS else "hour")
+    except Exception as e:
+        logger.debug(f"Overview: couldn't read the Characters counts ({e.__class__.__name__})")
+        return None
+
+
+async def _overview_payload(window: str = "hour") -> dict:
     """Everything the Overview page shows (overview.build), gathered from what MultiProxy already knows. No new work is started: the other devices' last reports, the providers'
     last states, the saved replies' last hour, this device's graphics card. A part that cannot be read is left out, never guessed."""
     now = time.time()
-    figures = health = None
+    figures = health = record = None
     if ENABLE_SPEED_TRACKING:
+        try:
+            record = await asyncio.to_thread(speed_record.shared_record, SPEED_HISTORY_DB, window, now, None, None, speed_record.DIALOGUE_LIMIT_S, True, _answer_step)
+        except Exception as e:
+            logger.debug(f"Overview: couldn't read the shared record ({e.__class__.__name__})")
         try:
             figures = await _speed_cache.get(("overview", SPEED_HISTORY_DB), speed_queries.overview_figures, SPEED_HISTORY_DB, now, _overview_day_start(), ttl_s=3.0)
             recent, baseline = await _speed_cache.get(("health", SPEED_HISTORY_DB), speed_queries.health_rows, SPEED_HISTORY_DB, now, HEALTH_WINDOW_SECONDS, _V2_ROW_COLUMNS)
@@ -16099,6 +20168,13 @@ async def _overview_payload() -> dict:
         except Exception as e:
             logger.debug(f"Overview: couldn't read the Speeds history ({e.__class__.__name__})")
             figures = health = None
+    tokens = None
+    if ENABLE_SPEED_TRACKING:
+        try:
+            _refresh_job_names()
+            tokens = await asyncio.to_thread(speed_tokens.build, SPEED_HISTORY_DB, window, now, paid_of=_paid_by, task_name=_token_task_name, service_of=_token_service_of)
+        except Exception as e:
+            logger.debug(f"Overview: couldn't read the tokens ({e.__class__.__name__})")
     gpu = await local_svc.gpu()
     mem = {}
     try:
@@ -16106,23 +20182,26 @@ async def _overview_payload() -> dict:
     except Exception:
         mem = {}
     this_pc = {"name": other_pcs.short_hostname(), "host": other_pcs.short_hostname(), "gpu": gpu.name if gpu else None, "driverNotice": local_models.old_driver_notice(gpu), "cardMb": gpu.memory_mb if gpu else None,
-               "usedMb": mem.get("usedMb") if mem.get("available") else None, "totalMb": mem.get("totalMb") if mem.get("available") else None}
-    local_models_rows = [{"id": m.id, "name": m.name, "modelName": m.model_name, "state": local_svc.state_of(m.id)[0], "guardNote": local_svc.guard_note(m.id)} for m in await asyncio.to_thread(local_svc.installed)]
+               "usedMb": mem.get("usedMb") if mem.get("available") else None, "totalMb": mem.get("totalMb") if mem.get("available") else None, **(await _this_pc_figures())}
+    local_models_rows = [{"id": m.id, "name": m.name, "modelName": m.model_name, "state": local_svc.state_of(m.id)[0], "guardNote": local_svc.guard_note(m.id), "guardWait": local_svc.guard_wait(m.id)} for m in await asyncio.to_thread(local_svc.installed)]
     try:
         speeds = {m["id"]: m for m in (await local_models_speeds())["models"]}
     except Exception:
         speeds = {}
     backup = _backup_model()
     pcs = []
+    updating = update_sender.updating_ids()
     for r in remote_svc.all():
         g = next((g for g in ((r.report or {}).get("gpus") or []) if g.get("memory_total_mb") and g.get("memory_used_mb") is not None), None) if r.kind == "courier" else None
-        pcs.append({"id": r.id, "name": r.label, "online": r.online, "gpu": (r.gpu or {}).get("name") if isinstance(r.gpu, dict) else None, "program": r.program or None,
+        pcs.append({"id": r.id, "name": r.label, "online": r.shown_online(), "gpu": (r.gpu or {}).get("name") if isinstance(r.gpu, dict) else None, "program": r.program or None,
                     "kind": r.kind, "models": [{"id": m["id"], "name": m.get("name") or m["id"], "state": m.get("state", "running"), "program": m.get("program")} for m in r.models],
                     "problem": (other_pcs.problem_of(r) or {}).get("message") if r.online is not False else None, "coveredBy": backup if r.online is False else None,
-                    "usedMb": g["memory_used_mb"] if g else None, "totalMb": g["memory_total_mb"] if g else None,
+                    "usedMb": g["memory_used_mb"] if g else None, "totalMb": g["memory_total_mb"] if g else None, "checkedAt": (r.checked_at or r.report_at or None),
                     "codeChanged": r.code_changed, "courierOlder": r.kind == "courier" and other_pcs.courier_is_older(r.report),
                     "engines": other_pcs.engines_of(r.report) if r.kind == "courier" else [],
-                    "engineAt": other_pcs.engine_version_of(r.report) if r.kind == "courier" and r.online else None})
+                    "engineAt": other_pcs.engine_version_of(r.report) if r.kind == "courier" and r.online else None, "updating": r.id in updating and r.shown_online() is not True, "inUpdate": r.id in updating,          # (inUpdate: its Courier was told to update and the update job has not finished: whether or not it answers right now)
+                    "restart": courier_restarts.of(remote_svc).line(r.id),          # (what starts again after its Courier update, for the "Updating Courier" line)
+                    **(_courier_figures(r.report) if r.kind == "courier" else {})})          # (the Machines card's CPU, Memory and GPU temp)
         if r.kind == "courier" and r.report is None and r.online:
             logger.debug(f"Overview: '{r.label}' is online but has not reported its programs and models yet")
     prov_rows = await poll_cache.shared("overview-providers", lambda v: 5.0, _dashboard_providers, stale_ok=True)
@@ -16133,10 +20212,13 @@ async def _overview_payload() -> dict:
         short = _PROVIDER_SHORT.get(p["id"]) or ("TypeSafe" if p["id"] == "typesafe" else p["name"])
         providers.append({"id": p["id"], "name": p["name"], "short": short, "state": p["state"], "status": p["status"],
                           "cloud": p["id"] not in ("ollama", "lmstudio"), "where": "This device" if p["id"] in ("ollama", "lmstudio") else "Cloud",
-                          "testModel": (p.get("models") or [[None]])[0][0] if p.get("testable") and p.get("models") else None})
+                          "testModel": next((m[0] for m in p["models"] if model_kinds.can_chat((p.get("kinds") or {}).get(m[0]))), None) if p.get("testable") and p.get("models") else None})
         if p["id"] == "ollama" and p.get("testable") and p.get("models"):
             await _overview_pick_ollama_test(providers[-1], p)
     routes, uses, route_jobs = _overview_routes()
+    in_use_keys = await asyncio.to_thread(_overview_in_use)
+    if in_use_keys is not None and "decisions" not in in_use_keys:
+        uses.pop("decisions", None)          # (its Purpose must not say it answers Decisions)
     decisions = _overview_service(decision_handles.active())
     if decision_handles.cloud_only():                 # "Cloud only": no local decision model anywhere, so its row reads Not used (grey) and nothing about it is ever a problem
         decisions = {**(decisions or {}), "state": "stopped", "label": "Not used", "pc": (decisions or {}).get("pc") or "", "installed": False, "cloudOnly": True}
@@ -16150,17 +20232,34 @@ async def _overview_payload() -> dict:
         if decisions["fallback"] in ("TypeSafe", "Nano-GPT", "Perplexity") and decisions["installed"]:
             uses.setdefault(f"provider:{decisions['fallback']}", []).append("Quick decisions backup")
     voice = _overview_service(voice_handles.routed or voice_handles.engine)
+    if record is not None and voice and voice.get("installed"):
+        try:                                   # the voice service's own entry (from the one small row saved per spoken line)
+            record["entries"].append(await asyncio.to_thread(speed_record.voice_entry, SPEED_HISTORY_DB, record["since"], overview.voice_title(voice), "", voice.get("state") or None))
+            record["voiceTiles"] = await asyncio.to_thread(speed_record.voice_tiles, SPEED_HISTORY_DB, record["since"])          # (the Typical voice wait tile: the Speeds voice page's own figure)
+        except Exception as e:
+            logger.debug(f"Overview: couldn't read the voice lines ({e.__class__.__name__})")
     rec = _load_config().get("get_started") if isinstance(_load_config().get("get_started"), dict) else {}
     left = []
     if not any(p["state"] == "ok" for p in prov_rows):
         left.append("add a provider")
     if not skyrim_install_path:
         left.append("link your Skyrim folder")
-    return overview.build(tracking=ENABLE_SPEED_TRACKING, figures=figures, this_pc=this_pc, local_models=local_models_rows, local_speeds=speeds, pcs=pcs, providers=providers,
+    page = overview.build(tracking=ENABLE_SPEED_TRACKING, figures=figures, this_pc=this_pc, local_models=local_models_rows, local_speeds=speeds, pcs=pcs, providers=providers,
                           health=health or {}, uses=uses, routes=routes, decisions=decisions, voice=voice, setup={"done": bool(rec.get("done")), "left": left},
-                          skyrimnet=overview.skyrimnet_status(_outside_client["at"], bool(_skyrim_state.running), time.time()), models_off=models_off.is_quiet(_load_config()),
-                          skyrim_folder_lost=not (skyrim_install_path and _resolve_skyrimnet_dir_cached(skyrim_install_path)), jobs=route_jobs, gpu=await asyncio.to_thread(_overview_gpu),
-                          set_me_up={"show": await _set_me_up_show(), "running": bool(set_me_up_svc.job and set_me_up_svc.job.state == "running")})
+                          skyrimnet={**overview.skyrimnet_status(_outside_client["at"], bool(_skyrim_state.running), time.time()), "preset": bool(await asyncio.to_thread(_preset_flag))}, models_off=models_off.is_quiet(_load_config()),
+                          skyrim_folder_lost=not (skyrim_install_path and _resolve_skyrimnet_dir_cached(skyrim_install_path)), backup_line=_SETTINGS_BACKUP.get("line") or "", move_line=_routing_move_result.get("line") or "", jobs=route_jobs, gpu=await asyncio.to_thread(_overview_gpu),
+                          set_me_up={"show": await _set_me_up_show(), "running": bool(set_me_up_svc.job and set_me_up_svc.job.state == "running")}, record=record, window=window, now=now, tokens=tokens,
+                          skyrimnet_voice=await asyncio.to_thread(_skyrimnet_voice_use), skyrimnet_decisions=await asyncio.to_thread(_skyrimnet_decisions_use), in_use_keys=in_use_keys, note_seen=_OVERVIEW_NOTE_SEEN, characters=_overview_characters(window), voice_match=await asyncio.to_thread(_overview_voice_match))
+    page["skyrimMod"] = _skyrim_mod_status()          # the Skyrim mod missing or out of date while SkyrimNet is talking (one warning on the SkyrimNet line)
+    page["snUrls"] = await asyncio.to_thread(_skyrimnet_urls_card)          # the SkyrimNet connection card: the four addresses and whether SkyrimNet's saved ones are right (read only)
+    try:                                    # what this poll already worked out, written down as a check (service_checks): a change of state, or now and then while it stays the same
+        host = other_pcs.short_hostname().lower()
+        checks = [(f"machine:{m.get('id') or host}", m.get("id") or host, m.get("word") or "", None) for m in page.get("machines") or []]
+        checks += [(m["key"], None, m.get("word") or "", m.get("location")) for m in (page.get("v2") or {}).get("models") or []]
+        _note_service_checks(checks)
+    except Exception as e:
+        logger.debug(f"Overview: couldn't note the checks ({e.__class__.__name__})")
+    return page
 
 
 @app.get("/config/voice/speaking-rate")
@@ -16171,10 +20270,251 @@ async def voice_speaking_rate():
     return await asyncio.to_thread(speed_queries.voice_speaking_rate, SPEED_HISTORY_DB, time.time())
 
 
+def _limits_of(entry: dict) -> dict:
+    """The limits in force for one service entry: its own, else its kind's, else the per-task-kind set (warning_limits.resolve: the ONE place this is decided)."""
+    return warning_limits.resolve(speed_limit_overrides, speed_thresholds, starts_talking_thresholds, entry["id"], entry.get("kind") or "text", warning_limits.category_for(entry.get("jobs")))
+
+
+def _history_keep() -> dict:
+    return history_purge.clean_keep(_load_config().get("history_keep"))
+
+
+def _history_numbers(n, unit) -> tuple:
+    try:
+        n, unit = history_purge.validate(n, unit)
+    except history_purge.Refused as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return n, unit, history_purge.cutoff_ts(time.time(), n, unit)
+
+
+def _history_purge_now(n: int, unit: str, cutoff: float) -> dict:
+    """Delete everything older than the cut-off (rows from every table with a time column, then whole finished benchmark runs). Used by the daily run and by the button."""
+    got = history_purge.purge_all(SPEED_HISTORY_DB, benchmarks_store.benchmark_dir(SETTINGS_DIR), benchmarks_store.list_runs, benchmarks_store.delete_run, time.time(), cutoff)
+    logger.info(f"Stored history: removed {got['rows']} rows and {got['runs']} benchmark runs older than {history_purge.period_words(n, unit)}.")
+    return got
+
+
+async def _history_purge_loop() -> None:
+    """Once at start and once a day, quietly: delete what is older than the chosen period, but only when the person turned that on (the default keeps everything)."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            keep = _history_keep()
+            if not keep["forever"]:
+                await asyncio.to_thread(_history_purge_now, keep["n"], keep["unit"], history_purge.cutoff_ts(time.time(), keep["n"], keep["unit"]))
+        except Exception as e:
+            logger.warning(f"Stored history: the daily clean-up didn't run ({e.__class__.__name__})")
+        await asyncio.sleep(24 * 3600)
+
+
+@app.get("/config/history")
+async def history_get():
+    """What is stored and the keep-for choice: the reply history (every table with a time column, asked of the file itself) and the benchmark runs."""
+    def read() -> dict:
+        tables = history_purge.discover(SPEED_HISTORY_DB)
+        base = benchmarks_store.benchmark_dir(SETTINGS_DIR)
+        return {"keep": _history_keep(), "tables": tables, "fileBytes": os.path.getsize(SPEED_HISTORY_DB) if os.path.isfile(SPEED_HISTORY_DB) else 0,
+                "benchmarks": history_purge.runs_summary(base, benchmarks_store.list_runs, time.time())}
+    return await asyncio.to_thread(read)
+
+
+@app.post("/config/history/keep")
+async def history_keep_set(request: Request):
+    """Save the keep-for choice: forever (the default), or a whole number of days, weeks, months or years. A refused value saves nothing."""
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail=history_purge.REFUSED_LINE)
+    if data.get("forever") is not False:
+        keep = history_purge.clean_keep({"forever": True, "n": data.get("n"), "unit": data.get("unit")})
+    else:
+        n, unit, _cut = _history_numbers(data.get("n"), data.get("unit"))
+        keep = {"forever": False, "n": n, "unit": unit}
+    cfg = _load_config()
+    cfg["history_keep"] = keep
+    _save_config(cfg)
+    return {"status": "saved", "keep": keep}
+
+
+@app.post("/config/history/preview")
+async def history_preview(request: Request):
+    """What 'Delete older now' would remove for this period, computed from the files first: rows, benchmark runs and about how much space."""
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail=history_purge.REFUSED_LINE)
+    n, unit, cutoff = _history_numbers(data.get("n"), data.get("unit"))
+    got = await asyncio.to_thread(history_purge.preview, SPEED_HISTORY_DB, benchmarks_store.benchmark_dir(SETTINGS_DIR), benchmarks_store.list_runs, time.time(), cutoff)
+    return {**got, "period": history_purge.period_words(n, unit)}
+
+
+@app.post("/config/history/delete")
+async def history_delete(request: Request):
+    """Permanently delete what is older than this period (the person has confirmed). Settings, keys, saved lists and model files are never touched."""
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail=history_purge.REFUSED_LINE)
+    n, unit, cutoff = _history_numbers(data.get("n"), data.get("unit"))
+    speed_store.flush()
+    got = await asyncio.to_thread(_history_purge_now, n, unit, cutoff)
+    return {"status": "deleted", **got, "period": history_purge.period_words(n, unit)}
+
+
+@app.post("/config/history/export")
+async def history_export(request: Request):
+    """Save a copy of what is older than this period before it goes: the person picks the folder (never assumed); one CSV file per kind of history."""
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail=history_purge.REFUSED_LINE)
+    n, unit, cutoff = _history_numbers(data.get("n"), data.get("unit"))
+    folder = await asyncio.to_thread(local_models.pick_folder_dialog, "Choose where to save a copy of the older history")
+    if not folder:
+        return {"saved": False}
+    stamp = time.strftime("%Y-%m-%d", time.localtime(cutoff))
+    try:
+        files = await asyncio.to_thread(history_purge.export_older_csv, SPEED_HISTORY_DB, cutoff, folder, stamp)
+    except OSError:
+        raise HTTPException(status_code=400, detail="Couldn't save files · Couldn't save the files there. Pick another place.")
+    return {"saved": True, "files": len(files)}
+
+
+@app.get("/config/warning-limits")
+async def warning_limits_get():
+    """The limits kept for single models and kinds, with the per-task-kind sets they sit on top of (the model page's Adjust warnings reads this)."""
+    return {"overrides": speed_limit_overrides, "thresholds": speed_thresholds, "starts_talking_thresholds": starts_talking_thresholds}
+
+
+@app.post("/config/warning-limits")
+async def warning_limits_set(request: Request):
+    """Set or remove the limits for one model (`scope: "model"`, `id`: the service's id) or for one kind (`scope: "kind"`, `id`: text, voice, decisions...). `full` and `starts` are
+    {good, slow}; leaving both out (or null) removes the override, so the broader limit applies again."""
+    global speed_limit_overrides
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Say which limits to change.")
+    try:
+        new = warning_limits.set_override(speed_limit_overrides, str(data.get("scope") or ""), str(data.get("id") or ""), data.get("full"), data.get("starts"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    cfg = _load_config()
+    cfg["speed_limit_overrides"] = new
+    _save_config(cfg)
+    speed_limit_overrides = new          # (after the save: a save that fails leaves the limits as they were)
+    return {"status": "saved", "overrides": new}
+
+
+@app.get("/stats/job-page")
+async def stats_job_page(job: str, window: str = "today"):
+    """One task's page (speed_record.job_page): its requests, how many the first choice answered, how many needed a backup, how many failed for good, the whole-request wait, and each
+    service's own figures for it. The order itself is the Routing tab's, so the page draws it from the Overview's task list."""
+    if not ENABLE_SPEED_TRACKING:
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
+    if window not in speed_record.WINDOWS:
+        raise HTTPException(status_code=400, detail="Invalid window · Window must be one of: " + ", ".join(speed_record.WINDOWS) + ".")
+    return await asyncio.to_thread(speed_record.job_page, SPEED_HISTORY_DB, job, window)
+
+
+@app.get("/stats/failures")
+async def stats_failures(ids: str, window: str = "hour"):
+    """One service's failed requests (speed_record.failures_page): why each failed in plain words, the service's own cleaned error words, and who answered instead. `ids` is the
+    service's entry ids from the Overview row, comma separated."""
+    if not ENABLE_SPEED_TRACKING:
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
+    if window not in speed_record.WINDOWS:
+        raise HTTPException(status_code=400, detail="Invalid window · Window must be one of: " + ", ".join(speed_record.WINDOWS) + ".")
+    wanted = [i for i in (x.strip() for x in ids.split(",")) if i][:40]
+    return await asyncio.to_thread(speed_record.failures_page, SPEED_HISTORY_DB, wanted, window, None, lambda k: str((job_names.NAMES.info(k) or {}).get("name") or k))
+
+
+@app.get("/stats/failures-all")
+async def stats_failures_all(kind: str = "failed", window: str = "hour", pc: str = "all"):
+    """The Speeds "Failures" view (speed_record.requests_failures_page): the requests that failed for good (`kind=failed`) or that a backup saved (`kind=saved`) in a window, counted the way the
+    Overview's tiles count them. `pc` is the Speeds Where filter."""
+    if not ENABLE_SPEED_TRACKING:
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
+    if window not in speed_record.WINDOWS:
+        raise HTTPException(status_code=400, detail="Invalid window · Window must be one of: " + ", ".join(speed_record.WINDOWS) + ".")
+    if kind not in ("failed", "saved"):
+        raise HTTPException(status_code=400, detail="Invalid kind · Kind must be `failed` or `saved`.")
+    keep = None if (pc or "all").lower() == "all" else (lambda provider, model: _where_matches(_speed_where(model, provider), pc))
+    return await asyncio.to_thread(speed_record.requests_failures_page, SPEED_HISTORY_DB, kind, window, None, lambda k: str((job_names.NAMES.info(k) or {}).get("name") or k), keep)
+
+
+@app.get("/stats/characters")
+async def stats_characters(period: str = "hour"):
+    """The Speeds "Characters" view (characters.CharacterCounts.page): who talked, the busiest moments and where the AI went, for the current playthrough. `period` is
+    hour, today or playthrough. Read from the counts kept in memory; nothing is re-read from history."""
+    if period not in characters.PERIODS:
+        raise HTTPException(status_code=400, detail="Invalid period · Period must be one of: " + ", ".join(characters.PERIODS) + ".")
+    return characters.with_pins(_characters.page(period), _playthroughs.pinned())
+
+
+@app.post("/config/characters/clear")
+async def config_characters_clear():
+    """The Characters view's Clear (after the page asked "Clear counts?"): only this page's counts, only for the current playthrough."""
+    _characters.clear()
+    logger.info("Characters: the counts for this playthrough were cleared")
+    return {"ok": True}
+
+
+@app.get("/stats/model-page")
+async def stats_model_page(id: str, window: str = "today", show: str = "all", lines: int = speed_record.VOICE_LINES_FIRST):
+    """One service entry's page (speed_record.model_page): its figures, what went wrong and what covered it, where the time goes, the last replies, the tasks it handled and the extras.
+    `id` is the entry's id from /stats/service-record."""
+    if not ENABLE_SPEED_TRACKING:
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
+    if window not in speed_record.WINDOWS:
+        raise HTTPException(status_code=400, detail="Invalid window · Window must be one of: " + ", ".join(speed_record.WINDOWS) + ".")
+    if id.startswith("voice|"):
+        voice = _overview_service(voice_handles.routed or voice_handles.engine) or {}
+        where = _pc_shown(voice.get("pc")) if voice.get("pc") else "This device"
+        page = await asyncio.to_thread(speed_record.voice_page, SPEED_HISTORY_DB, id[len("voice|"):], window, None, where, voice.get("state") or None, show, max(1, min(int(lines), 100000)))          # (show, lines: the Voice lines table's filter and Show more)
+        speakers = getattr(voice_handles.service, "speakers", None)
+        try:
+            page["voiceLines"]["namesNote"] = speakers.names_note() if speakers is not None else ""          # why the Who column is empty, when that can be told (skyrimnet_speakers.names_note; on the loop, like `who`: one reader of the log's place)
+        except Exception:
+            page["voiceLines"]["namesNote"] = ""
+        try:
+            fix_voice.annotate(page["voiceLines"]["rows"], fix_voice_handle.journal)          # each line's Fix voice / Put back the old voice (fix_voice.py)
+        except Exception:
+            fix_voice.annotate(page["voiceLines"]["rows"], None)
+    else:
+        page = await asyncio.to_thread(speed_record.model_page, SPEED_HISTORY_DB, id, window, None, _answer_step)
+        if page is not None:
+            page["entry"]["where"] = _speed_where(page["entry"]["model"], page["entry"]["provider"])
+    if page is None:
+        raise HTTPException(status_code=404, detail="No replies in window · No replies from that service in this window.")
+    page["entry"]["limits"] = _limits_of(page["entry"])
+    return page
+
+
+@app.get("/stats/service-record")
+async def stats_service_record(window: str = "hour"):
+    """The shared record the Overview and Speeds screens draw from (speed_record.py): per service entry its kind, where it runs, status and measures with counts, the job figures
+    (jobs handled, failed after backups, needed a backup, typical wait, dialogue within 10 s), and the table of measure definitions. window: hour, today, 7d, 30d or all."""
+    if not ENABLE_SPEED_TRACKING:
+        raise HTTPException(status_code=404, detail="Speed tracking off · Turn on speed tracking in **Settings**.")
+    if window not in speed_record.WINDOWS:
+        raise HTTPException(status_code=400, detail="Invalid window · Window must be one of: " + ", ".join(speed_record.WINDOWS) + ".")
+    voice = _overview_service(voice_handles.routed or voice_handles.engine)
+
+    def build() -> dict:
+        extra = []
+        if voice and voice.get("model"):
+            where = _pc_shown(voice.get("pc")) if voice.get("pc") else "This device"
+            extra.append(speed_record.voice_entry(SPEED_HISTORY_DB, speed_record.window_start(window, time.time()), overview.voice_title(voice), where, voice.get("state") or None))
+        return speed_record.shared_record(SPEED_HISTORY_DB, window, context_for=lambda prov, model: {"where": _speed_where(model, prov)}, extra_entries=extra, decision_step_of=_answer_step)
+
+    out = await asyncio.to_thread(build)
+    for e in out["entries"]:
+        e["limits"] = _limits_of(e)
+    return out
+
+
 @app.get("/stats/overview")
-async def stats_overview():
+async def stats_overview(window: str = "hour"):
     """The Overview page (the first tab): every machine, model and service with its status and current numbers. One shared answer for a few seconds, so two open tabs cost one read."""
-    return await poll_cache.shared("overview", lambda v: 3.0, _overview_payload, stale_ok=True, max_stale=_DEVICE_VIEW_MAX_STALE)
+    if window not in speed_record.WINDOWS:
+        window = "hour"
+    return await poll_cache.shared("overview" if window == "hour" else f"overview-{window}", lambda v: 3.0, lambda: _overview_payload(window), stale_ok=True, max_stale=_DEVICE_VIEW_MAX_STALE)
 
 
 def _models_tab_downloads(eng, ve) -> list:
@@ -16210,7 +20550,8 @@ def _models_tab_this_pc(uses: dict) -> dict:
         voice = {"id": key, "name": vm.name, "sizeBytes": vm.file.size + (vm.companion.size if vm.companion else 0),
                  "state": ("running" if ve.state in ("ready", "too_slow") else "loading" if ve.state in ("starting", "getting_ready") else "stopped") if live else "stopped"}
     rows = models_tab.this_pc_rows(installed, local_svc.kept(), uses, decision, voice)
-    rows += _models_tab_downloads(eng, ve)
+    dl_rows, files_section = models_tab.split_downloads(_models_tab_downloads(eng, ve), str(voice_handles.store.folder))
+    rows += dl_rows
     rows += models_tab.runner_rows(local_svc.engine_builds(), [m.name for m in local_svc.installed()] + (['Quick decisions'] if eng.installed() else []))
     folder = local_svc.folder
     free = drive = None
@@ -16223,7 +20564,16 @@ def _models_tab_this_pc(uses: dict) -> dict:
         except OSError:
             free = None
         drive = os.path.splitdrive(str(folder))[0] or str(folder)
-    return models_tab.this_table(other_pcs.short_hostname(), rows, str(folder) if folder else None, free, drive)
+    return models_tab.this_table(other_pcs.short_hostname(), rows, str(folder) if folder else None, free, drive, files_section if files_section["rows"] else None)
+
+
+@app.post("/config/models-tab/delete-unused-downloads")
+async def models_tab_delete_unused_downloads():
+    """"Delete all unused": only the kept files nothing claims (no installed or kept model, no engine build). Worked out here, never taken from the page."""
+    def work() -> int:
+        _models, section = models_tab.split_downloads(_models_tab_downloads(decision_handles.engine, voice_handles.engine), None)
+        return voice_handles.store.clear(section["unusedNames"]) if section["unusedNames"] else 0
+    return {"status": "deleted", "freedBytes": await asyncio.to_thread(work)}
 
 
 @app.post("/config/local-models/delete-engine-build")
@@ -16238,7 +20588,7 @@ async def local_models_delete_engine_build(request: Request):
 
 @app.post("/config/models-tab/delete-downloads")
 async def models_tab_delete_downloads(request: Request):
-    """Delete named files from the kept downloads (the player said yes on the Models tab). Only names the store really keeps; anything installed from them keeps working
+    """Delete named files from the kept downloads (the player said yes in the Models tab). Only names the store really keeps; anything installed from them keeps working
     (an install is a hard link or a copy, never a pointer into the store)."""
     data = await request.json()
     kept = {f["name"] for f in voice_handles.store.listing()["files"]}
@@ -16276,13 +20626,27 @@ async def _fix_it_engine() -> Optional[dict]:
     return {"old": True, "canUpdate": bool(info.get("available"))}
 
 
+async def _fix_it_status_warnings() -> list:
+    """The warnings Overview's status box shows (ovSkyrimNet): the Skyrim mod's line with its Open button, the preset flag and the voice way, from the same sources the page uses."""
+    out = []
+    mod = await asyncio.to_thread(_skyrim_mod_status)
+    if mod.get("line"):
+        out.append({"key": "skyrim-mod", "line": mod["line"], "mod": mod})
+    if await asyncio.to_thread(_preset_flag):
+        out.append({"key": "preset", "line": preset_flag.WORDS["overview"], "go": {"to": "routing", "advanced": True}})
+    vm = overview._voice_match(await asyncio.to_thread(_overview_voice_match))
+    if vm and vm.get("line"):
+        out.append({"key": "voice-match", "line": vm["line"], "go": vm.get("tab") or {"to": "voice"}})
+    return out
+
+
 @app.post("/config/check-everything")
 async def check_everything():
     """Overview's Check everything button: only what is wrong, one entry each (fix_it.py). Reads facts MultiProxy already has; changes nothing."""
     ctx = fix_it.Context(
         main_port=MAIN_PORT, claude_port=INTERCEPTOR_PORT, own_pid=os.getpid(), listener_pids=_fix_it_listener_pids, process_name=fix_it.process_name_of,
         pcs=lambda: [{"id": r.id, "name": r.label, "kind": r.kind, "online": r.online, "error": r.error, "codeChanged": r.code_changed} for r in remote_svc.all()],
-        engine=_fix_it_engine, claude_too_old=lambda: bool(CLAUDE_PATH) and claude_trouble.is_too_old(_claude_version_now()))
+        engine=_fix_it_engine, claude_too_old=lambda: bool(CLAUDE_PATH) and claude_trouble.is_too_old(_claude_version_now()), status_warnings=_fix_it_status_warnings)
     return await fix_it.run_all(ctx)
 
 
@@ -16298,10 +20662,11 @@ async def addresses_route():
     decisions_state = state_of(decision_handles.active())
     off = ("", "not_installed", "installing")
     return {
-        "chat": f"http://127.0.0.1:{MAIN_PORT}/v1/chat/completions",
+        "chat": skyrimnet_urls.chat_address(MAIN_PORT),
         "voice": {"setUp": voice_state not in off, "address": voice_wiring.endpoint_address(MAIN_PORT)},
         "decisions": {"setUp": decisions_state not in off, "address": decision_wiring.endpoint_address(MAIN_PORT)},
-        "stt": {"on": bool(_load_config().get(voice_wiring.STT_CONFIG_KEY)), "address": voice_wiring.stt_address(MAIN_PORT)},
+        "stt": {"on": bool(_load_config().get(voice_wiring.STT_CONFIG_KEY) or _load_config().get("stt_local")), "address": voice_wiring.stt_address(MAIN_PORT)},
+        "taskNames": task_choices.task_names(_skyrimnet_job_table(), dict(_seen_how), (_routing_settings().get("routes") or {})),          # each task's own Quick Switch name (multiproxy/<task>)
     }
 
 
@@ -16330,7 +20695,9 @@ async def dashboard_is_there():
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
-    theme_css = _dashboard_theme_css(skyrim_install_path)
+    ok, theme_css = await read_limit.within("theme", lambda: _dashboard_theme_css(skyrim_install_path), 3.0)
+    if not ok:
+        theme_css = _dashboard_theme_css("")                      # SkyrimNet's folder did not answer: the default colours, the page still opens
     # (The Setup header used to show Claude's template size, default model and CLI name; those are Claude
     # internals. The template size is in the log at capture time, and the default model is on Claude's panel.)
     # "Plugin not detected" means this proxy wasn't started by the SkyrimNet MultiProxy plugin: say what that
@@ -16341,11 +20708,11 @@ async def dashboard():
     # Only flag a mismatch when BOTH sides are actually known -- a missing plugin version (any
     # launch that doesn't go through the SKSE plugin at all) is the normal, expected case, not
     # something to warn about.
-    # (the mod's version is a plain number, so only the release number is compared: the beta tail is ignored)
-    version_mismatch = bool(PLUGIN_VERSION) and _version_core(PLUGIN_VERSION) != _version_core(PROXY_VERSION)
+    # Only a mod older than the one this MultiProxy needs (MOD_NEEDED_VERSION, 2026-12-04: a mod whose number was only re-stamped is not asked to be reinstalled).
+    version_mismatch = bool(PLUGIN_VERSION) and skyrim_mod_check.needs_update(PLUGIN_VERSION, MOD_NEEDED_VERSION)
     version_mismatch_html = (
-        f'<div class="version-mismatch"><span class="dot warn"></span>'
-        f'MultiProxy and the Skyrim mod versions do not match. Please update both.</div>'
+        f'<div class="mp-wl version-mismatch" title="Mod version mismatch · MultiProxy and the Skyrim mod versions don&#39;t match. Update both."><span class="mp-wl-sign">⚠️</span>'
+        f'<span class="mp-wl-text"><b class="mp-wl-lead">Mod version mismatch</b><span class="mp-wl-sep"> · </span>MultiProxy and the Skyrim mod versions don&#39;t match. Update both.</span></div>'
     ) if version_mismatch else ""
 
     providers = await _dashboard_providers()
@@ -16371,26 +20738,26 @@ async def dashboard():
     # never called with no tab button to invoke them from) -- see this feature's own handoff for
     # why stripping ~250 lines of otherwise-inert JS wasn't worth the added risk.
     speed_tabs_html = ("""
-  <div class="tabs">
-    """ + overview_ui.TAB_HTML + """
+  <div class="tabs"><div class="tab-row" id="tabRow">
+    """ + overview_ui.TAB_HTML + quick_switch_tab_ui.TAB_HTML + """
     <div class="tab" id="tabSetup" onclick="showMainTab('setup')">Providers</div>
     <div class="tab" id="tabLocal" onclick="showMainTab('local')">Local device</div>
-    """ + other_pcs_ui.OTHER_PCS_TAB_HTML + voice_ui.VOICE_TAB_HTML + decision_ui.DECISION_TAB_HTML + models_ui.MODELS_TAB_HTML + benchmarks_ui.BENCHMARKS_TAB_HTML + routing_ui.ROUTING_TAB_HTML + """
+    """ + other_pcs_ui.OTHER_PCS_TAB_HTML + voice_ui.VOICE_TAB_HTML + decision_ui.DECISION_TAB_HTML + models_ui.MODELS_TAB_HTML + routing_ui.ROUTING_TAB_HTML + benchmarks_ui.BENCHMARKS_TAB_HTML + """
     <div class="tab" id="tabQuick" onclick="showMainTab('quick')">Quick Test</div>
     """ + (
-        """<div class="tab" id="tabSpeeds" onclick="showMainTab('speeds')">Speeds</div>""" if ENABLE_SPEED_TRACKING else "") + help_ui.HELP_TAB_HTML + settings_ui.COG_HTML + """
+        """<div class="tab" id="tabSpeeds" onclick="showMainTab('speeds')">Speeds</div>""" if ENABLE_SPEED_TRACKING else "") + help_ui.HELP_TAB_HTML + "</div>" + settings_ui.COG_HTML + """
   </div>
 """)
     if ENABLE_SPEED_TRACKING:
         speed_pane_html = """
   <div id="paneSpeeds" style="display:none">
-""" + tab_desc_ui.html("speeds") + """    <div class="card su-start" data-sh-static="speeds">
-      <h3>Start here</h3>
-      <ol class="su-steps">
+""" + tab_desc_ui.html("speeds") + """    <div class="mp-card" data-sh-static="speeds">
+      <h3 class="mp-hd">Start here</h3>
+      <ol class="mp-steps">
         <li>Let it find your Skyrim folder, or type it and press Link.</li>
         <li>Play for a minute and talk to an NPC.</li>
-        <li>Check the health cards at the top (green means fine).</li>
-        <li>Open a model card to see the numbers. Use "By job" to compare providers.</li>
+        <li>Find your model in its table.</li>
+        <li>Press Open on a row to see where the time goes. Use "By task" to compare models for one task.</li>
       </ol>
     </div>
     <div class="card" id="linkCard">
@@ -16407,54 +20774,36 @@ async def dashboard():
 
     <div class="card" id="linkedCard" style="display:none">
       <div class="skyrimnet-not-found-warn" id="skyrimnetNotFoundWarn" style="margin-top:0">
-        <span class="dot warn"></span>Linked, but your SkyrimNet folder was not found. Tell MultiProxy where it is in Settings.
+        <span class="dot warn"></span><b class="mp-wl-lead">SkyrimNet folder not found</b><span class="mp-wl-sep"> · </span>Linked, but your SkyrimNet folder wasn't found. Set its path in <b>Settings</b>.
         <button class="ghost" style="margin-left:auto; padding:4px 10px; font-size:0.78rem" onclick="openSettings('folders')">Change in Settings</button>
       </div>
-    </div>
-
-    <div class="card" id="healthCard">
-      <div class="health-head">
-        <h3>How your AIs are doing right now</h3>
-        <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center">
-          <label class="label" id="speedPcBox" style="display:none">Where
-            <select id="speedPc" onchange="setSpeedPc(this.value)"></select>
-          </label>
-          <label class="label">Show
-            <select id="healthShow" onchange="setHealthShow(this.value)">
-              <option value="hour">Used in the last hour</option>
-              <option value="ready">Every ready service</option>
-            </select>
-          </label>
-        </div>
-      </div>
-      <p class="section-hint">A quick verdict for each service you've used lately, so you can spot a struggling one before your NPCs do.</p>
-      <div class="health-grid" id="healthGrid"></div>
-      <div class="empty" id="healthEmpty" style="display:none"></div>
     </div>
 
     <div class="card">
       <div class="sv-toolbar">
         <div class="view-toggle" id="speedViewToggle" style="margin-bottom:0">
           <span class="view-opt active" id="optSpeedsByModel" onclick="showSpeedsView('model')">By model</span>
-          <span class="view-opt" id="optSpeedsByRole" onclick="showSpeedsView('role')">By job</span>
+          <span class="view-opt" id="optSpeedsByRole" onclick="showSpeedsView('role')">By task</span>
+          <span class="view-opt" id="optSpeedsTokens" onclick="showSpeedsView('tokens')">Tokens</span>
+          <span class="view-opt" id="optSpeedsFailures" onclick="showSpeedsView('failures')">Failures</span>
+          <span class="view-opt" id="optSpeedsCharacters" onclick="showSpeedsView('characters')">Characters</span>
         </div>
-        <div class="view-toggle" id="unitToggle" title="How speed is shown" style="margin-bottom:0">
-          <span class="view-opt active" id="unitWords" onclick="setSpeedUnit('words')">words/s</span>
-          <span class="view-opt" id="unitTokens" onclick="setSpeedUnit('tokens')">tokens/s</span>
-        </div>
+        <div id="ownTimeLine" class="own-chip" style="display:none"></div>
         <div class="range-picker" id="rangePicker">
+          <span class="range-opt" data-r="hour" onclick="selectSpeedRange('hour')">Last hour</span>
           <span class="range-opt active" data-r="today" onclick="selectSpeedRange('today')">Today</span>
           <span class="range-opt" data-r="7d" onclick="selectSpeedRange('7d')">7 days</span>
           <span class="range-opt" data-r="30d" onclick="selectSpeedRange('30d')">30 days</span>
           <span class="range-opt" data-r="all" onclick="selectSpeedRange('all')">All time</span>
         </div>
       </div>
-      <div id="ownTimeLine" style="display:none; margin:2px 0 10px; font-size:12px; color:var(--muted)"></div>
+      <label class="label sv-pc" id="speedPcBox" style="display:none">Where
+        <select id="speedPc" onchange="setSpeedPc(this.value)"></select>
+      </label>
 
       <div id="speedsByModelView">
-        <div style="text-align:right; margin-bottom:6px"><span class="thresh-toggle" onclick="toggleThresh()">Edit speed thresholds</span></div>
-        <div class="thresh-panel" id="threshPanel">
-          <div class="label" style="margin-bottom:8px">Change what counts as quick or slow for each job. "Starts talking" is the wait before the first word appears.</div>
+""" + speeds_kinds_ui.TOOLBAR_HTML + """        <div class="thresh-panel" id="threshPanel">
+          <div class="label" style="margin-bottom:8px">Change what counts as quick or slow for each task. These limits apply to every model that does that task. "Waiting for response" is the wait before the first word appears.</div>
           <div class="thresh-row"><span class="rl">Dialogue &middot; starts talking</span><span class="tx">quick under</span><input id="st-dialogue-good"><span class="tx">sec &middot; slow over</span><input id="st-dialogue-slow"></div>
           <div class="thresh-row"><span class="rl">Dialogue &middot; full reply</span><span class="tx">good under</span><input id="th-dialogue-good"><span class="tx">sec &middot; slow over</span><input id="th-dialogue-slow"></div>
           <div class="thresh-row"><span class="rl">Game Master &middot; starts talking</span><span class="tx">quick under</span><input id="st-gamemaster-good"><span class="tx">sec &middot; slow over</span><input id="st-gamemaster-slow"></div>
@@ -16470,7 +20819,7 @@ async def dashboard():
             <button onclick="saveThresh()">Save</button>
           </div>
         </div>
-        <div id="speedRows"></div>
+        <div id="skBody"></div><div id="skPage" style="display:none"></div>
       </div>
 
       <div id="speedsByRoleView" style="display:none">
@@ -16478,14 +20827,14 @@ async def dashboard():
         <div class="role-explain" id="roleExplain"></div>
         <table class="role-table" id="roleTable">
           <thead><tr>
-            <th>Model</th><th>Share of this job</th><th>Reliability</th>
-            <th id="thFirst">Starts talking</th><th id="thFull">Full reply</th>
+            <th>Name</th><th>Share of this task</th><th>Successes</th>
+            <th id="thFirst">Waiting for response</th><th id="thFull">Finished in</th>
           </tr></thead>
           <tbody id="roleRows"></tbody>
         </table>
         <div class="empty" id="byRoleEmpty" style="display:none"></div>
       </div>
-    </div>
+""" + speeds_tokens_ui.TOKENS_HTML + speeds_failures_ui.FAILURES_HTML + speeds_characters_ui.CHARACTERS_HTML + """    </div>
 
     <div class="card" id="trueEmptyCard" style="display:none">
       <div class="speeds-empty">No AI used yet this session. Talk to an NPC, then check back here.</div>
@@ -16498,6 +20847,8 @@ async def dashboard():
 
     return f"""<!DOCTYPE html>
 <html data-width="{_page_width()}"><head><title>SkyrimNet MultiProxy</title>
+<script>
+{page_errors_ui.JS}</script>
 <link rel="icon" href="/favicon.ico">
 <style>
 {theme_css}
@@ -16522,20 +20873,7 @@ async def dashboard():
   .version-row {{ margin-top:12px }}
   .help-q {{ display:inline-block; width:16px; height:16px; line-height:15px; text-align:center; margin-left:8px; border:1px solid var(--line2); border-radius:50%; font-size:0.7rem; color:var(--soft); text-decoration:none; cursor:help; vertical-align:1px }}
   .help-q:hover {{ color:var(--text); border-color:var(--accent) }}
-  .su-start h3 {{ margin:0 0 8px; font-size:1rem }}
-  .su-steps {{ margin:6px 0 0 4px; padding:0; list-style:none; display:flex; flex-direction:column; gap:8px; counter-reset:su }}
-  .su-steps > li {{ font-size:0.9rem; line-height:1.5 }}
-  .su-steps > li::before {{ counter-increment:su; content:counter(su) ". "; font-weight:600 }}
-  .su-box {{ margin:4px 0 14px; padding:12px 14px; border:1px solid var(--line2); border-radius:8px }}
-  .su-box h4 {{ margin:0 0 6px; font-size:0.9rem }}
   .su-banner {{ margin:0 0 12px; padding:10px 12px; border-radius:8px; border:1px solid var(--warn); font-size:0.9rem }}
-  /* a step with a button at the end of its line (the Install in step 1); the strip under it is always reserved so the box never changes size */
-  .su-steps > li.su-act {{ display:flex; flex-wrap:wrap; align-items:center; column-gap:0 }}
-  .su-steps > li.su-act::before {{ margin-right:0.4em }}
-  .su-act-text {{ flex:1 1 200px; min-width:0 }}
-  .su-act-btn {{ flex:none; margin-left:auto; padding-left:10px }}
-  .su-act-bar {{ flex:1 0 100%; height:9px; padding-left:18px; box-sizing:border-box }}
-  .su-act-bar .lm-bar {{ width:100%; margin:4px 0 0 }}
   .su-copyhint {{ margin:2px 0 8px }}
   .version-mismatch {{ display:flex; align-items:center; gap:6px; color:var(--warn); font-size:0.78rem; margin-top:10px }}
   .skyrimnet-not-found-warn {{ display:flex; align-items:center; gap:6px; color:var(--warn); font-size:0.78rem; margin-top:10px }}
@@ -16577,7 +20915,10 @@ async def dashboard():
   @keyframes issue {{ 0%,100% {{ opacity:1 }} 50% {{ opacity:0.45 }} }}
   @media (prefers-reduced-motion:reduce) {{ .chip .dot.warn, .chip .dot.bad {{ animation:none }} }}
   .dot {{ width:7px; height:7px; border-radius:50%; flex-shrink:0 }}
+  .mark-dot {{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:middle }}
+  .mark-dot.ok {{ background:var(--ok) }} .mark-dot.none {{ visibility:hidden }}
   .ok {{ background:var(--ok) }} .warn {{ background:var(--warn) }} .off {{ background:var(--line2) }} .bad {{ background:var(--err) }}
+  .dot.off {{ background:var(--muted) }}          /* the grey "off" dot: the same grey as every other page's off dot, at least 3:1 in every theme (5.0.0 regression) */
   .picker-row {{ display:flex; gap:10px; align-items:center; margin-top:16px }}
   .pill {{ font-size:0.8rem; font-weight:600; white-space:nowrap }}
   .panel {{ margin-top:14px; padding:16px; background:color-mix(in srgb, var(--bg) 50%, transparent); border:1px solid var(--line); border-radius:8px }}
@@ -16735,7 +21076,9 @@ async def dashboard():
   /* Speeds v2 (2026-09-27) -- from design/dashboard-speeds-v2-mockup.html, Revision 2. Class names are
      prefixed/namespaced (lv-*, hverdict, sv-*, rtab, mcard) because .ok/.warn/.bad/.dot/.stat/.tab
      already mean something else elsewhere on this page. */
-  .sv-toolbar {{ display:flex; justify-content:flex-start; align-items:center; flex-wrap:wrap; gap:10px 28px; margin-bottom:18px }}  /* grouped on the left: spreading them edge to edge on a wide page left gaps nobody could follow */
+  .own-chip {{ align-items:center; padding:4px 11px; border-radius:99px; background:color-mix(in srgb, var(--text) 5%, var(--panel)); border:1px solid var(--line); color:var(--muted); font-size:0.8rem }}
+  .sv-pc {{ margin:0 0 14px }}
+  .sv-toolbar {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px 28px; margin-bottom:18px }}  /* grouped on the left: spreading them edge to edge on a wide page left gaps nobody could follow */
   .sv-gap {{ margin-top:14px }}
   .hdot {{ width:8px; height:8px; border-radius:50%; flex-shrink:0; background:var(--muted) }}
   .lv-ok {{ color:var(--ok) }} .lv-ok .hdot {{ background:var(--ok) }}
@@ -16772,6 +21115,18 @@ async def dashboard():
   .errline {{ color:var(--err); font-size:0.75rem; margin-top:6px }}
   .repairline {{ color:var(--soft); font-size:0.75rem; margin-top:6px }}
   .rtabs {{ display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 14px }}
+  .rp-label {{ font-size:0.8rem; margin-right:8px }}
+  .rp-wrap {{ position:relative; display:inline-block }}
+  .rp-btn {{ display:inline-flex; align-items:center; justify-content:space-between; gap:12px; min-width:18rem; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font-size:0.88rem; color:var(--text); cursor:pointer; font-family:inherit }}
+  .rp-btn:hover {{ border-color:var(--line2) }}
+  .rp-btn:focus-visible, .rp-q:focus-visible {{ outline:2px solid var(--accent); outline-offset:1px }}
+  .rp-btn[aria-expanded="true"] {{ border-color:var(--accent) }}
+  .rp-menu {{ position:absolute; z-index:20; left:0; top:calc(100% + 6px); width:24rem; max-width:90vw; background:var(--panel2, var(--panel)); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.35); overflow:hidden }}
+  .rp-q {{ width:100%; box-sizing:border-box; border:0; border-bottom:1px solid var(--line); background:transparent; color:var(--text); padding:10px 12px; font-size:0.85rem; font-family:inherit }}
+  #rpList {{ max-height:18rem; overflow-y:auto }}
+  .rp-row {{ display:flex; justify-content:space-between; gap:12px; padding:7px 14px; font-size:0.88rem; cursor:pointer }}
+  .rp-row.sel {{ background:color-mix(in srgb, var(--accent) 14%, transparent) }}
+  .rp-row.cur span:first-child {{ font-weight:600 }}
   .rtab {{ font-size:0.8rem; padding:5px 12px; border:1px solid var(--line); border-radius:6px; color:var(--body); cursor:pointer; user-select:none }}
   .rtab:hover {{ border-color:var(--line2) }}
   .rtab.active {{ border-color:var(--accent); background:color-mix(in srgb, var(--accent) 19%, transparent); color:var(--text) }}
@@ -16785,6 +21140,8 @@ async def dashboard():
   .role-table .hverdict {{ margin:0 }}
   #threshPanel {{ margin-bottom:14px }}
   .role-table tr.current td {{ background:color-mix(in srgb, var(--accent) 7%, transparent) }}
+  .role-table tr.current td:first-child {{ border-top-left-radius:8px; border-bottom-left-radius:8px }}
+  .role-table tr.current td:last-child {{ border-top-right-radius:8px; border-bottom-right-radius:8px }}
   .share {{ display:flex; align-items:center; gap:8px }}
   .share .sbar {{ height:5px; background:var(--accent); border-radius:3px }}
   .ext {{ color:var(--accent-text); font-size:0.8rem; text-decoration:none }}
@@ -16792,59 +21149,81 @@ async def dashboard():
   @media (max-width:600px) {{ .sv-stats {{ grid-template-columns:1fr 1fr }} }}
 {local_models_ui.LOCAL_MODELS_CSS}
 {jump_ui.JUMP_CSS}
+{quiet_line_ui.CSS}
 {local_settings_ui.LOCAL_SETTINGS_CSS}
 {decision_ui.DECISION_CSS}
 {models_ui.MODELS_CSS}
+{layers_pop_ui.CSS}
 {benchmarks_ui.BENCHMARKS_CSS}
 {overview_ui.CSS}
+{provider_failures_ui.CSS}
 {other_pcs_ui.OTHER_PCS_CSS}
 {voice_ui.VOICE_CSS}
+{ready_voices_ui.CSS}
 {voice_which.CSS}
+{voice_emotions.CSS}
 {routing_ui.ROUTING_CSS}
-{speeds_time_ui.SPEEDS_TIME_CSS}
-{speeds_local_ui.SPEEDS_LOCAL_CSS}
+{routing_map_ui.CSS}
+{routing_advanced_ui.CSS}
+{routing_presets_ui.CSS}
+{speeds_kinds_ui.SPEEDS_KINDS_CSS}
+{speeds_tokens_ui.TOKENS_CSS}
+{speeds_failures_ui.FAILURES_CSS}
+{speeds_characters_ui.CHARACTERS_CSS}
 {prompt_size_ui.PROMPT_SIZE_CSS}
 {selection_ui.SELECTION_CSS}
 {help_ui.HELP_CSS}
 {quicktest_ui.CSS}
+{quicktest_voice_ui.CSS}
+{fix_voice_ui.CSS}
 {decision_test_ui.CSS}
 {skyrimnet_check_ui.CSS}
 {quick_sections_ui.CSS}
 {tab_desc_ui.CSS}
+{slow_page_ui.CSS}
 {address_rows_ui.CSS}
 {settings_ui.CSS}
 {modpacer_link_ui.CSS}
 {gpu_choice_ui.CSS}
+{history_purge_ui.CSS}
 {get_started_ui.CSS}
 {set_me_up_ui.CSS}
+{steps_ui.CSS}
 {start_here_ui.CSS}
+{use_model_ui.CSS}
+{providers_page_ui.CSS}
+{skyrimnet_setup_ui.CSS}
+{new_tasks_ui.CSS}
 {model_groups_ui.MODEL_GROUPS_CSS}
 </style></head>
 <body>
-  {modpacer_link_ui.link_html(_show_modpacer_link())}
+  {modpacer_link_ui.link_html(_show_modpacer_link(), PROXY_VERSION)}
   <div class="subtitle">Connect any AI to SkyrimNet—cloud or local, paid or free.</div>
 {speed_tabs_html}
 {overview_ui.PANE_HTML}
+{quick_switch_tab_ui.PANE_HTML}
+{welcome_ui.HTML}
+{new_tasks_ui.HTML}
   <div id="paneSetup" style="display:none">
-{tab_desc_ui.html('setup')}  <div class="card su-start" data-sh-static="setup">
-    <h3>Start here</h3>
-    <ol class="su-steps">
+{tab_desc_ui.html('setup')}  <div class="mp-card" data-sh-static="setup">
+    <h3 class="mp-hd">Start here</h3>
+    <ol class="mp-steps">
       <li>Pick a provider below that you already pay for or have a key for.</li>
       <li>Paste your key and click Save (or Sign in).</li>
       <li>Wait for the dot next to its name to turn green.</li>
-      <li>Copy a model name from the list.</li>
-      <li>Paste the model name and MultiProxy&rsquo;s address into SkyrimNet.</li>
+      <li>Press Use model next to the model you want.</li>
+      <li>Set SkyrimNet up once: Settings has the address and the steps.</li>
     </ol>
   </div>
 
   <div class="card">
     <div class="card-head">
       <h3>Choose a provider</h3>
-      <span class="label" id="readyCount">{ready_count} of {len(providers)} ready</span>
+      <span id="pgToggle"></span>
     </div>
     <div id="noneReady" style="display:none">
-      <div class="su-banner">No providers are ready yet. Pick one below to get started.</div>
-      <div class="su-box"><h4>First time here?</h4><ol class="su-steps">
+      <div class="su-banner"><b>No providers ready</b> · No providers are ready yet. Pick one below to get started.</div>
+      <div class="mp-card"><h4 class="mp-hd">First time here?</h4><ol class="mp-steps">
         <li>If the Get started page opens, follow its steps.</li>
         <li>If it did not open, go to the Providers tab and pick one provider.</li>
         <li>Add its key or sign in, then wait for the green dot.</li>
@@ -16853,12 +21232,7 @@ async def dashboard():
     </div>
     <div id="chips"></div>
 
-    <div class="picker-row">
-      <b id="providerName"></b>
-      <span class="pill" id="providerPill"></span>
-    </div>
-
-    <div class="panel" id="panel"></div>
+    <div class="panel pg-panel" id="panel"></div>
   </div>
   </div>
   <div id="paneLocal" style="display:none">
@@ -16866,40 +21240,42 @@ async def dashboard():
 {decision_ui.LOCAL_MODELS_LINE_HTML}
   </div>
   <div id="paneQuick" style="display:none">
-{tab_desc_ui.html('quick')}  <div id="qsList"></div>
+{tab_desc_ui.html('quick')}{jump_ui.row('qsJump')}  <div id="qsList"></div>
   <div id="qsBodies" hidden>
-  <div id="qsBody-provider"><div class="card">
-    <h3>Try a provider before you play.</h3>
-    <div class="su-box" data-sh-static="quick-test"><h4>Start here</h4><ol class="su-steps">
-      <li>Pick a provider and model.</li>
-      <li>Keep the sample scenario or pick another.</li>
-      <li>Press Send.</li>
-      <li>Read the reply in the chat window. Type more to keep talking.</li>
-    </ol></div>
-    <div class="test-row">
-      <select id="testProvider"></select>
-      <select id="testModel"></select>
+  <div id="qsBody-provider">
+    <div class="qc-row r3">
+      <div><label class="qc-lab" for="testProvider">Provider</label><select id="testProvider"></select></div>
+      <div><label class="qc-lab" for="testModel">Model</label><select id="testModel"></select><input id="customModel" placeholder="Type a model, e.g. " hidden></div>
+      <div><label class="qc-lab" for="testScenario">Scenario</label><select id="testScenario" onchange="applyScenario(); qtResetReply()"></select></div>
     </div>
-    <input id="customModel" placeholder="Type a model, e.g. " hidden>
-    <div class="qt-field" style="margin-top:10px">
-      <label class="qt-label">Scenario</label>
-      <select id="testScenario" onchange="applyScenario()"></select>
-      <div class="purpose-hint" id="scenarioPurpose"></div>
+    <div class="qc-line" id="scenarioPurpose"></div>
+    <div class="qc-split">
+      <div class="qc-pane">
+        <div class="qt-field">
+          <label class="qt-label" for="sysPrompt">Background</label>
+          <textarea id="sysPrompt" rows="3"></textarea>
+        </div>
+        <div class="qt-field">
+          <label class="qt-label" for="userMsg">Prompt</label>
+          <textarea id="userMsg" rows="2"></textarea>
+        </div>
+        <details class="qt-field">
+          <summary>Additional context <span style="color:var(--muted); font-weight:normal">(optional)</span></summary>
+          <textarea id="extraContext" rows="3" placeholder="Add memories or recent events to see how the model reacts."></textarea>
+        </details>
+        {quicktest_voice_ui.PANE_HTML}
+      </div>
+      <div class="qc-pane" id="qtPane" aria-live="polite">
+        <div class="qc-rh"><span>Reply</span><span class="qc-tags" id="qtTags"></span></div>
+        <div class="qc-empty" id="qtEmpty">The reply shows here.</div>
+        <div class="qt-transcript qc-out" id="qtTranscript"></div>
+        <div class="qt-composer" id="qtComposer" hidden>
+          <input id="qtInput" autocomplete="off" placeholder="Say something else, as if you pressed F1 to keep talking..." aria-label="Your next line">
+          <button id="qtSend" onclick="qtSendTurn()">Send</button>
+        </div>
+      </div>
     </div>
-    <div class="qt-field">
-      <label class="qt-label">Background</label>
-      <textarea id="sysPrompt" rows="2"></textarea>
-    </div>
-    <div class="qt-field">
-      <label class="qt-label">Prompt</label>
-      <textarea id="userMsg" rows="2"></textarea>
-    </div>
-    <div class="qt-field">
-      <label class="qt-label">Additional context <span style="color:var(--muted); font-weight:normal">(optional)</span></label>
-      <textarea id="extraContext" rows="3" placeholder="Add memories or recent events to see how the model reacts."></textarea>
-    </div>
-    <button style="margin-top:12px" onclick="openQuickTestPanel()" id="testBtn">Send</button>
-  </div></div>
+  </div>
   <div id="qsBody-decision">
 {decision_test_ui.PANE_HTML}  </div>
   <div id="qsBody-check">
@@ -16910,6 +21286,7 @@ async def dashboard():
 {other_pcs_ui.OTHER_PCS_PANE_HTML}
 {voice_ui.VOICE_PANE_HTML}
 {voice_which.PANE_HTML}
+{voice_emotions.PANE_HTML}
 {decision_ui.DECISION_PANE_HTML}
 {models_ui.MODELS_PANE_HTML}
 {benchmarks_ui.BENCHMARKS_PANE_HTML}
@@ -16921,11 +21298,11 @@ async def dashboard():
   <div class="st-conn">
 {version_mismatch_html}
     <div class="addr-row" id="addrName" style="margin-top:8px"><span class="label addr-name">Name</span><div class="endpoint" style="display:flex; justify-content:space-between; align-items:center; gap:10px"><span>{SKYRIMNET_PROVIDER_NAME}</span><button class="copy" onclick="copyModel(this, '{SKYRIMNET_PROVIDER_NAME}')">Copy</button></div></div>
-      <div class="addr-row" id="addrChat" style="margin-top:8px"><span class="label addr-name">Chat</span><div class="endpoint" style="display:flex; justify-content:space-between; align-items:center; gap:10px"><span>http://127.0.0.1:{MAIN_PORT}/v1/chat/completions</span><button class="copy" onclick="copyModel(this, 'http://127.0.0.1:{MAIN_PORT}/v1/chat/completions')">Copy</button></div><div class="addr-hint">Paste into SkyrimNet under AI &gt; Providers, API Endpoint (API Style: Chat Completions).</div></div>
-    <div id="addrRows"></div>
+    <div class="addr-grid"><div class="addr-row" id="addrChat"><span class="label addr-name">Chat</span><div class="endpoint" style="display:flex; justify-content:space-between; align-items:center; gap:10px"><span>{skyrimnet_urls.chat_address(MAIN_PORT)}</span><button class="copy" onclick="copyModel(this, '{skyrimnet_urls.chat_address(MAIN_PORT)}')">Copy</button></div><div class="addr-hint">Paste into SkyrimNet under AI &gt; Providers, API Endpoint (API Style: Chat Completions).</div></div>
+    <div id="addrRows" class="addr-rows"></div></div>
+    <div class="addr-row" id="addrModel"><span class="label addr-name">Default model name</span><div class="endpoint" style="display:flex; justify-content:space-between; align-items:center; gap:10px"><span>multiproxy/&lt;task&gt;</span></div><div class="addr-hint">Each task has its own name (below). In SkyrimNet, AI &gt; Models, give a task its name to have MultiProxy manage it. Any other name stays SkyrimNet's own choice.</div></div>
   </div>
 </template>
-{quicktest_ui.MODAL_HTML}
 {get_started_ui.PANE_HTML}
 <script>
 // Every request this page makes to its own server carries X-MultiProxy: 1 (local_guard.py refuses a change without it: another website cannot add it).
@@ -16944,11 +21321,18 @@ async def dashboard():
     return realFetch.call(this, input, init);
   }};
 }})();
+{slow_page_ui.JS}
 {selection_ui.SELECTION_JS}
 const PROVIDERS = {providers_json};
 const PICKER_GROUPS = {_script_json([list(g) for g in PICKER_GROUPS])};
 const SH_HIDDEN = {_script_json(_hidden_start_here())};
+{steps_ui.JS}
 {start_here_ui.JS}
+{use_model_ui.JS}
+{providers_page_ui.JS}
+{skyrimnet_setup_ui.JS}
+{new_tasks_ui.JS}
+{quick_switch_tab_ui.JS}
 const HELP_FIRST_RUN = {_script_json(help_first_run)};
 const GET_STARTED_FIRST_RUN = {_script_json(get_started_first_run)};
 const HELP_PROVIDERS = {_script_json([m[1] for m in help_content.PAGES.values() if m[1]])};
@@ -16959,22 +21343,21 @@ const moreHelp = (text, id) => HELP_PROVIDERS.includes(id)
 const SU_KEYED = ['glm', 'nano', 'openai', 'deepseek', 'kilo', 'gemini', 'xai', 'continuum', 'typesafe', 'perplexity'{ks_su}];
 const SU_SIGNIN = ['claude', 'codex', 'geminicli', 'grok'];
 const SU_STEPS = {{
-  key: ["Open the provider's link below and make a key.", "Paste the key here and press Save.", "Check that the status says the key is saved.", "Copy a model name and paste it into SkyrimNet."],
-  signin: ["Install the program if it says Not installed.", "Open the program once on your device and sign in.", "Back here, press Check for models until the dot is green.", "Copy a model name and paste it into SkyrimNet."],
-  own: ["Install or start the program on this device (or your other device).", "Make sure it has at least one model ready.", "Press Check for models until the dot is green.", "Copy the model name and paste it into SkyrimNet."],
+  key: ["Open the provider's link below and make a key.", "Paste the key here and press Save.", "Check that the status says the key is saved.", "Press Use model next to the model you want."],
+  signin: ["Install the program if it says Not installed.", "Open the program once on your device and sign in.", "Back here, press Check for models until the dot is green.", "Press Use model next to the model you want."],
+  own: ["Install or start the program on this device (or your other device).", "Make sure it has at least one model ready.", "Press Check for models until the dot is green.", "Press Use model next to the model you want."],
 }};
 // `act` (optional) puts a button on step 1: {{ text, btn, bar }} -- the button at the end of the line, `text` replacing the step's words while a job runs,
-// `bar` in a strip under the line that is always reserved, so the box never changes size.
-function suSteps(id, act) {{
-  if (id === 'lmstudio' && typeof lmsSteps === 'function') return lmsSteps();
+// `bar` in a strip under the line that is always reserved, so the box never changes size. (The look is steps_ui.py's.)
+function suSteps(id, act, withHelp) {{
+  if (id === 'lmstudio' && typeof lmsSteps === 'function') return lmsSteps(withHelp);
   const k = SU_KEYED.includes(id) ? 'key' : SU_SIGNIN.includes(id) ? 'signin' : 'own';
-  const li = (t, i) => (i === 0 && act)
-    ? '<li class="su-act"><span class="su-act-text">' + (act.text || t) + '</span><span class="su-act-btn">' + act.btn + '</span><span class="su-act-bar">' + act.bar + '</span></li>'
-    : '<li>' + t + '</li>';
-  return shBox('setup-' + id, '<div class="su-box"><h4>Start here</h4><ol class="su-steps">' + SU_STEPS[k].map(li).join('') + '</ol></div>');
+  const steps = SU_STEPS[k].slice(0, 3).concat(pgLastStep());
+  const li = (t, i) => (i === 0 && act) ? mpActStep(act.text || t, act.btn, act.bar) : t;
+  const p = byId(id);
+  return pgSetupCard(p, steps.map(li), withHelp ? `<div class="help">${{moreHelp(p.help, p.id)}}</div>` : '');
 }}
 const SU_ANY = 'You can use any model from this provider. Type its name directly into SkyrimNet.';
-const SU_COPY_HINT = '<div class="help su-copyhint">Copy a model name and paste it into the Model box in SkyrimNet.</div>';
 const DEFAULT_PROVIDER = {_script_json(default_provider)};
 const DEFAULT_MODEL_ID = {_script_json(_default_claude_model())};
 const CODEX_PREFIX = {_script_json(CODEX_PREFIX)};
@@ -16994,36 +21377,45 @@ const SCENARIOS = {{
   custom: {{ label: 'Custom (write your own)', sys: '', user: '', purpose: '' }},
   1: {{
     label: '1. The Faithful Follower (Lydia)',
+    gender: 'female',          // (the Voice list starts on a random voice of this gender: quicktest_voice_ui.py, qtVoiceReroll)
     sys: 'You are Lydia, a stalwart Nord housecarl sworn to protect the Dragonborn. Stay in character. Keep responses under 2 sentences.',
     user: 'What do you think of dragons?',
     purpose: 'Tests direct follower dialogue and character personality.',
   }},
   2: {{
     label: '2. The Cynical Merchant (Belethor)',
+    gender: 'male',
     sys: 'You are Belethor, the slick, opportunistic general merchant of Whiterun. Stay in character and keep it concise.',
     user: "What's the best deal you have in the shop today?",
     purpose: 'Tests humor, sleazy charm, and handling vendor-style interactions.',
   }},
   3: {{
     label: '3. Environmental Atmosphere (Whiterun Plains)',
+    gender: 'any',          // (a narrator: any voice)
     sys: 'You are a sensory scene narrator for Skyrim. Describe environments vividly in 2 to 3 evocative sentences, focusing on sights, sounds, and weather.',
     user: 'Describe standing on the tundra plains just outside Whiterun as evening approaches.',
     purpose: 'Tests descriptive depth, mood, lighting, and ambient immersion without NPC dialogue.',
   }},
   4: {{
     label: '4. Two-Character Banter (Nazeem & Carlotta Valentia)',
-    sys: 'You are a scriptwriter for Skyrim NPC interactions. Output a natural, brief 3-line dialogue exchange between two Whiterun citizens.',
+    gender: 'any',
+    genders: {{ 'Nazeem': 'male', 'Carlotta Valentia': 'female' }},          // (one per speaker)
+    sys: "You are a scriptwriter for Skyrim NPC interactions. Output a natural, brief 3-line dialogue exchange between two Whiterun citizens. Start each line with the speaker's name and a colon, like this: Nazeem: ...",
     user: 'Write a brief market interaction where Nazeem tries to impress Carlotta Valentia, and she immediately shuts him down.',
     purpose: 'Tests multi-character dialogue generation, pacing, and formatting.',
+    // Two named speakers: "Show and speak" offers a voice for each and speaks each "Name: ..." line in that name's voice (quicktest_voice_ui.py).
+    speakers: ['Nazeem', 'Carlotta Valentia'],
   }},
   5: {{
     label: '5. Scholarly Lore & Philosophy (Paarthurnax)',
+    gender: 'male',          // (Paarthurnax is a he)
     sys: 'You are Paarthurnax, an ancient dragon meditating atop the Throat of the World. Speak slowly, incorporating Dovahzul words where appropriate. Stay in character.',
     user: 'Is it better to be born good, or to overcome your evil nature through great effort?',
     purpose: 'Tests philosophical reasoning, pacing, and dialect/custom vocabulary handling.',
   }},
   6: {{
     label: "6. Tavern Rumors & Storytelling (Jarl's Court)",
+    gender: 'female',          // (the innkeeper of The Bannered Mare is Hulda)
     sys: 'You are an innkeeper at The Bannered Mare in Whiterun. You share rumors and local news with weary travelers in a rustic tone.',
     user: 'Heard any good rumors around the hold lately?',
     purpose: 'Tests narrative world-building, quest hooks, and conversational lore recall.',
@@ -17040,9 +21432,10 @@ function applyScenario() {{
   $('sysPrompt').value = s.sys;
   $('userMsg').value = s.user;
   $('scenarioPurpose').textContent = s.purpose;
+  qtVoiceDraw();          // (a two-speaker scenario shows a voice picker per speaker)
 }}
 
-// The pills (2026-10-03): three groups by how you pay. Each provider arrives with its own `group`, short `pill` name and optional quiet `tag`
+// The pills (2026-10-03): three groups by how you pay. Each provider arrives with its own `group`, short `pill` name and a `tag` (kept for the provider own page; the pill draws only the name)
 // (see _PICKER_INFO), so nothing here knows a provider by name. Inside a group, set-up ones come first, then not-set-up, each alphabetical: a pill
 // only moves when it goes from set up to not set up (or back), never on a refresh.
 let selectedProvider = null;
@@ -17054,49 +21447,105 @@ function isSetUp(p) {{ return p.state !== 'off'; }}
 function renderChips(active) {{
   if (active === undefined) active = selectedProvider;
   const byOrder = (a, b) => (isSetUp(b) - isSetUp(a)) || pillLabel(a).localeCompare(pillLabel(b));
+  const ready = PROVIDERS.filter(p => p.state==='ok').length;
+  const shown = p => pgScope === 'all' || p.state === 'ok' || p.id === active;          // the Ready view keeps the open provider on screen
   $('chips').innerHTML = PICKER_GROUPS.map(g => {{
-    const list = PROVIDERS.filter(p => p.group === g[0]).sort(byOrder);
+    const list = PROVIDERS.filter(p => p.group === g[0] && shown(p)).sort(byOrder);
     if (!list.length) return '';
-    return `<div class="grp"><div class="grp-h">${{g[1]}} <span>${{g[2]}}</span></div><div class="chips">` + list.map(p =>
-      `<button type="button" class="chip ${{p.state==='off'?'off':''}} ${{p.id===active?'active':''}}" data-id="${{p.id}}" aria-pressed="${{p.id===active}}"><span class="dot ${{p.state}}"></span>${{pillLabel(p)}}${{p.tag ? ` <span class="tag">${{p.tag}}</span>` : ''}}</button>`).join('') + `</div></div>`;
+    return `<div class="grp"><div class="grp-h"><b>${{g[1]}}</b> <span>${{g[2]}}</span></div><div class="chips">` + list.map(p => pgChipHTML(p, active, pillLabel(p))).join('') + `</div></div>`;
   }}).join('');
   $('chips').querySelectorAll('.chip').forEach(c => c.onclick = () => {{ try {{ history.replaceState(null, '', '#setup/' + c.dataset.id); }} catch (e) {{}} selectProvider(c.dataset.id); }});
-  const ready = PROVIDERS.filter(p => p.state==='ok').length;
-  $('readyCount').textContent = `${{ready}} of ${{PROVIDERS.length}} ready`;
+  $('pgToggle').innerHTML = pgToggleHTML(ready, PROVIDERS.length);
   $('noneReady').style.display = ready ? 'none' : '';
 }}
 
 function renderPanel(p) {{
+  const prev = $('keyInput'), typed = prev && prev.dataset.pid === p.id ? prev.value : '';          // a key typed but not saved is kept across a redraw of the same card
   if (p.id === 'codex') {{ renderCodexPanel(p); return; }}
-  const clearBtn = p.hasKey ? `<button class="ghost" onclick="clearKeyReal('${{p.id}}')">Clear</button>` : '';
-  const keyRow = p.keyless ? '' : `
-    <div class="key-row">
-      <input type="password" id="keyInput" placeholder="${{p.placeholder}}">
-      <button onclick="saveKey('${{p.id}}')">Save</button>${{clearBtn}}
-    </div><div id="keyCheck"></div>`;
-  // More than 5 models -> one row per family (model_groups_ui.py); 5 or fewer stay a flat list.
-  const rows = renderModelListHTML(p.id, p.id, p.models, ([mid,name,note], inGroup) => `
-    <div class="model">
-      <span class="mid">${{_escapeHtml(mid)}}</span>
-      <span><div class="name">${{_escapeHtml(name)}}</div>${{inGroup ? '' : `<div class="note">${{_escapeHtml(note)}}</div>`}}</span>
-      <button class="copy" onclick="copyModel(this, '${{jsq(mid)}}')">Copy model name</button>
-    </div>`);
+  // More than 5 models -> one recessed card per family (model_groups_ui.py); 5 or fewer stay a flat list. A long list (a provider that returned hundreds) shows its first 12 under a filter box.
+  const longPart = longListParts(p);
+  const rows = longPart.rows;
   // Ollama's own `empty` guidance line (2026-09-13: "Not running" / "no models installed" /
   // "couldn't load the Cloud list") already says everything the generic any-model line would --
   // skip that redundant second line for Ollama specifically, while `p.any` still does its other
   // job of adding "Type your own..." to Quick Test's model dropdown.
   const any = (p.any && p.id !== 'ollama') ? `<div class="any-model">${{SU_ANY}}</div>` : '';
-  const empty = p.empty ? `<div class="empty">${{p.empty}}</div>` : '';
-  const refresh = p.live ? `<button class="copy" onclick="refreshLive(this, '${{p.id}}')">Check for models</button>` : '';
-  const label = _escapeHtml(p.label || 'Available models');
-  // A provider that is already set up has no set-up help: no button, no steps, no explanation line.
+  const empty = pgEmptyHTML(p);
+  const refresh = p.live ? `<button class="copy" onclick="refreshLive(this, '${{p.id}}')">${{PG.check}}</button>` : '';
+  // "How to set it up": open while the provider is not ready, folded when it is (remembered per provider); a ready provider has no help line under it.
   const setUp = p.state === 'ok';
-  $('panel').innerHTML = `${{setUp ? '' : suSteps(p.id)}}${{keyRow}}
-    ${{setUp ? '' : `<div class="help" style="${{p.keyless?'margin-top:0':''}}">${{moreHelp(p.help, p.id)}}</div>`}}
+  const setup = suSteps(p.id, undefined, true);
+  $('panel').innerHTML = `${{pgHeadHTML(p)}}${{pgStatusLine(p)}}${{setup}}<div id="pvFail"></div>${{pgKeyHTML(p)}}
     ${{typeof claudeTroubleLine === 'function' ? claudeTroubleLine(p) : ''}}
     ${{typeof lmsPanelExtras === 'function' ? lmsPanelExtras(p) : ''}}
-    <div class="models-head"><span class="label">${{label}}</span>${{refresh}}</div>
-    ${{p.models.length ? SU_COPY_HINT : ''}}${{rows}}${{empty}}${{any}}`;
+    ${{pgStripHTML(p, refresh)}}
+    ${{longPart.box}}${{longPart.legend}}<div id="modelRows">${{rows}}</div><div id="modelMore" style="margin:8px 0">${{longPart.more}}</div>${{empty}}${{any}}${{p.models.length ? pgFootHTML() : ''}}`;
+  if (typeof pvFailDraw === 'function') pvFailDraw(p);
+  const ki = $('keyInput');
+  if (ki && typed) ki.value = typed;
+}}
+
+// A long list (p.longList: the key providers that read the provider's own list) is paged by GROUP rows (the family rows with the arrow and "N models"): the first 12, Show more adds
+// 12 more, Show all shows the rest, Show less goes back to 12. A group always shows its real size and opens to all its models. A filter box, a Sort choice and a count line
+// ("12 of 412 models": the models in the groups shown, then all of them) sit above it; the filter narrows everything (by name or id), the sort orders the groups (the provider's own order is the default),
+// and either one goes back to the first 12 groups. Typing or pressing redraws just the rows, so the box keeps its focus. The filter text and sort are remembered per card.
+const MODEL_SHOW_FIRST = 12, MODEL_SHOW_STEP = 12;
+const modelFilter = {{}}, modelLimit = {{}}, modelSortBy = {{}};
+const MODEL_SORTS = [['order', "Provider's order"], ['az', 'A to Z'], ['za', 'Z to A'], ['most', 'Most models first'], ['fewest', 'Fewest models first']];
+function modelRowHtml(p) {{
+  return (row, inGroup, isNewest) => pgRowHTML(p, row, inGroup, isNewest);
+}}
+// One legend line above a list that has marks (Nano-GPT with a subscription): the phrase once, with its dot.
+function modelLegend(p) {{
+  return p.models.some(m => mgMark(m)) ? `<div class="help su-copyhint" id="modelLegend">${{mgDot('ok')}}${{MG_INCLUDED}}</div>` : '';
+}}
+function longListParts(p) {{
+  const total = p.models.length, legend = modelLegend(p);
+  if (!(p.longList && total > MODEL_SHOW_FIRST)) return {{ rows: renderModelListHTML(p.id, p.id, p.models, modelRowHtml(p)), box: '', count: '', more: '', legend }};
+  const f = (modelFilter[p.id] || '').trim().toLowerCase(), mode = modelSortBy[p.id] || 'order';
+  const hit = f ? p.models.filter(m => (m[0] + ' ' + m[1]).toLowerCase().includes(f)) : p.models;
+  const sort = `<span class="help">Sort</span><select id="modelSort" aria-label="Sort" onchange="sortModels('${{p.id}}', this.value)">` +
+    MODEL_SORTS.map(o => `<option value="${{o[0]}}"${{o[0] === mode ? ' selected' : ''}}>${{o[1]}}</option>`).join('') + '</select>';
+  const box = count => `<div class="key-row" style="margin-bottom:6px"><input type="text" id="modelFilter" placeholder="Filter models" autocomplete="off" value="${{_escapeHtml(modelFilter[p.id] || '')}}" oninput="filterModels('${{p.id}}', this.value)">${{sort}}<span class="help" id="modelCount" style="white-space:nowrap">${{count}}</span></div>`;
+  if (hit.length <= MODEL_GROUP_THRESHOLD) {{          // a few matches: plain rows, nothing to page
+    const count = (f ? hit.length + ' of ' + total : total) + ' models';
+    return {{ rows: renderModelListHTML(p.id, p.id, hit, modelRowHtml(p)), count, more: '', legend, box: box(count) }};
+  }}
+  const groups = mode === 'order' ? mgGroupRows(p.id, hit) : mgSortedGroups(p.id, hit, mode);          // (the provider's own order keeps today's way)
+  const limit = modelLimit[p.id] || MODEL_SHOW_FIRST;
+  const shownGroups = Math.min(limit, groups.length), left = groups.length - shownGroups;
+  const shown = groups.slice(0, shownGroups), shownModels = shown.reduce((n, g) => n + g.rows.length, 0);
+  const count = (f || left > 0 ? shownModels + ' of ' + total : total) + ' models';
+  const more = (left > 0 ? `<button class="copy" onclick="showMoreModels('${{p.id}}', ${{MODEL_SHOW_STEP}})">Show more</button> <button class="copy" onclick="showMoreModels('${{p.id}}', 0)">Show all</button>` : '') +
+    (shownGroups > MODEL_SHOW_FIRST ? ` <button class="copy" onclick="showLessModels('${{p.id}}')">Show less</button>` : '');
+  return {{ rows: renderModelGroupsHTML(p.id, shown, modelRowHtml(p)), count, more, legend, box: box(count) }};
+}}
+function drawModelRows(id) {{
+  const parts = longListParts(byId(id));
+  $('modelRows').innerHTML = parts.rows;
+  $('modelCount').textContent = parts.count;
+  $('modelMore').innerHTML = parts.more;
+}}
+function filterModels(id, value) {{
+  modelFilter[id] = value;
+  modelLimit[id] = MODEL_SHOW_FIRST;               // a new search starts at the first rows again
+  drawModelRows(id);
+}}
+function sortModels(id, mode) {{
+  modelSortBy[id] = mode;
+  modelLimit[id] = MODEL_SHOW_FIRST;               // a new sort starts at the first rows again
+  drawModelRows(id);
+}}
+function showMoreModels(id, n) {{
+  const p = byId(id);
+  modelLimit[id] = n ? (modelLimit[id] || MODEL_SHOW_FIRST) + n : p.models.length;          // 0: all of them (the limit counts group rows, so the model count is plenty)
+  drawModelRows(id);
+}}
+function showLessModels(id) {{
+  modelLimit[id] = MODEL_SHOW_FIRST;
+  drawModelRows(id);
+  const top = $('modelRows');
+  if (top && top.scrollIntoView) top.scrollIntoView({{ block: 'start' }});          // back to the top of the list
 }}
 
 // --- Codex multi-provider panel -- a plain provider gets one flat panel (renderPanel above);
@@ -17151,15 +21600,9 @@ function codexRawId(mid, providerId) {{
 // ancestor). `mid` stays unescaped: it's built entirely from proxy-controlled prefixes plus the
 // catalog's own slug field, which is identifier-shaped (never seen containing HTML metacharacters
 // across the real catalog), and is also reused as a JS string literal in the Copy/Unpin buttons.
-function codexModelRowHTML([mid, name, note, pinned], providerId, noNote) {{
-  return `
-    <div class="model${{pinned ? ' model--pinned' : ''}}">
-      <span class="mid">${{_escapeHtml(mid)}}</span>
-      <span><div class="name">${{_escapeHtml(name)}}</div>${{noNote ? '' : `<div class="note">${{_escapeHtml(note)}}</div>`}}</span>
-      ${{pinned
-        ? `<button class="copy" title="Unpin" onclick="unpinCodexModel('${{jsq(providerId)}}','${{jsq(pinned)}}')">Unpin</button>`
-        : `<button class="copy" onclick="copyModel(this, '${{jsq(mid)}}')">Copy model name</button>`}}
-    </div>`;
+function codexModelRowHTML([mid, name, note, pinned], providerId, noNote, isNewest) {{
+  return pgRowHTML(byId('codex'), [mid, name, note], !!noNote, !!isNewest, pinned ? ' model--pinned' : '',
+    pinned ? `<button class="copy" title="Unpin" onclick="unpinCodexModel('${{jsq(providerId)}}','${{jsq(pinned)}}')">Unpin</button>` : undefined);
 }}
 
 // The default ChatGPT provider lists EVERY model Codex's own list offers (the visible ones in the cache, in the cache's own order): what Codex's picker shows is what the card
@@ -17191,7 +21634,7 @@ function renderCodexPanel(p) {{
 
   // The default provider lists every model Codex's own list offers (codexDefaultViewModels); a saved provider's panel shows only its own pinned models.
   const defaultViewModels = codexSelectedId === 'default' ? codexDefaultViewModels(active.models) : active.models;
-  const rows = renderModelListHTML('codex', 'codex|' + active.id, defaultViewModels, (m, inGroup) => codexModelRowHTML(m, active.id, inGroup));
+  const rows = renderModelListHTML('codex', 'codex|' + active.id, defaultViewModels, (m, inGroup, isNewest) => codexModelRowHTML(m, active.id, inGroup, isNewest));
   const any = active.any ? `<div class="any-model">${{SU_ANY}}</div>` : '';
   const refresh = (codexSelectedId === 'default' && p.live) ? `<button class="copy" onclick="refreshLive(this, 'codex')">Check for models</button>` : '';
   const label = codexSelectedId === 'default' ? (p.label || 'Models') : 'Models';
@@ -17202,7 +21645,7 @@ function renderCodexPanel(p) {{
   // + Unpin button, unfiltered by the GPT-only rule above -- a pinned third-party model belongs
   // here just as much as a pinned first-party one).
   const pinnedOnly = active.models.filter(m => m[3]);
-  const pinnedRows = renderModelListHTML('codex', 'codex-pins|' + active.id, pinnedOnly, (m, inGroup) => codexModelRowHTML(m, active.id, inGroup));
+  const pinnedRows = renderModelListHTML('codex', 'codex-pins|' + active.id, pinnedOnly, (m, inGroup, isNewest) => codexModelRowHTML(m, active.id, inGroup, isNewest));
   const pinnedLegend = pinnedOnly.length
     ? `<div class="help" style="margin-bottom:14px"><span class="pin-legend-dot"></span> Purple = a model you've already pinned.</div>`
     : '';
@@ -17215,9 +21658,10 @@ function renderCodexPanel(p) {{
 
   const codexSetUp = p.state === 'ok';
   $('panel').innerHTML = `
+    ${{pgHeadHTML(p)}}${{pgStatusLine(p)}}
     ${{codexInstallHtml(p)}}
-    ${{codexSetUp ? '' : suSteps('codex', codexInstallStep(p) || undefined)}}
-    <div class="picker-row" style="margin-top:0">
+    ${{suSteps('codex', codexInstallStep(p) || undefined)}}
+    <div class="picker-row" style="margin-top:12px">
       <select id="codexProviderPick" onchange="selectCodexProvider(this.value)">${{pickerOpts}}</select>
     </div>
     <div class="codex-tabs" id="codexTabs">
@@ -17227,10 +21671,9 @@ function renderCodexPanel(p) {{
       <button onclick="showCodexTab('pin-model')">Add an unlisted model</button>
     </div>
     <div id="codex-tab-default">
-      ${{codexSetUp ? '' : `<div class="help" style="margin-top:10px">${{moreHelp(active.help, 'codex')}}</div>`}}
-      <div class="models-head"><span class="label">${{label}}</span>${{refresh}}</div>
-      ${{codexSelectedId === 'default' && active.staleNote ? `<div class="help">${{_escapeHtml(active.staleNote)}}</div>` : ''}}
-      ${{rows.includes('class="model') ? SU_COPY_HINT : ''}}${{rows}}${{any}}${{legend}}
+      ${{pgStripHTML({{ models: defaultViewModels }}, refresh)}}
+      ${{codexSelectedId === 'default' && active.staleNote ? mpWarn(active.staleNote) : ''}}
+      ${{rows}}${{any}}${{legend}}${{rows.includes('class="pg-mr') ? pgFootHTML() : ''}}
       <div class="pin-row">
         <input id="codexPinIdDefault" autocomplete="off" placeholder="Model name (like gpt-6-astra)">
         <input id="codexPinNameDefault" placeholder="Display name (optional)">
@@ -17507,7 +21950,7 @@ async function saveCodexProvider(editId) {{
     const url = editId ? `/config/codex-providers/${{editId}}` : '/config/codex-providers';
     const r = await fetch(url, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(body)}});
     const data = await r.json();
-    if (!r.ok) throw new Error(data.detail || 'Something went wrong.');
+    if (!r.ok) throw new Error(data.detail || 'Something went wrong');
     // Land back on Default view so the saved/edited provider is immediately visible in the
     // "Codex providers" list, confirming the save actually happened -- with the tab bar restored,
     // staying on the (now-blank, form-torn-down) add-provider tab after a real success would leave
@@ -17515,7 +21958,7 @@ async function saveCodexProvider(editId) {{
     codexActiveTab = 'default';
     await refreshCodexProviders();
   }} catch(e) {{
-    if (errEl) errEl.textContent = e.message;
+    if (errEl) errEl.innerHTML = mpWarn(e.message, {{ err: true }});
   }}
 }}
 
@@ -17585,8 +22028,8 @@ function updatePickerOption(p) {{
 }}
 
 function showPillError() {{
-  $('providerPill').textContent = 'Error saving. Check the Help tab for details.';
-  $('providerPill').style.color = 'var(--err-text)';
+  const box = $('keyCheck') || $('pvFail');
+  if (box) box.innerHTML = mpWarn(PG.saveError, {{ cls: 'pg-kr warn', html: true }});
 }}
 
 async function _refreshLiveEntry(p) {{
@@ -17605,22 +22048,24 @@ function askSaveAnyway(id) {{
   const p = byId(id);
   const box = $('keyCheck');
   if (!box) return;
-  box.innerHTML = `<div class="help">This doesn't look like ${{p.keyKindName}} (they start with ${{p.keyPrefix}}). Save anyway?</div>
+  box.innerHTML = mpWarn("Key format looks unusual · Doesn't look like " + p.keyKindName + " (they start with " + p.keyPrefix + "). Save anyway?") + `
     <div class="key-row"><button onclick="saveKey('${{id}}', true)">Save anyway</button><button class="ghost" onclick="$('keyCheck').innerHTML = ''">Cancel</button></div>`;
 }}
 async function saveKey(id, confirmed) {{
   const p = byId(id);
   const key = $('keyInput').value.trim();
   if (!key) return;
+  delete pgKeyNote[id];
   if (!confirmed && keyLooksWrong(p, key)) {{ askSaveAnyway(id); return; }}
-  if (p.keyShape && !new RegExp(p.keyShape).test(key)) {{ $('keyCheck').innerHTML = '<div class="help">' + esc(p.keyShapeHelp || '') + '</div>'; return; }}
+  if (p.keyShape && !new RegExp(p.keyShape).test(key)) {{ $('keyCheck').innerHTML = mpWarn(p.keyShapeHelp || ''); return; }}
   try {{
+    pgKeyNote[id] = 'checking'; renderPanel(p);          // "Checking the key..." until the provider has answered
     const r = await fetch(p.keyEndpoint, {{
       method: 'POST', headers: {{'Content-Type': 'application/json'}},
       body: JSON.stringify({{key: key}})
     }});
     if (!r.ok) throw new Error('request failed');
-    p.hasKey = true;
+    p.hasKey = true; delete pgReplacing[id]; delete pgKeyNote[id];
     if (p.live) {{
       await _refreshLiveEntry(p);
     }} else {{
@@ -17631,7 +22076,7 @@ async function saveKey(id, confirmed) {{
     updatePickerOption(p);
     selectProvider(id);
   }} catch(e) {{
-    showPillError();
+    pgKeyNote[id] = 'error'; renderPanel(p);
   }}
 }}
 
@@ -17643,7 +22088,7 @@ async function clearKeyReal(id) {{
       body: JSON.stringify({{key: ''}})
     }});
     if (!r.ok) throw new Error('request failed');
-    p.hasKey = false;
+    p.hasKey = false; delete pgReplacing[id]; delete pgKeyNote[id];
     if (p.live) {{
       await _refreshLiveEntry(p);
     }} else {{
@@ -17675,13 +22120,18 @@ async function refreshLive(btn, id) {{
 // Quick Test only offers providers that can actually answer right now -- `testable` is decided
 // server-side in _dashboard_providers() (one boolean, not re-derived from `state` strings here).
 const usable = p => p.testable;
+// The ONE rule for the chat tests (Try a provider, Check it like SkyrimNet): a model its provider says is not for chat (decisions, embeddings, ...) is not offered; an unknown kind is.
+// A provider with a list, no way to type your own and nothing in it that can chat is not offered either.
+const chatKind = (p, mid) => !(p.kinds && p.kinds[mid]) || p.kinds[mid].includes('Chat');
+const chatModels = p => (p.models || []).filter(m => chatKind(p, m[0]));
+const chatUsable = p => p.testable && (!(p.models || []).length || p.any || chatModels(p).length > 0);
 
 function fillTestProviders() {{
   const keep = $('testProvider').value;
-  const list = PROVIDERS.filter(usable);
+  const list = PROVIDERS.filter(chatUsable);
   $('testProvider').innerHTML = list.length
     ? list.map(p => `<option value="${{p.id}}">${{p.name}}</option>`).join('')
-    : `<option value="">No providers set up yet. Go to the Providers tab to add one first.</option>`;
+    : `<option value="">No providers ready · No providers are set up yet. Go to the Providers tab to add one first.</option>`;
   $('testProvider').disabled = !list.length;
   $('testBtn').disabled = !list.length;
   // If the previously-selected provider is still listed, keep it -- otherwise the browser already
@@ -17694,14 +22144,13 @@ function selectProvider(id, opts) {{
   opts = opts || {{}};
   const p = byId(id);
   selectedProvider = id;
-  $('providerName').textContent = p.pill || p.name;
-  $('providerPill').textContent = p.status;
-  $('providerPill').style.color = COLOR[p.state];
   renderChips(id);
   renderPanel(p);
+  const was = $('testProvider').value + '\\n' + $('testModel').value;
   fillTestProviders();
-  if (usable(p)) $('testProvider').value = id;   // Q1: follows the pick above, when it can answer
+  if (chatUsable(p)) $('testProvider').value = id;   // Q1: follows the pick above, when it can answer
   fillTestModels(opts.preferredModel);
+  if ($('testProvider').value + '\\n' + $('testModel').value !== was) qtResetReply();   // (the reply on screen came from the model that was picked before)
 }}
 
 function fillTestModels(preferred) {{
@@ -17715,7 +22164,7 @@ function fillTestModels(preferred) {{
   }}
   $('testModel').disabled = false;
   // Quick Test sends a chat message: a model its provider says is not for chat (embeddings, decisions only) is not offered. A model whose kind is not known is offered as always.
-  let opts = p.models.filter(([mid]) => !(p.kinds && p.kinds[mid]) || p.kinds[mid].includes('Chat')).map(([mid,name]) => `<option value="${{mid}}">${{name}}</option>`).join('');
+  let opts = chatModels(p).map(([mid,name]) => `<option value="${{_escapeHtml(mid)}}">${{_escapeHtml(name)}}</option>`).join('');          // (a provider's model list is text from outside: escaped like every other)
   if (p.any) opts += `<option value="__custom">Type your own...</option>`;
   $('testModel').innerHTML = opts;
   if (preferred && $('testModel').querySelector(`option[value="${{preferred}}"]`)) {{
@@ -17732,13 +22181,16 @@ function _escapeHtml(s) {{
 }}
 
 {quicktest_ui.JS}
+{quicktest_voice_ui.JS}
+{fix_voice_ui.JS}
 {decision_test_ui.JS}
 {skyrimnet_check_ui.JS}
 {quick_sections_ui.JS}
 {address_rows_ui.JS}
 
-$('testProvider').onchange = () => fillTestModels();
-$('testModel').onchange = toggleCustom;
+// A new Provider or Model clears the Reply (it came from another model), the same as a new Scenario.
+$('testProvider').onchange = () => {{ fillTestModels(); qtResetReply(); }};
+$('testModel').onchange = () => {{ toggleCustom(); qtResetReply(); }};
 $('testScenario').innerHTML = SCENARIO_ORDER.map(key => `<option value="${{key}}">${{SCENARIOS[key].label}}</option>`).join('');
 $('testScenario').value = '1';  // seeded on load, matching today's own hardcoded Lydia default
 applyScenario();
@@ -17753,20 +22205,30 @@ selectProvider(setupHashProvider() || DEFAULT_PROVIDER, {{preferredModel: DEFAUL
 
 {_SPEEDS_V2_JS}
 {jump_ui.JUMP_JS}
+{quiet_line_ui.JS}
+{quick_sections_ui.JUMP_JS}
 {local_models_ui.LOCAL_MODELS_JS}
 {local_settings_ui.LOCAL_SETTINGS_JS}
 {decision_ui.DECISION_JS}
 {models_ui.MODELS_JS}
+{layers_pop_ui.JS}
 {benchmarks_ui.BENCHMARKS_JS}
 {other_pcs_ui.OTHER_PCS_JS}
 {voice_ui.VOICE_JS}
+{ready_voices_ui.JS}
 {voice_which.JS}
+{voice_emotions.JS}
 {claude_ui.CLAUDE_JS}
 {copilot_ui.COPILOT_JS}
 {codex_install_ui.CODEX_INSTALL_JS}
 {routing_ui.ROUTING_JS}
-{speeds_time_ui.SPEEDS_TIME_JS}
-{speeds_local_ui.SPEEDS_LOCAL_JS}
+{routing_map_ui.JS}
+{routing_advanced_ui.JS}
+{routing_presets_ui.JS}
+{speeds_kinds_ui.SPEEDS_KINDS_JS}
+{speeds_tokens_ui.TOKENS_JS}
+{speeds_failures_ui.FAILURES_JS}
+{speeds_characters_ui.CHARACTERS_JS}
 {prompt_size_ui.PROMPT_SIZE_JS}
 {lmstudio_ui.LMSTUDIO_JS}
 {claude_trouble.CLAUDE_TROUBLE_JS}
@@ -17774,10 +22236,12 @@ selectProvider(setupHashProvider() || DEFAULT_PROVIDER, {{preferredModel: DEFAUL
 {settings_ui.JS}
 {modpacer_link_ui.JS}
 {gpu_choice_ui.JS}
+{history_purge_ui.JS}
+{provider_failures_ui.JS}
 {overview_ui.JS}
-showMainTab('overview');
 {get_started_ui.JS}
 {set_me_up_ui.JS}
+showMainTab('overview');          // last: every chunk above has run, so nothing opened from here can reach a variable before its line
 </script>
 </body></html>"""
 

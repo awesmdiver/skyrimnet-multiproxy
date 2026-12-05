@@ -8,12 +8,17 @@ Parts:
   1. The job of a request: the author's hint (one named place, empty until SkyrimNet defines it), an explicit `job/<name>` model, or our own recognition from the
      request's structure plus SkyrimNet's own per-job settings (max tokens, temperature), with the first words of the prompt only to split a tie. Measured in
      docs/plans/2026-10-02-routing-measurements.md.
-  2. Routes: per job an ordered list of AIs and a way of choosing (In this order, Take turns, Fastest right now, Free ones first, Cheapest first).
+  2. Routes: per job an ordered list of AIs and a way of choosing (Primary, then backups; Take turns; Fastest right now). The saved shapes 5.0 adds beside them are in
+     routing_shapes.py and the calls that save them in routing_store.py.
   3. Hand-over: a failure, "busy" or an empty reply passes the line to the next AI; an AI that keeps failing rests for a while (never all of them: the last
-     one standing is always tried). No hand-over for slowness unless the player turns it on.
+     one standing is always tried). No hand-over for slowness unless the player turns it on. A model on this device that is only loading is passed over without
+     being counted (multiproxy.py marks the error while its load check runs).
 """
 import asyncio
+import json
+import os
 import re
+import threading
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -21,8 +26,10 @@ from typing import Any, Awaitable, Callable, Optional
 
 import fine_tune
 import job_names
+import routing_shapes
 import tested_settings
 from routing_openings import OPENINGS
+import readable_json
 
 # ---- jobs -------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -33,7 +40,7 @@ OTHER = "other"
 JOB_ORDER = (
     "dialogue", "AgentDefault", "CharacterProfileGeneration", "DiaryGeneration", "UniversalTranslator", "action_evaluation", "agencyengine_impulse",
     "agencyengine_resolve", "combat", "decisions", "gamemaster_evaluation", "intel_story_dm", "memory", "meta", "narrative_engine_composer",
-    "narrative_engine_director", "sever_background", "snrom_background", "vision",
+    "narrative_engine_director", "sever_background", "snrom_background", "vision", "vision_quality",
 )
 JOB_KEY = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")             # what a job key may look like (any job a mod adds)
 # What MultiProxy called some jobs before it read their names from SkyrimNet (the labels it made up, and the spaced-out title it made from a key). Rows stored under
@@ -44,7 +51,7 @@ LEGACY_LABELS = {
     **{" ".join(re.sub(r"(?<!^)(?=[A-Z])", " ", k.replace("_", " ")).split()).title(): k for k in JOB_ORDER if "_" in k and k not in ("action_evaluation", "gamemaster_evaluation")},
 }
 STREAMED_JOBS = ("dialogue", "combat")             # the two jobs SkyrimNet streams
-IMAGE_JOBS = ("vision",)
+IMAGE_JOBS = ("vision", "vision_quality")          # Vision - Quality (SkyrimNet, 2026-12-04): the player's own captures, with pictures like Vision
 DIALOGUE_GROUP = ("dialogue", "combat")
 HOW_HINT, HOW_NAME, HOW_RECOGNISED = "hint", "name", "recognised"
 
@@ -52,10 +59,135 @@ HOW_HINT, HOW_NAME, HOW_RECOGNISED = "hint", "name", "recognised"
 HINT_HEADERS: tuple = ()
 
 EXPLICIT_PREFIX = "job/"
+# The one reserved model name (director, 2026-11-22): a request that carries it is managed here (Quick switch). Anything else is SkyrimNet's own choice.
+RESERVED_MODEL = "multiproxy"
+EVERYTHING_ELSE = "everything_else"                   # the job name a request answered by the "Everything else" route is recorded under
+
+
+QS_PREFIX = RESERVED_MODEL + "/"                      # `multiproxy/<task>` (2026-11-23): the same reserved name, saying which task it is for (the preset names each task this way)
+
+
+def is_reserved(model) -> bool:
+    """The Quick Switch name: plain `multiproxy`, or `multiproxy/<task>` (any task, even an unknown or empty one). A name that merely starts with it (`multiproxy-x/y`) is not."""
+    m = str(model or "").strip().lower()
+    return m == RESERVED_MODEL or m.startswith(QS_PREFIX)
+
+
+def task_slug(text) -> str:
+    """A task's name as a model name (director, 2026-12-03: "the model should be the same as the task name"): all lower case, spaces and underscores become hyphens, any
+    character other than a letter, digit or hyphen is dropped, repeated hyphens collapse. 'Character Profiles' -> 'character-profiles', 'GameMaster' -> 'gamemaster',
+    'narrative_engine_director' -> 'narrative-engine-director' (an add-on task SkyrimNet shows under its raw key)."""
+    s = re.sub(r"[\s_]+", "-", str(text or "").strip().lower())
+    s = re.sub(r"[^a-z0-9-]", "", s)
+    return re.sub(r"-{2,}", "-", s).strip("-")
+
+
+def quick_switch_name(key) -> str:
+    """The one name a task is given (shown, copied and written into SkyrimNet): `multiproxy/<the task's name as SkyrimNet shows it, as task_slug>`, e.g. `multiproxy/gamemaster` for the
+    job `gamemaster_evaluation`. A task with no usable key (or a name with nothing left) keeps plain `multiproxy`. The job key itself never changes (Routing, Speeds, Quick Switch).
+    The old names (`multiproxy/<job key>`, any case) are still read as their task: job_from_name."""
+    k = str(key or "").strip()
+    if not JOB_KEY.match(k):
+        return RESERVED_MODEL
+    s = task_slug(label(k)) or task_slug(k)
+    if not s:
+        return RESERVED_MODEL
+    # Since underscores became hyphens (#818) a mod's raw key can come out as another task's name: a mod's `ai_assistant` and SkyrimNet's AI Assistant would both be
+    # `multiproxy/ai-assistant`, and one of the two could never be picked. That task keeps its own key as its name (`multiproxy/ai_assistant`), which job_from_name reads first.
+    if any(o != k and task_slug(label(o)) == s for o in dict.fromkeys(list(JOB_ORDER) + list(job_names.NAMES.known_keys()))):
+        return QS_PREFIX + k
+    return QS_PREFIX + s
+
+
+def quick_switch_in_use(settings) -> bool:
+    """Whether Quick Switch is set up: any task has a saved choice, or "Everything else" does. Never set up = Classic use (the reserved name then answers like an unknown name)."""
+    s = settings or {}
+    return bool(s.get("routes")) or s.get("everything_else") is not None
+
+
+# ---- custom routes (2026-12-04, design/mockup-your-own-names-in-routing.html Revision 2) ----
+# A player makes up a name (`companion`) in Routing and gives it models like a task; in SkyrimNet a character's Overrides > Dialogue Model asks MultiProxy for `job/companion`.
+# Each custom route has a fixed key, `custom.<8 hex>`, that never changes (a rename only changes its name, so its models, settings and history stay with it); its name is
+# kept in the routing block's `custom` list ({"key", "name", "auto"}; `auto`: SkyrimNet sent it before the player made it). Names: lower-case letters, digits and dashes.
+CUSTOM_PREFIX = "custom."
+CUSTOM_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+CUSTOM_NAME_MAX = 40
+MAX_CUSTOM = 100
+CUSTOM_NAMES: dict = {}                 # custom key -> its name, as last read (label() uses it); filled by clean_settings
+
+
+def is_custom(key) -> bool:
+    return isinstance(key, str) and key.startswith(CUSTOM_PREFIX)
+
+
+def new_custom_key(taken=()) -> str:
+    while True:
+        k = CUSTOM_PREFIX + os.urandom(4).hex()
+        if k not in taken:
+            return k
+
+
+def clean_custom_name(text) -> str:
+    """What the player typed, the way the name is kept: a leading `job/` dropped (any case), lower case, spaces become dashes. Not checked here (custom_name_problem)."""
+    s = str(text or "").strip()
+    if s.lower().startswith(EXPLICIT_PREFIX):
+        s = s[len(EXPLICIT_PREFIX):]
+    return re.sub(r"\s+", "-", s.strip().lower())
+
+
+def is_builtin_name(name: str, known=()) -> bool:
+    """True when `job/<name>` already means one of SkyrimNet's tasks (by key or by the name SkyrimNet shows): such a name can never be a custom route."""
+    return bool(name) and job_from_name(EXPLICIT_PREFIX + name, known) is not None
+
+
+def custom_name_problem(name: str, custom: list, known=(), keep_key: Optional[str] = None) -> str:
+    """"" when `name` (already cleaned) can be a custom route's name; else "empty", "chars" (letters, digits and dashes only), "builtin" (a task's name) or "taken" (another
+    custom route has it; `keep_key`: the route being renamed, which may keep its own name)."""
+    if not name:
+        return "empty"
+    if len(name) > CUSTOM_NAME_MAX or not CUSTOM_NAME.match(name):
+        return "chars"
+    if is_builtin_name(name, known):
+        return "builtin"
+    if any(c["name"] == name and c["key"] != keep_key for c in custom or []):
+        return "taken"
+    return ""
+
+
+def custom_key_of(name: str, custom: list) -> Optional[str]:
+    n = str(name or "").strip().lower()
+    return next((c["key"] for c in custom or [] if c["name"] == n), None)
+
+
+def custom_name_of(key: str, custom: Optional[list] = None) -> str:
+    if custom is not None:
+        hit = next((c["name"] for c in custom if c["key"] == key), None)
+        if hit:
+            return hit
+    return CUSTOM_NAMES.get(key) or "custom route"
+
+
+def clean_custom(raw) -> list:
+    """The routing block's `custom` list made safe: [{"key", "name", "auto"}], each key and name once, at most MAX_CUSTOM."""
+    out, keys, names = [], set(), set()
+    for c in raw if isinstance(raw, list) else []:
+        if not isinstance(c, dict):
+            continue
+        key, name = c.get("key"), clean_custom_name(c.get("name"))
+        if not is_custom(key) or not JOB_KEY.match(key) or key in keys or not name or name in names or len(name) > CUSTOM_NAME_MAX or not CUSTOM_NAME.match(name):
+            continue
+        keys.add(key)
+        names.add(name)
+        out.append({"key": key, "name": name, "auto": c.get("auto") is True})
+        if len(out) >= MAX_CUSTOM:
+            break
+    return out
 
 
 def label(key: str) -> str:
-    """The name SkyrimNet shows for this job (a job another mod adds: its raw name, as SkyrimNet shows it)."""
+    """The name SkyrimNet shows for this job (a job another mod adds: its raw name, as SkyrimNet shows it); a custom route's own name."""
+    if is_custom(key):
+        return custom_name_of(key)
     return "Other" if key == OTHER else job_names.NAMES.name(key)
 
 
@@ -96,16 +228,39 @@ def job_from_hint(headers) -> Optional[str]:
     return None
 
 
-def job_from_name(model: str, known=()) -> Optional[str]:
-    """`job/memory` (a job's key or the name SkyrimNet shows, any case) -> 'memory'; anything else None. `known` adds the job keys SkyrimNet's settings have."""
+def job_from_name(model: str, known=(), custom=None) -> Optional[str]:
+    """`job/memory` or `multiproxy/memory` (a job's key or the name SkyrimNet shows, any case) -> 'memory'; anything else None (plain `multiproxy`, an unknown task, an empty one).
+    `known` adds the job keys SkyrimNet's settings have. A job's own key always wins over another job's shown name (a mod's `narrative_director` is not the task SkyrimNet
+    shows as "Narrative Director").
+    `custom` (the routing block's custom list; None: not looked at): a `job/<name>` that is no task is a custom route: its key when the list has the name, else
+    "custom:<name>" (a name SkyrimNet sent before the player made it; the caller adds it). Built-in tasks always win; `multiproxy/<name>` is never a custom route."""
     m = (model or "").strip()
-    if not m.lower().startswith(EXPLICIT_PREFIX):
+    low = m.lower()
+    prefix = EXPLICIT_PREFIX if low.startswith(EXPLICIT_PREFIX) else QS_PREFIX if low.startswith(QS_PREFIX) else None
+    if prefix is None:
         return None
-    name = m[len(EXPLICIT_PREFIX):].strip().lower().replace(" ", "_")
-    for key in list(JOB_ORDER) + list(job_names.NAMES.known_keys()) + list(known):
-        if name in (key.lower(), label(key).lower().replace(" ", "_")):
-            return key
-    return None
+    builtin = _builtin_from_name(m, prefix, known)
+    if builtin or custom is None or prefix != EXPLICIT_PREFIX:
+        return builtin
+    name = clean_custom_name(m)
+    if not name or len(name) > CUSTOM_NAME_MAX or not CUSTOM_NAME.match(name):
+        return None
+    return custom_key_of(name, custom) or "custom:" + name
+
+
+def _builtin_from_name(m: str, prefix: str, known=()) -> Optional[str]:
+    rest = m[len(prefix):].strip()
+    name = rest.lower().replace(" ", "_")
+    glued = lambda t: task_slug(t).replace("-", "")
+    keys = list(dict.fromkeys(list(JOB_ORDER) + list(job_names.NAMES.known_keys()) + list(known)))
+    exact = next((key for key in keys if name == key.lower()), None)          # the old names (`multiproxy/gamemaster_evaluation`) and `job/<key>`
+    if exact:
+        return exact
+    slug = task_slug(rest)
+    return next((key for key in keys if name == label(key).lower().replace(" ", "_")), None) or (
+        next((key for key in keys if task_slug(label(key)) == slug), None) or          # the task's own name: `multiproxy/character-profiles`
+        next((key for key in keys if task_slug(key) == slug), None) or          # one made while SkyrimNet showed a mod's task under its raw key
+        next((key for key in keys if glued(label(key)) == glued(rest) or glued(key) == glued(rest)), None) if slug else None)          # the first form, underscores dropped (`narrativeenginedirector`)
 
 
 # ---- what SkyrimNet's own settings say about each job ---------------------------------------------------------------------------------------------------------
@@ -149,7 +304,7 @@ def _provider_ids(params, names: list) -> list:
 
 # Providers SkyrimNet can send a job to straight from itself that MultiProxy does not carry. Named only when the provider id says so (the ids are the player's own names for
 # SkyrimNet's providers, so anything else is left alone rather than guessed). OpenRouter was removed from MultiProxy on SkyrimNet's author's request (2026-09-30).
-ELSEWHERE_PROVIDERS = {"openrouter": "OpenRouter"}
+ELSEWHERE_PROVIDERS = {"openrouter": "OpenRouter", "fateless": "Fateless"}          # (Fateless: SkyrimNet's own hosted service; its Action Evaluation default is `fateless/actions` with provider id `fateless`)
 
 
 def elsewhere_name(provider_id) -> Optional[str]:
@@ -323,27 +478,40 @@ def hard_groups(table: dict, openings: Optional[dict] = None, named=()) -> list:
 
 # ---- routes (settings) -----------------------------------------------------------------------------------------------------------------------------------
 
-HOWS = ("order", "turns", "fastest", "free", "cheapest")
-HOW_LABELS = {"order": "In this order", "turns": "Take turns", "fastest": "Fastest right now", "free": "Free ones first", "cheapest": "Cheapest first"}
+HOWS = ("order", "turns", "fastest")                   # ("free" and "cheapest" are gone, 2026-11: they read as "order" with the same list, and are named in a notice once)
+HOW_LABELS = {"order": "Primary, then backups", "turns": "Take turns", "fastest": "Fastest right now"}
 DEFAULT_REST = {"failures": 3, "within_s": 60.0, "for_s": 120.0}
 DEFAULT_SLOW = {"enabled": False, "streamed_dialogue": False}
 SLOW_MIN_S, SLOW_MAX_S, SLOW_FACTOR, SLOW_NEEDS = 5.0, 10.0, 2.5, 8
 # What goes first when an AI is at its limit (spec part 3): one ordered list of jobs, saved in settings. The default puts the jobs a player notices in the game ahead
 # of the background ones. A waiting request moves up one place in the order for every AGING_S seconds it has waited, so nothing waits forever.
-DEFAULT_PRIORITY = ("dialogue", "combat", "decisions", "vision")
+DEFAULT_PRIORITY = ("dialogue", "combat", "decisions", "vision", "vision_quality")
 DEFAULT_AGING_S = 5.0
 AGING_RANGE_S = (1.0, 120.0)
-# What dragging a job from one model onto another does with the old model (the Settings page's "When I move a job to another model"): ask each time, keep it as a backup, or just move.
-ON_MOVE = ("ask", "keep", "move")
-DEFAULT_ON_MOVE = "ask"
+# Voice goes first (5.0, 2026-12-04): in every waiting line MultiProxy holds, a request for a TALKING job is let in before any waiting background request, whatever the
+# order above says (the order still decides among the talking jobs, and among the background ones). Talking = what SkyrimNet streams as spoken lines: Dialogue and
+# Combat (the jobs `recognise` finds from a streamed request), by the task keys MultiProxy already gives a request; never from its text. Everything else (Memory,
+# Diary, summaries, Decisions, Vision, a mod's job, a request we didn't recognise) is background. A background request is never dropped: once it has waited
+# VOICE_FIRST_LIMIT_S it goes before the talking ones, and while it is being held back for them its line's own timeout is extended by that much.
+TALKING_JOBS = frozenset({"dialogue", "combat"})
+VOICE_FIRST_LIMIT_S = 30.0
+
+
+def is_talking(keys) -> bool:
+    """True when a request's task keys (a tuple, or one key; "dialogue/combat" for tasks that can't be told apart) name a talking job. No keys: not talking."""
+    if not keys:
+        return False
+    if isinstance(keys, str):
+        keys = (keys,)
+    return any(part in TALKING_JOBS for k in keys for part in str(k or "").split("/"))
 EXPLICIT_MIN_S = 2.5               # a limit the player sets for a job is never shorter than SkyrimNet's own floor
-MAX_AIS = 12
+MAX_AIS = 12                       # the most models the older controls (Quick Switch) will ADD to a task. A saved list is never cut to it, or to anything.
 
 
 def _clean_route(r: Any) -> Optional[dict]:
     if not isinstance(r, dict):
         return None
-    ais = [str(a).strip() for a in (r.get("ais") or []) if str(a).strip()][:MAX_AIS]
+    ais = [str(a).strip() for a in (r.get("ais") or []) if str(a).strip()]
     how = r.get("how") if r.get("how") in HOWS else "order"
     slow = r.get("slow_limit_s")
     slow = float(slow) if isinstance(slow, (int, float)) and not isinstance(slow, bool) and slow > 0 else None
@@ -381,10 +549,13 @@ def clean_settings(raw: Any) -> dict:
         if isinstance(k, str) and JOB_KEY.match(k) and k not in priority:
             priority.append(k)
     off = [x.strip() for x in (raw.get("keep_loaded_off") if isinstance(raw.get("keep_loaded_off"), list) else []) if isinstance(x, str) and x.strip()]
-    on_move = raw.get("on_move") if raw.get("on_move") in ON_MOVE else DEFAULT_ON_MOVE
     split = [k for k in (raw.get("split_copied") if isinstance(raw.get("split_copied"), list) else []) if isinstance(k, str) and JOB_KEY.match(k)]
-    return {"split_copied": list(dict.fromkeys(split))[:128], "routes": routes, "rest": rest, "slow_handover": slow, "priority": priority[:128], "aging_s": aging, "overrides": fine_tune.clean_overrides(raw.get("overrides")), "tested": tested_settings.clean_switches(raw.get("tested")),
-            "keep_loaded_off": list(dict.fromkeys(off))[:64], "on_move": on_move}
+    everything_else = _clean_route(raw.get("everything_else"))
+    routed = set(routes) | ({EVERYTHING_ELSE} if everything_else else set())
+    custom = clean_custom(raw.get("custom"))
+    CUSTOM_NAMES.update({c["key"]: c["name"] for c in custom})
+    return {"custom": custom, "split_copied": list(dict.fromkeys(split))[:128], "routes": routes, "everything_else": everything_else, "rest": rest, "slow_handover": slow, "priority": priority[:128], "aging_s": aging, "overrides": fine_tune.clean_overrides(raw.get("overrides")), "tested": tested_settings.clean_switches(raw.get("tested")),
+            "keep_loaded_off": list(dict.fromkeys(off))[:64], **routing_shapes.clean_new_fields(raw, routed)}
 
 
 def priority_order(settings: dict, shown=()) -> list:
@@ -414,6 +585,66 @@ def is_quick_test(headers) -> bool:
         return False
 
 
+# ---- tasks a plain request left open ---------------------------------------------------------------------------------------------------------------------------
+
+class UnsureBook:
+    """The sets of tasks a plain `multiproxy` request could not be told apart between, as really seen (SkyrimNet's settings file does not always say what it sends, so the
+    groups worked out from the file can miss one). Task keys only, never a prompt. Kept in a small file so a restart does not forget. A set goes when one of its tasks
+    arrives by its own name."""
+
+    def __init__(self, path: Optional[str] = None):
+        self.path, self._lock = path, threading.Lock()
+        self._sets: set = set()
+        self._loaded = False
+
+    def attach(self, path: Optional[str]) -> None:
+        self.path, self._loaded, self._sets = path, False, set()
+
+    def _load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        if not self.path:
+            return
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                raw = json.load(f)
+            self._sets = {frozenset(s) for s in raw if isinstance(s, list) and len(s) > 1 and all(isinstance(k, str) and JOB_KEY.match(k) for k in s)}
+        except (OSError, ValueError, TypeError):
+            self._sets = set()
+
+    def _save(self) -> None:
+        if not self.path:
+            return
+        try:
+            with open(self.path + ".tmp", "w", encoding="utf-8") as f:
+                readable_json.dump(sorted(sorted(s) for s in self._sets), f)
+            os.replace(self.path + ".tmp", self.path)
+        except OSError:
+            pass
+
+    def note(self, keys) -> None:
+        got = frozenset(keys)
+        with self._lock:
+            self._load()
+            if len(got) > 1 and got not in self._sets:
+                self._sets.add(got)
+                self._save()
+
+    def forget(self, key: str) -> None:
+        with self._lock:
+            self._load()
+            keep = {s for s in self._sets if key not in s}
+            if keep != self._sets:
+                self._sets = keep
+                self._save()
+
+    def sets(self) -> list:
+        with self._lock:
+            self._load()
+            return sorted(self._sets, key=sorted)
+
+
 def tied_to_one_job(found: "Recognition", table: dict, openings: Optional[dict] = None, named=()) -> bool:
     """True when a request can safely be routed: exactly one job, or several the player can only move together (a hard group, which share one route by design).
     False for a guess across several jobs (or all of them): that request goes to the model it asked for."""
@@ -430,7 +661,7 @@ def named_without_route(settings: dict, name: str, table: dict) -> tuple:
     route, _ = route_for(settings, group)
     if route:
         return route, "group"
-    models = [m for m in (table.get(name) or {}).get("models", []) if m and not str(m).lower().startswith(EXPLICIT_PREFIX)]
+    models = [m for m in (table.get(name) or {}).get("models", []) if m and not str(m).lower().startswith(EXPLICIT_PREFIX) and not is_reserved(m)]
     if models:
         return _clean_route({"ais": models}), "model"
     return None, None
@@ -500,9 +731,43 @@ class RestBook:
         self._fails: dict = defaultdict(list)
         self._until: dict = {}
         self._why: dict = {}
+        self._trial: dict = {}                  # an AI whose rest was ended early ("Try now"): {ai: True while one request is trying it}
+
+    def end_early(self, ai: str) -> bool:
+        """"Try now": end this AI's rest. It is then on trial: one request at a time tries it (the others pass it by, as while it rested) until one of them gets an answer, which
+        brings it back for everyone; a failure puts it straight back to rest. So ending a rest never sends every waiting request at a model that is still broken. False when
+        it was not resting."""
+        if not self.until(ai):
+            return False
+        for book in (self._until, self._why, self._fails):
+            book.pop(ai, None)
+        self._trial[ai] = False
+        return True
+
+    def on_trial(self, ai: str) -> bool:
+        return ai in self._trial
+
+    def trial_taken(self, ai: str) -> bool:
+        return self._trial.get(ai) is True
+
+    def claim(self, ai: str) -> bool:
+        """Take the one place of an AI on trial. True when this request now holds it (and must `give_back` when it ends, however it ends)."""
+        if self._trial.get(ai) is False:
+            self._trial[ai] = True
+            return True
+        return False
+
+    def give_back(self, ai: str) -> None:
+        if ai in self._trial:                   # still undecided (the request was cancelled, found the line full, was too slow ...): the next one may try
+            self._trial[ai] = False
 
     def fail(self, ai: str, why: str, rest: dict) -> bool:
         now = self.clock()
+        if self._trial.pop(ai, None) is not None:               # it failed its trial: straight back to rest
+            self._until[ai] = now + rest["for_s"]
+            self._why[ai] = why
+            self._fails.pop(ai, None)
+            return True
         xs = [t for t in self._fails[ai] if now - t <= rest["within_s"]] + [now]
         self._fails[ai] = xs
         if len(xs) >= rest["failures"]:
@@ -513,6 +778,7 @@ class RestBook:
         return False
 
     def ok(self, ai: str) -> None:
+        self._trial.pop(ai, None)
         self._fails.pop(ai, None)
         self._until.pop(ai, None)
         self._why.pop(ai, None)
@@ -549,7 +815,6 @@ class CostBook:
 # ---- choosing --------------------------------------------------------------------------------------------------------------------------------------------
 
 CLASS_FREE, CLASS_INCLUDED, CLASS_PAID = "free", "included", "paid"
-CLASS_RANK = {CLASS_FREE: 0, CLASS_INCLUDED: 1, CLASS_PAID: 2}
 
 
 @dataclass
@@ -557,6 +822,7 @@ class Candidate:
     ai: str
     note: str = ""                     # why it stands where it does ("no cost reported yet"), for the status
     resting_until: Optional[float] = None
+    pos: int = 0                       # its place in the order the rule gave, before resting models were moved to the end
 
 
 class Engine:
@@ -569,19 +835,24 @@ class Engine:
         self.rest = RestBook(clock)
         self.costs = CostBook()
         self._turn: dict = defaultdict(int)
+        self._turn_lock = threading.Lock()
         self.checks = {"agreed": 0, "disagreed": 0}          # SkyrimNet's own log against our recognition (status only)
 
-    def order(self, job: str, route: dict, settings: dict, expand: Callable[[str], list] = lambda a: [a]) -> list:
-        ais: list = []
-        for entry in route["ais"]:
-            for a in expand(entry):
-                if a and a not in ais:
-                    ais.append(a)
+    def next_turn(self, job: str, n: int, advance: bool = True) -> int:
+        """Whose turn it is among `n` models, and move on. One step at a time however many requests arrive together; always inside the list, also after it was edited.
+        `advance=False` (a test) only looks."""
+        with self._turn_lock:
+            turn = self._turn[job]
+            if advance:
+                self._turn[job] = turn + 1
+        return turn % n
+
+    def order(self, job: str, route: dict, settings: dict, expand: Callable[[str], list] = lambda a: [a], *, advance: bool = True) -> list:
+        ais = flow_of(route, expand)
         how = route.get("how", "order")
         notes: dict = {}
         if how == "turns" and ais:
-            i = self._turn[job] % len(ais)
-            self._turn[job] += 1
+            i = self.next_turn(job, len(ais), advance)
             ais = ais[i:] + ais[:i]
         elif how == "fastest":
             def score(a):
@@ -592,18 +863,7 @@ class Engine:
                     return (0 if n == 0 else (v or 0) * 0.8) + pen
                 return v + pen
             ais = sorted(ais, key=score)
-        elif how in ("free", "cheapest"):
-            def rank(a):
-                cls = self.classify(a)[0]
-                if how == "cheapest" and cls == CLASS_PAID:
-                    c = self.costs.average(job, self.key(a))
-                    if c is None:
-                        notes[a] = "no cost reported yet, so it goes last"
-                        return (CLASS_RANK[cls], 1, 0.0)
-                    return (CLASS_RANK[cls], 0, c)
-                return (CLASS_RANK[cls], 0, 0.0)
-            ais = sorted(ais, key=rank)
-        cands = [Candidate(a, notes.get(a, "")) for a in ais]
+        cands = [Candidate(a, notes.get(a, ""), pos=i) for i, a in enumerate(ais)]
         awake = [c for c in cands if not self.rest.until(self.key(c.ai))]
         asleep = sorted((c for c in cands if self.rest.until(self.key(c.ai))), key=lambda c: self.rest.until(self.key(c.ai)))
         for c in asleep:
@@ -631,6 +891,16 @@ class Engine:
         return {"resting": self.rest.resting(), "checks": dict(self.checks)}
 
 
+def flow_of(route: Optional[dict], expand: Callable[[str], list] = lambda a: [a]) -> list:
+    """A route's models in their saved order: comma lists opened, a model named twice kept once."""
+    out: list = []
+    for entry in (route or {}).get("ais", []):
+        for a in expand(entry):
+            if a and a not in out:
+                out.append(a)
+    return out
+
+
 # ---- hand-over -------------------------------------------------------------------------------------------------------------------------------------------
 
 REQUEST_ERRORS = (400, 413, 422)         # the request itself is wrong: another AI would say the same, so it is never a reason to switch
@@ -640,7 +910,7 @@ def failure_kind(status: Optional[int], detail: str = "") -> str:
     """'request' (never hand over), 'busy' (our own line was full: hand over, but it says nothing about the AI), or 'failed' (hand over, counts toward resting)."""
     if status in REQUEST_ERRORS:
         return "request"
-    if status == 429 and "line" in (detail or "").lower():
+    if status == 429 and any(w in (detail or "").lower() for w in ("line", "stayed full")):          # ("stayed full": MultiProxy's own full line, multiproxy._acquire_request_slot)
         return "busy"
     return "failed"
 
@@ -664,53 +934,104 @@ class Outcome:
     response: Any = None
 
 
+@dataclass
+class Trace:
+    """What really happened to one routed request, for the history (routing_log.py). Filled in as it goes, so it is complete however the request ends."""
+    attempted: list = field(default_factory=list)     # the models asked, in the order they were asked
+    moves: list = field(default_factory=list)         # [(from, to, why)]: every real move from one model to the next
+    rested: list = field(default_factory=list)        # models passed by because they were resting, ahead of the one that answered
+    slow: list = field(default_factory=list)          # [(ai, seconds)]: attempts cancelled by the "no first word after" limit
+    answered: Optional[str] = None
+
+
+def _passed_by(cands: list, resting: set, attempted: list, answered: Optional["Candidate"]) -> list:
+    return [c.ai for c in sorted(cands, key=lambda c: c.pos) if c.ai in resting and c.ai not in attempted and (answered is None or c.pos < answered.pos)]
+
+
 async def run_route(engine: Engine, job: str, cands: list, settings: dict, call: Callable[[str], Awaitable[Any]], *, streamed: bool, job_keys: tuple, route: dict,
-                    skipped: Optional[list] = None, passthrough: tuple = (), error_status: Callable[[BaseException], tuple] = lambda e: (getattr(e, "status_code", None), str(getattr(e, "detail", e)))) -> Outcome:
+                    skipped: Optional[list] = None, passthrough: tuple = (), error_status: Callable[[BaseException], tuple] = lambda e: (getattr(e, "status_code", None), str(getattr(e, "detail", e))),
+                    trace: Optional[Trace] = None, test: bool = False) -> Outcome:
     """Try the candidates in order. `call(ai)` returns the finished answer (a stream already opened and its first event read) or raises. Anything in `passthrough`
-    (the client hanging up) goes straight out. The last candidate's failure is the one raised."""
+    (the client hanging up) goes straight out. The last candidate's failure is the one raised.
+
+    Resting is looked at again at each attempt: a model that started resting since the request arrived, or that another request is trying after "Try now", goes to the end of
+    the line (it is still tried, last). A `test` changes nothing: it never rests a model or brings one back, and is not counted as work a model is busy with."""
     skipped = [] if skipped is None else skipped        # the caller may hand in the record's own list, so the log line sees it as it grows
-    for i, c in enumerate(cands):
-        last = i == len(cands) - 1
-        k = engine.key(c.ai)
-        limit = None if last else engine.slow_limit(c, route, settings, streamed=streamed, job_keys=job_keys)
-        engine.load.start(k)
-        t0 = time.monotonic()
-        done = False
-        try:
-            coro = call(c.ai)
-            resp = await (asyncio.wait_for(coro, limit) if limit else coro)
-            if is_empty_reply(resp) and not last:
-                skipped.append((c.ai, "empty reply"))
+    trace = Trace() if trace is None else trace
+    queue = list(cands)
+    resting = {c.ai for c in cands if c.resting_until}
+    deferred: set = set()
+    left: Optional[tuple] = None                        # (the model just given up on, why)
+    answered = None
+    try:
+        while queue:
+            c = queue.pop(0)
+            k = engine.key(c.ai)
+            if queue and c.ai not in deferred and (engine.rest.until(k) or engine.rest.trial_taken(k)):
+                deferred.add(c.ai)
+                resting.add(c.ai)
+                queue.append(c)
                 continue
-            engine.rest.ok(k)
-            done = True
-            return Outcome(c.ai, skipped, _release_with(resp, engine.load, k))
-        except passthrough:
-            raise
-        except asyncio.TimeoutError as e:
-            if not (limit and time.monotonic() - t0 >= limit * 0.95):   # a timeout from inside the AI's own call is a failure, not our limit
+            last = not queue
+            claimed = False if test else engine.rest.claim(k)
+            if left is not None:
+                trace.moves.append((left[0], c.ai, left[1]))
+            trace.attempted.append(c.ai)
+            limit = None if last else engine.slow_limit(c, route, settings, streamed=streamed, job_keys=job_keys)
+            if not test:
+                engine.load.start(k)
+            t0 = time.monotonic()
+            done = False
+
+            def say(why: str) -> None:
+                nonlocal left
+                skipped.append((c.ai, why))
+                left = (c.ai, why)
+
+            try:
+                coro = call(c.ai)
+                resp = await (asyncio.wait_for(coro, limit) if limit else coro)
+                if is_empty_reply(resp) and not last:
+                    say("empty reply")
+                    continue
+                answered, trace.answered = c, c.ai
+                if test:
+                    return Outcome(c.ai, skipped, resp)
+                engine.rest.ok(k)
+                done = True
+                return Outcome(c.ai, skipped, _release_with(resp, engine.load, k))
+            except passthrough:
+                raise
+            except asyncio.TimeoutError as e:
+                if not (limit and time.monotonic() - t0 >= limit * 0.95):   # a timeout from inside the AI's own call is a failure, not our limit
+                    status, detail = error_status(e)
+                    if not test:
+                        engine.rest.fail(k, "timed out", settings["rest"])
+                    say("failed (timed out)")
+                    if last:
+                        raise
+                    continue
+                trace.slow.append((c.ai, round(time.monotonic() - t0, 2)))
+                say("too slow")             # slowness is never a failure: it does not count toward resting
+                continue
+            except Exception as e:
                 status, detail = error_status(e)
-                engine.rest.fail(k, "timed out", settings["rest"])
-                skipped.append((c.ai, "failed (timed out)"))
+                kind = failure_kind(status, detail)
+                if kind == "request":
+                    raise
+                if kind == "failed" and not test and not getattr(e, "still_loading", False):      # still loading, with a load check running: passed on, not counted
+                    engine.rest.fail(k, f"error {status}" if status else "dropped", settings["rest"])
+                say("busy" if kind == "busy" else "empty reply" if getattr(e, "empty", False) else f"failed ({status})" if status else "failed")
                 if last:
                     raise
-                continue
-            skipped.append((c.ai, "too slow"))             # slowness is never a failure: it does not count toward resting
-            continue
-        except Exception as e:
-            status, detail = error_status(e)
-            kind = failure_kind(status, detail)
-            if kind == "request":
-                raise
-            if kind == "failed":
-                engine.rest.fail(k, f"error {status}" if status else "dropped", settings["rest"])
-            skipped.append((c.ai, "busy" if kind == "busy" else "empty reply" if getattr(e, "empty", False) else f"failed ({status})" if status else "failed"))
-            if last:
-                raise
-        finally:
-            if not done:
-                engine.load.finish(k)
-    raise RuntimeError("no AI to try")                    # not reachable: a route always has at least one candidate
+            finally:
+                if claimed:
+                    engine.rest.give_back(k)        # (does nothing when the trial was settled by ok or fail above)
+                if not done and not test:
+                    engine.load.finish(k)
+        raise RuntimeError("no AI to try")                    # not reachable: a route always has at least one candidate
+    finally:
+        trace.rested = _passed_by(cands, resting, trace.attempted, answered)
 
 
 def _release_with(resp: Any, load: LoadBook, k: str) -> Any:

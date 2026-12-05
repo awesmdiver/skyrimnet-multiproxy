@@ -12,12 +12,13 @@ import fine_tune
 import job_names
 import routing
 
-PLACE_THIS, PLACE_CLOUD, PLACE_LOST, PLACE_ELSEWHERE, PLACE_UNCHOSEN = "this", "cloud", "lost", "elsewhere", "unchosen"
+PLACE_THIS, PLACE_CLOUD, PLACE_LOST, PLACE_ELSEWHERE, PLACE_UNCHOSEN, PLACE_MANAGED = "this", "cloud", "lost", "elsewhere", "unchosen", "managed"
 NO_MODEL_WORDS = "No model chosen yet. Answered as before."          # a job SkyrimNet named as job/<name> that has no route yet, but something else answers it (a group-mate's route, or real model names SkyrimNet sends): nothing is wrong
 NO_ANSWER_WORDS = "Drag it onto a model."                            # the same, but nothing answers it at all (routing.named_without_route finds no route: the request gets a 404)
 NO_ANSWER_CAPTION = "These jobs have no assigned model. Drag them onto a model to get an answer."          # the director's own sentence
 UNCHOSEN_TITLE, UNCHOSEN_CAPTION = "Jobs with no model yet", "answered as before"
 LOST_TITLE, LOST_CAPTION = "Needs attention", "Something here is broken and needs fixing."
+MANAGED_TITLE, MANAGED_CAPTION = "Managed by Quick Switch", "SkyrimNet sends a multiproxy name for these jobs."          # the one reserved name (routing.RESERVED_MODEL): never a model a provider lost
 SET_IN_WORDS = "{provider}, set in SkyrimNet"                         # a model SkyrimNet sends to a provider MultiProxy never sees: nothing to test or track here
 # What a real model that nothing answers for is missing, by kind of provider (the Routing card's second line); only where it is known.
 MISSING_WORDS = {"cloud": "Needs your {provider} key.", "subscription": "Sign in to {provider}.", "other": "{provider} isn't running, or doesn't have this model.", "local": "Not downloaded on this device.",
@@ -54,6 +55,20 @@ def closest_current(old: str, current: list) -> Optional[str]:
     return max(same, key=lambda m: _words(m)[1]) if same else None
 
 
+def gone_of(ai: str, reachable: list, name_of: Callable[[str], tuple], classify: Callable[[str], tuple]) -> Optional[dict]:
+    """None, or for a model its set-up provider no longer lists (it lists others): {"words", "use": {"ai", "name"}} naming the closest current one. `reachable`: [{"id"}]."""
+    low = ai.strip().lower()
+    ids = [r["id"] for r in reachable]
+    if routing.is_reserved(ai) or low.startswith(routing.EXPLICIT_PREFIX) or any(low == i.lower() or (i.endswith("*") and low.startswith(i[:-1].lower())) for i in ids):
+        return None
+    if classify(ai)[1] not in ("subscription", "cloud"):
+        return None
+    provider = name_of(ai)[1]
+    mates = [i for i in ids if i != ai and not i.endswith("*") and name_of(i)[1] == provider]
+    new = closest_current(ai, mates) if mates else None
+    return {"words": GONE_WORDS.format(provider=provider), "use": {"ai": new, "name": name_of(new)[0]}} if new else None
+
+
 def swap_model(settings: dict, old: str, new: str) -> dict:
     """The routes with `old` replaced by `new` wherever a route names it (also inside a comma list), every other job left as it is."""
     out = dict(settings)
@@ -70,6 +85,10 @@ def swap_model(settings: dict, old: str, new: str) -> dict:
                 deduped.append(e)
         routes[key] = {**route, "ais": deduped}
     out["routes"] = routes
+    ee = settings.get("everything_else")
+    if ee:
+        swapped = [new if a == old else a for a in ee.get("ais", [])]
+        out["everything_else"] = {**ee, "ais": list(dict.fromkeys(swapped))}
     return out
 
 
@@ -111,13 +130,13 @@ def _missing(ai: str, provider: str, kind: str, place: str, set_in, gone) -> Opt
 def build(*, settings: dict, table: dict, status: dict, reachable: list, remotes: dict, stats: dict, seen: dict, costs: Callable[[str, str], Optional[float]],
           classify: Callable[[str], tuple], key_of: Callable[[str], str], name_of: Callable[[str], tuple], now_resting: dict,
           last_sent: Optional[Callable[[str], dict]] = None, accepts: Optional[Callable[[str, str], bool]] = None, remote_names: Optional[dict] = None,
-          trouble: Optional[Callable[[str], Optional[str]]] = None, named=()) -> dict:
+          trouble: Optional[Callable[[str], Optional[str]]] = None, named=(), groups: Optional[list] = None) -> dict:
     """reachable: [{"id", "owned_by"}]; remotes: {nickname: kind}; stats: {"<provider>::<model>" (key_of(ai)): {"calls", "ok", "first_word"}} (last 24 h); seen: {job key: how it was last known}
     ; costs(job, ai key) -> typical cost per line or None; name_of(ai) -> (short name, provider label); now_resting: {key_of(ai): seconds left}."""
     wild = [r["id"][:-1].lower() for r in reachable if r["id"].endswith("*")]
     listed = {r["id"].lower(): r for r in reachable if not r["id"].endswith("*")}
     named = set(named) | routing.exactly_named(table, seen)        # a job SkyrimNet names exactly has its own chip and route, so it is in no group
-    groups = routing.hard_groups(table, named=named)
+    groups = routing.hard_groups(table, named=named) if groups is None else groups
     in_group = {k: g for g in groups for k in g}
 
     jobs: list = []
@@ -177,7 +196,10 @@ def build(*, settings: dict, table: dict, status: dict, reachable: list, remotes
         place = place_of(row["owned_by"], a) if row["reachable"] else PLACE_LOST
         if row.get("anyModel"):
             place = PLACE_CLOUD
-        set_in = other.get(a) if place == PLACE_LOST else None
+        managed = routing.is_reserved(a)                              # the name Quick Switch uses: not a model, so no provider can "no longer offer" it and nothing is missing
+        if managed:
+            place, kind, _kind = PLACE_MANAGED, "", ""
+        set_in = other.get(a) if place == PLACE_LOST and not managed else None
         if set_in:
             place = PLACE_ELSEWHERE
         unchosen = place == PLACE_LOST and a.strip().lower().startswith(routing.EXPLICIT_PREFIX)       # not a model: the name SkyrimNet gave a job, which nobody has routed
@@ -211,6 +233,8 @@ def build(*, settings: dict, table: dict, status: dict, reachable: list, remotes
     places.append({"id": PLACE_CLOUD, "name": "Cloud", "caption": "subscriptions and keys"})
     if any(a["place"] == PLACE_ELSEWHERE for a in out_ais):
         places.append({"id": PLACE_ELSEWHERE, "name": "Set in SkyrimNet", "caption": "SkyrimNet sends these to a provider MultiProxy does not support."})
+    if any(a["place"] == PLACE_MANAGED for a in out_ais):
+        places.append({"id": PLACE_MANAGED, "name": MANAGED_TITLE, "caption": MANAGED_CAPTION})
     if any(a["place"] == PLACE_LOST for a in out_ais):
         places.append({"id": PLACE_LOST, "name": LOST_TITLE, "caption": LOST_CAPTION})
     if any(a["place"] == PLACE_UNCHOSEN for a in out_ais):

@@ -34,6 +34,50 @@ def settings_dir(program_dir) -> str:
     return str(program_dir)
 
 
+LOGS_DIRNAME = "logs"                              # MultiProxy's own logs live in <settings folder>\logs (2026-11-20); before that they sat loose in the settings folder
+LOG_MAX_BYTES, LOG_BACKUPS = 1_000_000, 3          # the rotating server log: one file up to 1 MB plus three older copies (the Settings page reads these too)
+_OWN_LOG_STEMS = ("multiproxy.log", "multiproxy-tray.log")
+
+
+def logs_dir(program_dir) -> str:
+    """The folder MultiProxy's own logs go in: `logs` inside the settings folder. Not created here (see `ensure_logs_dir`)."""
+    return os.path.join(settings_dir(program_dir), LOGS_DIRNAME)
+
+
+def ensure_logs_dir(program_dir) -> str:
+    """`logs_dir`, created when it is missing. Best effort: a folder that can't be made is still returned (the log handler then reports its own error)."""
+    d = logs_dir(program_dir)
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError:
+        pass
+    return d
+
+
+def move_old_logs(program_dir) -> list:
+    """One-time move of `multiproxy.log*` and `multiproxy-tray.log*` from the old place (loose in the settings folder) into `logs`.
+
+    Best effort and never destructive: a file that is in use, or that can't be moved, stays where it is; a file already in `logs` is never overwritten
+    (the old one stays). Returns the names that moved."""
+    sett, moved = Path(settings_dir(program_dir)), []
+    try:
+        olds = [p for p in sett.iterdir() if p.is_file() and any(p.name == s or p.name.startswith(s + ".") for s in _OWN_LOG_STEMS)]
+    except OSError:
+        return moved
+    if not olds:
+        return moved
+    dest = Path(ensure_logs_dir(program_dir))
+    for p in olds:
+        try:
+            if (dest / p.name).exists():
+                continue
+            os.replace(p, dest / p.name)
+            moved.append(p.name)
+        except OSError:
+            continue
+    return moved
+
+
 def ini_set(path: str, section: str, key: str, value: str) -> None:
     """Change one `Key = value` line under [section], keeping every comment and every other line. Adds the line, the section or the file when missing."""
     try:

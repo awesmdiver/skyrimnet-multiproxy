@@ -51,21 +51,21 @@ ALLOWED_OVERRIDES = ("layers", "flashAttn", "cacheType", "ctx", "batch", "thread
 PROMPT_CLASSES = ("short", "medium", "long")
 
 # Said to the person (the screen shows them as they are; the design side runs them through a Gemini pass).
-REFUSE_RECENT = "SkyrimNet asked MultiProxy for something in the last 2 minutes. Wait until the game is quiet, then try again."
-REFUSE_GAME = "Skyrim is running but you chose \"Game closed\". Close Skyrim or pick another option."
-REFUSE_BUSY = "A benchmark is already running. Wait for it to finish, or cancel it."
-REFUSE_NO_ENGINE = "Benchmarks need the local engine (llama.cpp). Install it from the Local device tab."
-REFUSE_MODELS_OFF = "Local models are turned off on this device, and Benchmarks need them."
+REFUSE_RECENT = "SkyrimNet was just active · SkyrimNet sent a request recently. Wait until the game is quiet, then try again."
+REFUSE_GAME = "Skyrim is running · You chose **Game closed**, but Skyrim is running. Close Skyrim or pick another option."
+REFUSE_BUSY = "Benchmark already running · Wait for the current benchmark to finish, or cancel it."
+REFUSE_NO_ENGINE = "Engine not installed · Benchmarks need the local engine (`llama.cpp`). Install it from the **Local device** tab."
+REFUSE_MODELS_OFF = "Local models turned off · Benchmarks need local models turned on for this device."
 ENGINE_INSTALLED, ENGINE_NOT_INSTALLED, ENGINE_MODELS_OFF = "installed", "not_installed", "local_models_off"
-REFUSE_MISSING = "A model file is missing: {name}."
-REFUSE_FIT = "{name} is too big to load on your graphics card."
-REFUSE_DISK = "There isn't enough free space to save the results."
-REFUSE_TAKEOVER = "A game model is using the graphics card. Stop it to run the benchmark?"
-BATCH_STOP_MEMORY = "The PC's memory did not free up after the last model. The rest of the tests were cancelled."
-BATCH_STOP_CLEANUP = "The last model's engine did not stop fully. The rest of the tests were cancelled."
-PLAN_NO_MODELS = "Pick at least one model."
-PLAN_NOT_GGUF = "A benchmark can only use a .gguf model file that exists on this device."
-PLAN_BAD = "That benchmark plan isn't valid: {why}."
+REFUSE_MISSING = "File not found · Model file is missing: `{name}`."
+REFUSE_FIT = "Too big for card · `{name}` is too big to load on your graphics card."
+REFUSE_DISK = "Not enough disk space · There isn't enough free space to save the results."
+REFUSE_TAKEOVER = "Game model using card · Stop {names} to run the benchmark?"
+BATCH_STOP_MEMORY = "Memory didn't free up · The PC's memory didn't free up after the last model, so the remaining tests were cancelled."
+BATCH_STOP_CLEANUP = "Engine didn't stop cleanly · The last model's engine didn't stop fully, so the remaining tests were cancelled."
+PLAN_NO_MODELS = "Model needed · Pick at least one model."
+PLAN_NOT_GGUF = "Local .gguf file required · Benchmarks can only use a `.gguf` model file saved on this device."
+PLAN_BAD = "Benchmark plan invalid · That benchmark plan isn't valid: {why}."
 REFUSE_BACKGROUND_FIT = bg.REFUSE_BACKGROUND_FIT
 REFUSE_BACKGROUND_START = bg.REFUSE_BACKGROUND_START
 
@@ -116,13 +116,14 @@ class Plan:
     background: str = bg.BACKGROUND_STOP                  # "While testing": stop | keep | start_normal (contract 12 and 12b)
     keep_started: bool = False                            # start_normal: leave the services this run started running when it ends
     pair_of: Optional[str] = None                         # the run id this run repeats (same test, other background)
+    test_set: str = "v1"                                   # which fixed test set: v1 (the standard one) or v2 (adds the refusal, loop, spoke-for-the-player and action checks)
 
     @property
     def profile(self) -> str:
         """`standard` only when nothing differs from the defaults; any change is `custom` and never presented as equal to a standard run."""
         std = (tuple(self.levels) == DEFAULT_LEVELS and self.requests_per_level == DEFAULT_REQUESTS_PER_LEVEL and not self.overrides and self.sustained
                and self.sustained_s == DEFAULT_SUSTAINED_S and self.request_timeout_s == DEFAULT_REQUEST_TIMEOUT_S and self.warmup == WARMUP_REQUESTS
-               and tuple(self.prompts) == PROMPT_CLASSES and self.temperature == TEMPERATURE)
+               and tuple(self.prompts) == PROMPT_CLASSES and self.temperature == TEMPERATURE and self.test_set == "v1")
         return "standard" if std else "custom"
 
     def requested(self) -> dict:
@@ -172,6 +173,9 @@ def parse_plan(body, file_ok: Callable[[str], bool] = lambda p: os.path.isfile(p
         _num(over["threads"], 1, 256, "the processor threads")
     if "gpu" in over and (not isinstance(over["gpu"], str) or not over["gpu"] or len(over["gpu"]) > 300):
         raise PlanError(PLAN_BAD.format(why="unknown graphics card"))
+    test_set = body.get("test_set", "v1")
+    if test_set not in tset.VERSIONS:
+        raise PlanError(PLAN_BAD.format(why="test_set must be v1 or v2"))
     prompts = body.get("prompts", list(PROMPT_CLASSES))
     if not isinstance(prompts, list) or not prompts or not set(prompts) <= set(PROMPT_CLASSES):
         raise PlanError(PLAN_BAD.format(why="prompts must be short, medium or long"))
@@ -197,7 +201,7 @@ def parse_plan(body, file_ok: Callable[[str], bool] = lambda p: os.path.isfile(p
         raise PlanError(PLAN_BAD.format(why="pair_of must be a run id"))
     ceiling = body.get("ceiling_c")
     return Plan(models=paths, levels=tuple(sorted(set(levels))), requests_per_level=int(_num(body.get("requests_per_level", DEFAULT_REQUESTS_PER_LEVEL), 1, MAX_REQUESTS_PER_LEVEL, "requests per level")),
-                overrides=dict(over), skyrim=skyrim, skyrim_gb=gb, sustained=bool(body.get("sustained", True)),
+                test_set=test_set, overrides=dict(over), skyrim=skyrim, skyrim_gb=gb, sustained=bool(body.get("sustained", True)),
                 sustained_s=float(_num(body.get("sustained_s", DEFAULT_SUSTAINED_S), 0.1, 1800, "the sustained time")),
                 request_timeout_s=float(_num(body.get("request_timeout_s", DEFAULT_REQUEST_TIMEOUT_S), 0.1, 3600, "the request time-out")),
                 prompts=tuple(c for c in PROMPT_CLASSES if c in prompts), temperature=temperature, heat_stop=body.get("heat_stop", True) is not False, memory_guard=body.get("memory_guard", True) is not False, background=choice, keep_started=body.get("keep_started", False) is True, pair_of=pair_of,
@@ -372,7 +376,7 @@ class BenchmarkService:
                     return {"ok": False, "status": 409, "message": REFUSE_BACKGROUND_FIT.format(name=os.path.basename(m), others=bg.names(others))}
         held = list(self.hooks.loaded_by_multiproxy() or []) if plan.background == bg.BACKGROUND_STOP else []
         if held and not takeover:
-            return {"ok": False, "status": 409, "needs_takeover": held, "message": REFUSE_TAKEOVER}
+            return {"ok": False, "status": 409, "needs_takeover": held, "message": REFUSE_TAKEOVER.format(names=", ".join(str(m.get("name") or "") for m in held))}
         unloaded: list = []
         if held:
             unloaded = [m["id"] for m in held]
@@ -383,7 +387,7 @@ class BenchmarkService:
             if why:
                 if started:
                     await self.hooks.unload(started)                  # stop only what this attempt started
-                return {"ok": False, "status": 409, "message": REFUSE_BACKGROUND_START.format(name=a["name"]) + f" {why}"}
+                return {"ok": False, "status": 409, "message": bg.start_refusal(a["name"], why)}
             started.append(a["id"])
         batch_id = uuid.uuid4().hex[:12]
         self._cancel, self._thermal, self._interrupt_reason, self._claim = False, None, "", None
@@ -547,7 +551,7 @@ class _RunCtx:
         self.started_wall = self.start_wall
         self.hashing = None
         self.peak_inflight = 0
-        self.testset = tset.load()
+        self.testset = tset.load_version(plan.test_set)
         self.prompts = tset.prompts_for(self.testset, plan.prompts)
         self.uses: dict = {}                                                   # prompt id -> measured requests started (and not dropped) in this model's run: the cycle goes on across the levels
         self.sustained_prompt = tset.sustained_prompt(self.testset)
@@ -643,11 +647,11 @@ class _RunCtx:
         except EngineStartError as e:
             status, reason = bc.RUN_FAILED, _short(e.message + " " + e.log_tail)
         except EngineDied as e:
-            status, reason = bc.RUN_FAILED, "The engine stopped. Its last words: " + _short(e.tail)
+            status, reason = bc.RUN_FAILED, "Engine stopped · Last words from engine: " + _short(e.tail) + "."
         except LevelFailed as e:
             status, reason = bc.RUN_FAILED, str(e)
         except Exception as e:                              # a bug or a full disk must end this run, not the program
-            status, reason = bc.RUN_FAILED, f"{type(e).__name__}: {_short(str(e), 200)}"
+            status, reason = bc.RUN_FAILED, f"Benchmark error · `{type(e).__name__}`: {_short(str(e), 200)}"
         finally:
             if heartbeat:
                 heartbeat.cancel()
@@ -1071,7 +1075,7 @@ class _RunCtx:
             async with aiohttp.ClientSession() as session:
                 async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=None, sock_connect=10)) as r:
                     if r.status != 200:
-                        rec.status, rec.error = bc.STATUS_ERROR, f"HTTP {r.status}: {_short((await r.text()), 160)}"
+                        rec.status, rec.error = bc.STATUS_ERROR, f"HTTP `{r.status}`: {_short((await r.text()), 160)}"
                         return
                     async for raw in r.content:
                         line = raw.decode("utf-8", "replace").strip()
@@ -1109,9 +1113,9 @@ class _RunCtx:
             if task in done:
                 task.result()
             elif abort in done:                                  # a memory hold lasted too long: this request is given up, not counted, and not tried again while memory is short
-                rec.status, rec.error = bc.STATUS_ERROR, "given up while the PC's memory was low"
+                rec.status, rec.error = bc.STATUS_ERROR, "Given up while the PC's memory was low"
             else:
-                rec.status, rec.error = bc.STATUS_TIMEOUT, "no answer in time"
+                rec.status, rec.error = bc.STATUS_TIMEOUT, "No reply in time"
         except (aiohttp.ClientError, OSError, ValueError) as e:
             rec.status, rec.error = bc.STATUS_ERROR, _short(f"{type(e).__name__}: {e}", 160)
         finally:
@@ -1130,7 +1134,7 @@ class _RunCtx:
         rec.prompt_tokens = u.get("prompt_tokens", t.get("prompt_n"))
         rec.completion_tokens = u.get("completion_tokens", t.get("predicted_n"))
         if rec.status == bc.STATUS_OK and not got["words"]:
-            rec.status, rec.error = bc.STATUS_ERROR, "the model sent no words"
+            rec.status, rec.error = bc.STATUS_ERROR, "The model sent no words"
         return rec
 
     async def _level(self, n: int) -> None:
@@ -1196,7 +1200,7 @@ class _RunCtx:
         if failure:
             if isinstance(failure[0], EngineDied):
                 raise failure[0]
-            raise LevelFailed(f"Level {n}: {failure[0]}.")
+            raise LevelFailed(f"Too many failed requests · Level {n}: {failure[0]}.")
 
     async def _sustained(self) -> None:
         samples, failed = [], ""
@@ -1212,7 +1216,7 @@ class _RunCtx:
                 rec = await self._request(4, self.sustained_prompt, warmup=False, n=1000 * (i + 1) + k)
                 self.write("requests", dict(rec.to_row(), sustained=True))
                 if rec.status != bc.STATUS_OK:
-                    failed = failed or f"a request {rec.status}: {rec.error}"
+                    failed = failed or f"Request failed · A request {rec.status}: {rec.error}."
                     stop.set()
                     break
                 samples.append((self.svc.clock() - t_start, rec.generation_tok_s().value if rec.generation_tok_s().ok else None))

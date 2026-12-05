@@ -71,7 +71,7 @@ class TestNonStreamingErrorShape:
         assert r.status_code == 404
         body = r.json()
         assert "detail" not in body
-        assert body["error"]["message"] == "Kilo Gateway: model 'llama3.1:8b' not found"
+        assert body["error"]["message"] == "Kilo Gateway error · Kilo Gateway: model 'llama3.1:8b' not found"
         assert body["error"]["type"] == "api_error"
         assert body["error"]["code"] is None
 
@@ -86,7 +86,7 @@ class TestNonStreamingErrorShape:
                 "messages": [{"role": "user", "content": "hi"}],
             })
         assert r.status_code == 502
-        assert r.json()["error"]["message"] == "Kilo Gateway: upstream gateway is down"
+        assert r.json()["error"]["message"] == "Kilo Gateway error · Kilo Gateway: upstream gateway is down"
 
     def test_key_not_configured_error_also_uses_the_shared_shape(self, proxy_module, test_client):
         r = test_client.post("/v1/chat/completions", json={
@@ -94,7 +94,7 @@ class TestNonStreamingErrorShape:
             "messages": [{"role": "user", "content": "hi"}],
         })
         assert r.status_code == 500
-        assert r.json()["error"]["message"] == "No Kilo Gateway key found. Add one on the Providers tab."
+        assert r.json()["error"]["message"] == "Kilo Gateway key needed · No Kilo Gateway key found. Add one in the Providers tab."
 
 
 class TestStreamingErrorShape:
@@ -114,6 +114,6 @@ class TestStreamingErrorShape:
         # upstream's own status, not a "200" stream carrying error text -- SkyrimNet's smart routing
         # can only route around a request it can tell failed.
         assert r.status_code == 404
-        assert r.json()["error"]["message"] == "Kilo Gateway: model 'llama3.1:8b' not found"
+        assert r.json()["error"]["message"] == "Kilo Gateway error · Kilo Gateway: model 'llama3.1:8b' not found"
         assert "[Kilo Gateway" not in r.text
         assert "data:" not in r.text

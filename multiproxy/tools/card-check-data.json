@@ -1,0 +1,316 @@
+{
+ "audio": {
+  "builds": {
+   "linux-cuda12.8": {
+    "backend": "cuda",
+    "files": [
+     {
+      "name": "audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz",
+      "sha256": "c4f4467c43f1b08c946eb9b9fa51bbe89b10e86f91df1fe44c662ff200b6b7d0",
+      "size": 234267567,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz"
+     }
+    ],
+    "label": "NVIDIA graphics card",
+    "needs_speed_check": false,
+    "system": "linux"
+   },
+   "linux-vulkan": {
+    "backend": "vulkan",
+    "files": [
+     {
+      "name": "audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz",
+      "sha256": "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a",
+      "size": 87567326,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz"
+     }
+    ],
+    "label": "graphics card (Vulkan)",
+    "needs_speed_check": true,
+    "system": "linux"
+   },
+   "win-cuda12.4": {
+    "backend": "cuda",
+    "files": [
+     {
+      "name": "audio-v0.9.7-bin-windows-x64-cuda12.4.zip",
+      "sha256": "441597172ea58ce1ff8d0b78e30e65dbc71897cb8d2abd6df0bc717e64120cce",
+      "size": 473504040,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-windows-x64-cuda12.4.zip"
+     },
+     {
+      "name": "audio-v0.9.7-cudart-windows-x64-cuda12.4.zip",
+      "sha256": "4a4118d416c211671709c2237cd0ea3b8be4783f02ad894dff8571fabf4cc99a",
+      "size": 607273675,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-cudart-windows-x64-cuda12.4.zip"
+     }
+    ],
+    "label": "NVIDIA graphics card (older driver)",
+    "needs_speed_check": false,
+    "system": "windows"
+   },
+   "win-cuda13.3": {
+    "backend": "cuda",
+    "files": [
+     {
+      "name": "audio-v0.9.7-bin-windows-x64-cuda13.3.zip",
+      "sha256": "151c940ec23a0cfa1b6daba554f086bc4e232762095350c6f519c104b30125c7",
+      "size": 284446511,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-windows-x64-cuda13.3.zip"
+     },
+     {
+      "name": "audio-v0.9.7-cudart-windows-x64-cuda13.3.zip",
+      "sha256": "09da3ba1498629ffd21a085ae14d66cc191f3c80faec30307a04301419da74b0",
+      "size": 575457454,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-cudart-windows-x64-cuda13.3.zip"
+     }
+    ],
+    "label": "NVIDIA graphics card (recent driver)",
+    "needs_speed_check": false,
+    "system": "windows"
+   },
+   "win-vulkan": {
+    "backend": "vulkan",
+    "files": [
+     {
+      "name": "audio-v0.9.7-bin-windows-x64-vulkan.zip",
+      "sha256": "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be",
+      "size": 88370681,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-windows-x64-vulkan.zip"
+     }
+    ],
+    "label": "other graphics card (AMD, Intel)",
+    "needs_speed_check": true,
+    "system": "windows"
+   }
+  },
+  "engine_version": "v0.9.7"
+ },
+ "decision": {
+  "questions": {
+   "action_choice": {
+    "criteria": {
+     "attack": null,
+     "flee": null,
+     "surrender": null
+    },
+    "instructions": "Based on the state, does the guard 'attack', 'flee', or 'surrender'?",
+    "type": "choice"
+   },
+   "fear_score": {
+    "criteria": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10"
+    ],
+    "instructions": "Rate the guard's fear level from 1 to 10.",
+    "type": "score"
+   }
+  },
+  "state": "The NPC, a Whiterun Guard, currently has 15% health remaining. The player, a level 45 Dragonborn, has just used the Unrelenting Force shout and drawn a glowing Daedric Greatsword. The guard has no backup nearby."
+ },
+ "lines": [
+  "Hail, friend! Come in out of the cold and warm yourself by the fire.",
+  "One more step and I will cut you down where you stand.",
+  "Keep your voice down. The guards are listening, and they are not our friends.",
+  "The mountain pass is closed by snow, so you must take the long road around.",
+  "A dragon! There is a dragon circling the tower, run for your lives!"
+ ],
+ "llama": {
+  "build": "b11946",
+  "linux": {
+   "cpu": [
+    {
+     "name": "llama-b11946-bin-ubuntu-x64.tar.gz",
+     "sha256": "9e44e1a59e971f0de3fbf74fa46355ab48fed7bb51c1c16b56a96c355947f8dd",
+     "size": 22647372,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-x64.tar.gz"
+    }
+   ],
+   "cuda-12.8": [
+    {
+     "name": "llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz",
+     "sha256": "c8a2c0344b3e2d9a0c959c0f5fa7403d453ba1824b41520db8b5550dc4f0d514",
+     "size": 182382803,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz"
+    },
+    {
+     "name": "cudart-llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz",
+     "sha256": "2b7e10a79a668e66a03a723162e8f19da2d0881bdfec500c7c38db18bed144ab",
+     "size": 594377795,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz"
+    }
+   ],
+   "cuda-13.4": [
+    {
+     "name": "llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz",
+     "sha256": "17056ba676235474452cd03698f235c84cfd4ac8f7b31b4b03d29865af64c9d0",
+     "size": 163844300,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz"
+    },
+    {
+     "name": "cudart-llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz",
+     "sha256": "792bbdda6dbd096948d29266d2795dd0f399303b86c39a0f5ad16e161530dc11",
+     "size": 440236545,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz"
+    }
+   ],
+   "rocm": [
+    {
+     "name": "llama-b11946-bin-ubuntu-rocm-10.0-x64.tar.gz",
+     "sha256": "44086007c91221a21f1e93c673622facf5d1aec1037a127009c40306cc36b2fb",
+     "size": 251054509,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-rocm-10.0-x64.tar.gz"
+    }
+   ],
+   "vulkan": [
+    {
+     "name": "llama-b11946-bin-ubuntu-vulkan-x64.tar.gz",
+     "sha256": "0398261224d54b766a442dcb0b0bf5fe7ba8482bc67d9585e169c4981f728602",
+     "size": 35417354,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-vulkan-x64.tar.gz"
+    }
+   ]
+  },
+  "windows": {
+   "cpu": [
+    {
+     "name": "llama-b11946-bin-win-cpu-x64.zip",
+     "sha256": "8a702bb07c873b133c56eb3acd92a48d7c5c9ad339c6435eddc5185e46e1a043",
+     "size": 24376086,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-cpu-x64.zip"
+    }
+   ],
+   "cuda-12.4": [
+    {
+     "name": "llama-b11946-bin-win-cuda-12.4-x64.zip",
+     "sha256": "97f3b1a9ae814569d92487561c7e1a4b79e0cdedadab36adddc38efd68eec296",
+     "size": 279566381,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-cuda-12.4-x64.zip"
+    },
+    {
+     "name": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+     "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+     "size": 391443627,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-bin-win-cuda-12.4-x64.zip"
+    }
+   ],
+   "cuda-13.4": [
+    {
+     "name": "llama-b11946-bin-win-cuda-13.4-x64.zip",
+     "sha256": "5ac28ef7b3bb539698d3044243ff13d817ada9081cc41a6404267993dd7ee23c",
+     "size": 164880776,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-cuda-13.4-x64.zip"
+    },
+    {
+     "name": "cudart-llama-bin-win-cuda-13.4-x64.zip",
+     "sha256": "738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668",
+     "size": 423535356,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-bin-win-cuda-13.4-x64.zip"
+    }
+   ],
+   "rocm": [
+    {
+     "name": "llama-b11946-bin-win-rocm-10.0-x64.zip",
+     "sha256": "430fc06696ca1f6d472a7919e589b93ceab5674d4e8fff39173ac62b4f7ffaa5",
+     "size": 264440369,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-rocm-10.0-x64.zip"
+    }
+   ],
+   "sycl": [
+    {
+     "name": "llama-b11946-bin-win-sycl-x64.zip",
+     "sha256": "7b5e2dd825ee6b45e688915f5f33dab43455799570f145d917effd7db22474f6",
+     "size": 155290184,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-sycl-x64.zip"
+    }
+   ],
+   "vulkan": [
+    {
+     "name": "llama-b11946-bin-win-vulkan-x64.zip",
+     "sha256": "b65b2837c584ca2d37033b8a947513fc02649199077a17455f416921aa6eb8f5",
+     "size": 37303240,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-vulkan-x64.zip"
+    }
+   ]
+  }
+ },
+ "models": {
+  "laya": {
+   "extra_args": [
+    "-b",
+    "4096",
+    "-ub",
+    "4096"
+   ],
+   "file": {
+    "name": "Laya-Q8_0.gguf",
+    "sha256": "c06528c5746d3bb8baa72a27938be95abbfd0b226f8471e8a9e365ed0bb066d2",
+    "size": 449397600,
+    "url": "https://huggingface.co/ggml-org/Laya-GGUF/resolve/da4b4753d62197659d8c90103cd4c43bef9afea6/Laya-Q8_0.gguf"
+   }
+  },
+  "moonshine": {
+   "family": "moonshine_asr",
+   "file": {
+    "name": "moonshine-streaming-medium-q8_0.gguf",
+    "sha256": "3a2c57b0b16efb55fc30495d5f6d8350eddeabdb3c36fa3f7bbad89d2e7b5775",
+    "size": 315584192,
+    "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/e36610ac69b5262e914a52635324050bee8f1ad2/Moonshine-Streaming-GGUF/moonshine-streaming-medium-q8_0.gguf"
+   }
+  },
+  "moss": {
+   "family": "moss_tts_nano",
+   "file": {
+    "name": "moss-tts-nano-100m-q8_0.gguf",
+    "sha256": "3b9c138ce4093514b6493b77abaf3e62f4d2ac58412616d2f7ee89cca28be388",
+    "size": 193337984,
+    "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/e36610ac69b5262e914a52635324050bee8f1ad2/MOSS-TTS-Nano-100M-GGUF/moss-tts-nano-100m-q8_0.gguf"
+   }
+  },
+  "pocket": {
+   "family": "pocket_tts",
+   "file": {
+    "name": "pocket-tts-english-q8_0.gguf",
+    "sha256": "0315406421d515d9ffbde49ed998832ff2962562ef8abde440c85fa0a27d8b2a",
+    "size": 127856704,
+    "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/e36610ac69b5262e914a52635324050bee8f1ad2/PocketTTS-GGUF/english/pocket-tts-english-q8_0.gguf"
+   },
+   "voice": {
+    "name": "alba.safetensors",
+    "sha256": "69c32db63ca56843d994f81f343f62e0bf2d73f7e4c9bc73e44bb1110b1d8845",
+    "size": 6194424,
+    "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/e36610ac69b5262e914a52635324050bee8f1ad2/PocketTTS-GGUF/english/embeddings/alba.safetensors"
+   }
+  }
+ },
+ "rules": {
+  "cuda_needs": {
+   "cuda-12.4": [
+    12,
+    4
+   ],
+   "cuda-12.8": [
+    12,
+    8
+   ],
+   "cuda-13.4": [
+    13,
+    4
+   ]
+  },
+  "driver_min_cuda12": 528.33,
+  "driver_min_cuda12_linux": 525.6,
+  "driver_min_cuda13": 580.0,
+  "linux_vulkan_measured": false,
+  "speed_limit_rtf": 0.5
+ },
+ "version": 1
+}

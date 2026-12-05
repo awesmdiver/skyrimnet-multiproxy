@@ -86,20 +86,54 @@ LOCAL_MODELS_CSS = r"""
   .mem-peak { font-size:0.8rem; color:var(--muted); margin-top:10px }
   .mem-peak b { color:var(--text) }
   .mem-peak button { font-size:0.72rem; padding:2px 9px; margin-left:6px }
+  /* The Local device page as separate cards (2026-11-24, design/mockup-local-device-page.html): the Speeds page's card, header, count, tag and table styles (sk-*) are reused; only what is new is here (lc-*) */
+  .sk-ch h3.sk-ct { margin:0; font-size:0.74rem; font-weight:700 }
+  .lc-grow { flex:1 }
+  .lc-meta { color:var(--muted); font-size:0.82rem }
+  .lc-body { padding:12px 16px }
+  .lc-body p { margin:0 0 8px }
+  .lc-sm { color:var(--muted); font-size:0.85rem }
+  .sk-ch { flex-wrap:wrap }
+  .lc-row { display:flex; justify-content:space-between; align-items:center; gap:10px 16px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--line) }
+  .lc-main { min-width:0; flex:1 1 20rem }
+  .lc-l1 { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+  .lc-nm { font-weight:600 }
+  .lc-l2 { display:flex; align-items:center; gap:4px 14px; flex-wrap:wrap; margin-top:3px }
+  .lc-l2 .lm-speed { margin:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap }
+  .lc-rt { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-variant-numeric:tabular-nums }
+  .lc-size { color:var(--muted); font-size:0.88rem; white-space:nowrap }
+  .lc-del { color:var(--muted) }
+  .lc-del:hover, .lc-del:focus-visible { color:var(--err); border-color:color-mix(in srgb, var(--err) 50%, var(--line)); background:color-mix(in srgb, var(--err) 8%, transparent) }
+  .lc-foot { padding:11px 16px; background:var(--panel2, var(--bg)); border-top:1px solid var(--line); color:var(--muted); font-size:0.82rem }
+  .lc-warn { border-color:var(--warn); color:var(--warn-text, var(--warn)); background:none; font-weight:600 }
+  .lc-tbl td .lc-nm { margin-bottom:2px }
+  .lc-tbl td.num { width:1%; white-space:nowrap }
+  .lc-stcell { display:flex; align-items:center; justify-content:space-between; gap:10px 14px; flex-wrap:wrap }
+  .lc-sttxt { min-width:7rem; flex:1 1 7rem }
+  .lc-btns { display:flex; gap:8px; flex-wrap:wrap }
+  .lc-fold { padding:0 16px }
+  .lc-fold > summary { cursor:pointer; padding:12px 0; color:var(--body, var(--text)); list-style:none; font-size:0.9rem }
+  .lc-fold > summary::-webkit-details-marker { display:none }
+  .lc-fold > summary::before { content:"\25B8"; color:var(--muted); margin-right:8px }
+  .lc-fold[open] > summary::before { content:"\25BE" }
+  .lc-fold > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  .lc-fold > :not(summary) { padding-bottom:12px }
+  .lc-eng-ok { display:inline-flex; align-items:center; gap:7px; font-size:0.85rem; white-space:nowrap }
+  .lc-eng-ok i { width:9px; height:9px; border-radius:50%; background:var(--ok); display:inline-block }
+  .lc-card-body-gpu { margin:8px 0 }
   @media (max-width:700px) { .lm-row { grid-template-columns:1fr } .lm-row > div:last-child { justify-self:start; text-align:left } .lm-bar { margin-left:0 } }
 """
 
 LOCAL_MODELS_CARD_HTML = """
-  <div class="card" id="memCard" style="display:none"></div>
-  <div class="card" id="localCard">
-    <div class="card-head"><h3>Local device</h3><span class="label" id="lmStatus"></span></div>
+  <div class="sk-card" id="memCard" style="display:none"></div>
+  <div id="localCard">
     <p class="lm-hint">Run AI models on your own graphics card. Free, private, and no internet needed once they're downloaded. <span class="hp-how"><a onclick="openHelp('local')">How do I set this up?</a></span></p>
     <div id="lmMain"><div class="lm-muted">Looking at this device…</div></div>
   </div>
 """
 
 LOCAL_MODELS_JS = models_off.js_words("LM_OFF") + r"""// ---------------- Local models card ----------------
-if (typeof jumpRegister === 'function') jumpRegister('lmJump', 'paneLocal', () => jumpIds(['memCard', 'localCard', 'lsMount', 'lsDeviceCard', 'lsAdvCard']), {});
+if (typeof jumpRegister === 'function') jumpRegister('lmJump', 'paneLocal', () => jumpIds(['memCard', 'lmYours', 'lmPick', 'lmEngine', 'lsDeviceCard']), { chips: true });          // small pill chips with the cards' own names
 // Built to design/dashboard-local-models-mockup.html. Polls /config/local-models while anything is
 // downloading or loading, and re-fetches after every action so what's on screen is always what the
 // proxy really has.
@@ -120,13 +154,14 @@ function jsq(s) { return esc(String(s == null ? '' : s).replace(/[\\']/g, '')); 
 // MultiProxy's own question pop-up (the Other devices / Voice dialogs' look), never the browser's "127.0.0.1:8000 says" box.
 // ownAsk(question, actionLabel) resolves true on the action button, false on Cancel, Esc or a click outside. Focus starts on Cancel,
 // so Enter right away is the safe answer; Enter on the action button (or anywhere else in the pop-up) confirms.
-function ownAsk(question, actionLabel) {
+function ownAsk(question, actionLabel, opts) {          // opts.lines: the question comes in lines and "- " bullets (mpLines); its box keeps one size and scrolls. opts.lead: words written "Lead-in · details" (mpWarnText)
   return new Promise(resolve => {
     const wrap = document.createElement('div');
     wrap.className = 'op-modal';
     wrap.innerHTML = '<div class="op-modal-box" role="alertdialog" aria-modal="true" style="width:min(460px,100%)"><div class="op-confirm" id="ownAskText"></div>' +
       '<div class="op-btns" style="justify-content:flex-end"><button class="ghost" id="ownAskCancel">Cancel</button><button id="ownAskGo"></button></div></div>';
-    wrap.querySelector('#ownAskText').textContent = question;
+    const text = wrap.querySelector('#ownAskText');
+    if (opts && opts.lines) { text.className = 'op-confirm op-lines'; text.innerHTML = mpLines(question); } else if (opts && opts.lead) text.innerHTML = mpWarnText(question); else text.textContent = question;          // opts.lead: "Lead-in · details"
     wrap.querySelector('#ownAskGo').textContent = actionLabel;
     const prevFocus = document.activeElement;
     const done = ans => { document.removeEventListener('keydown', onKey, true); wrap.remove(); if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) {} resolve(ans); };
@@ -156,7 +191,7 @@ function ownAskRemove(title, line, keepLabel, deleteLabel, usedBy) {
     if (deleteLabel) wrap.querySelector('#ownRmDelete').textContent = deleteLabel; else wrap.querySelector('#ownRmDelete').remove();
     if (usedBy && usedBy.length) {                         // a model jobs use: the one short warning line, the job names on hover
       const w = wrap.querySelector('#ownRmUsed');
-      w.className = 'lm-warn'; w.style.margin = '0 0 6px'; w.textContent = '\u26a0\ufe0f ' + LM_REMOVE_WORDS.inUse; w.title = usedBy.join(', ');
+      w.style.margin = '0 0 6px'; w.innerHTML = mpWarn(LM_REMOVE_WORDS.inUse, { cls: 'lm-warn', title: usedBy.join(', ') });
     }
     const prevFocus = document.activeElement;
     const done = ans => { document.removeEventListener('keydown', onKey, true); wrap.remove(); if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) {} resolve(ans); };
@@ -170,9 +205,9 @@ function ownAskRemove(title, line, keepLabel, deleteLabel, usedBy) {
     wrap.querySelector('#ownRmCancel').focus();
   });
 }
-// A visible "Start here" list (the page's own su-box / su-steps look, the same as the Providers tab's).
+// A visible "Start here" list (steps_ui.py's one look, the same as the Providers tab's).
 function lmSteps(steps) {
-  return shBox('local-models', '<div class="su-box"><h4>Start here</h4><ol class="su-steps">' + steps.map(t => '<li>' + t + '</li>').join('') + '</ol></div>');
+  return mpCard(steps, { title: 'Start here', name: 'local-models' });
 }
 function lmFmt(bytes) { return bytes >= 1e8 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB'; }
 
@@ -180,7 +215,7 @@ async function lmPost(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   let data = {};
   try { data = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(data.detail || ('Something went wrong (' + r.status + ')'));
+  if (!r.ok) { const e = new Error(data.detail || ('Something went wrong (' + r.status + ')')); e.code = data.code; e.status = r.status; e.data = data; throw e; }
   return data;
 }
 
@@ -244,10 +279,12 @@ async function lmAct(fn) {
   if (err) lmShowError(err);
   lmProviderPillRefresh();
 }
-function lmShowError(msg) {
+function lmShowError(msg) {                       // (a warning line: "Lead-in · details", drawn by steps_ui.py's mpWarn; the words are kept for the next redraw)
   const box = document.getElementById('lmTopError');
-  if (box) { box.textContent = msg; box.style.display = 'block'; }
+  if (box) { box.innerHTML = LM_STATUS_WORDS.indexOf(msg) >= 0 ? '<span class="lm-muted">' + esc(msg) + '</span>' : mpWarn(msg, { err: true }); box.dataset.msg = msg; box.style.display = 'block'; }
 }
+// Answers that are a plain status, not an error (Gemini, 2026-12-04): shown muted, without the red line. The words come from the server as they are here.
+const LM_STATUS_WORDS = ["There's no downloaded engine on this PC.", 'There are no paused downloads here.', 'You already have the newest version.'];
 
 async function lmChooseFolder() {
   const r = await lmPost('/config/local-models/pick-folder');
@@ -274,9 +311,11 @@ async function lmGuarded(key, url, go) {
 }
 function lmRoomGo() { const g = lmRoom && lmRoom.go; lmRoom = null; lmRender(); if (g) g(); }
 function lmRoomCancel() { lmRoom = null; lmRender(); }
+// A red error line: words that lead with their own short heading ("Lead · details", as another device's Courier sends them) are one warning line (steps_ui.mpWarn); others as before.
+function lmErrLine(text) { return String(text || '').indexOf(' · ') > 0 ? mpWarn(text, { err: true, cls: 'lm-err' }) : '<div class="lm-err">' + esc(text) + '</div>'; }
 function lmRoomLine(key) {
   if (!lmRoom || lmRoom.key !== key) return '';
-  return '<div class="lm-statusline"><span class="lm-warn">⚠️ ' + esc(lmRoom.line) + '</span><span style="margin-left:auto"><button class="ghost" onclick="lmRoomCancel()">' + LM_ROOM_WORDS.cancel +
+  return '<div class="lm-statusline">' + mpWarn(lmRoom.line, { tag: 'span', cls: 'lm-warn' }) + '<span style="margin-left:auto"><button class="ghost" onclick="lmRoomCancel()">' + LM_ROOM_WORDS.cancel +
     '</button> <button onclick="lmRoomGo()">' + LM_ROOM_WORDS.go + '</button></span></div>';
 }
 function lmDownloadEngineNow() {
@@ -310,7 +349,7 @@ const LM_REMOVE_WORDS = {
   own: 'Your file stays where it is.',
   keepLine: size => 'The files use ' + size + '. Keep them to add the model back or copy it to another PC without downloading it again.',
   keep: 'Remove, keep files', del: 'Remove, delete files', remove: 'Remove',
-  deleteAsk: (n, size) => 'Delete ' + n + ' from your computer? The files use ' + size + '. You can download it again later.', deleteGo: 'Delete',
+  deleteAsk: (n, size) => 'Delete ' + n + ' from this PC? Frees ' + size + ', and you can download it again later.', deleteGo: 'Delete',
   kept: 'On this PC', add: 'Add', delete: 'Delete', inUse: 'In use',
 };
 // The one Remove question, shared by the Local device tab and the Models tab. Resolves { deleteFiles } or null (Cancel). `usedBy` (job names) adds the short "In use" warning line.
@@ -329,7 +368,7 @@ function lmRemove(id, name, custom, sizeText) {
 // plus one unticked box for the downloaded models. Resolves { deleteModels } or null (Cancel, Esc, a click outside).
 const LM_ENGINE_UN_WORDS = {
   title: 'Uninstall the model engine (llama.cpp)?',
-  body: (freed) => 'This removes the engine program from this PC' + (freed > 0 ? ' and frees about ' + lmFmt(freed) : '') + '. Your downloaded models stay. Any running model stops first. You can install it again any time: loading a model gets it again.',
+  body: (freed) => (freed > 0 ? 'Frees about ' + lmFmt(freed) + ' and stops' : 'Stops') + ' running models; your downloaded models stay. Loading a model installs it again.',
   models: (size) => 'Also delete my downloaded models' + (size > 0 ? ' (' + lmFmt(size) + ')' : ''),
   go: 'Uninstall',
 };
@@ -355,8 +394,16 @@ function ownAskUninstallEngine(freed, modelsBytes) {
     wrap.querySelector('#ownUeCancel').focus();
   });
 }
+// Refused up front while the decision model runs on this engine (local_models.engine_used_by): one amber line under the button, nothing asked, stopped or removed.
+let lmEngUnRefused = false;
+function lmEngUnLine(eng) {
+  const users = (eng && eng.usedBy) || [];
+  if (!users.length) { lmEngUnRefused = false; return ''; }
+  return lmEngUnRefused ? '<div class="lm-statusline">' + mpWarn('Engine still in use · The ' + users[0] + ' on this PC uses this engine. Shut it down on the **Decisions** tab first.', { tag: 'span', cls: 'lm-warn' }) + '</div>' : '';
+}
 function lmAskUninstallEngine() {
   const e = (lmState && lmState.engine) || {};
+  if ((e.usedBy || []).length) { lmEngUnRefused = true; lmRender(); return; }
   ownAskUninstallEngine(e.diskBytes || 0, e.modelsBytes || 0).then(r => { if (r) lmAct(() => lmPost('/config/local-models/engine/uninstall', r.deleteModels ? { deleteModels: true } : {})); });
 }
 function lmAddKept(id) { lmAct(() => lmPost('/config/local-models/add-kept', { id })); }
@@ -408,20 +455,22 @@ function lmEngineUpdateInline(s) {
   if (!(upd && upd.available)) return '';
   if (s.engine && lmBuildNumber(upd.build) <= lmBuildNumber(s.engine.build)) return '';       // never for the build already installed (or an older one)
   if (remote) {
-    const f = s.engineFail, fail = f ? '<div class="lm-statusline"><span class="lm-warn">⚠️ ' + (f.why === 'get' ? 'That device could not get ' + esc(f.build) + '. Try again, or check its internet.' : 'That device could not update to ' + esc(f.build) + '. Update the Courier on it first.') + '</span></div>' : '';
-    const how = upd.how || 'button', line = '⚠️ Newer engine available: ' + esc(upd.build);
-    if (how === 'plain') return '<div class="lm-statusline"><span class="lm-warn">' + line + '. Update the Courier on that device first.</span></div>' + fail;
+    const f = s.engineFail, fail = f ? '<div class="lm-statusline">' + mpWarn(f.why === 'get' ? "Couldn't download engine · That device couldn't get `" + f.build + '`. Try again, or check its internet connection.'
+      : "Update Courier first · Couldn't update to `" + f.build + '` yet. Update Courier on that device first.', { tag: 'span', cls: 'lm-warn' }) + '</div>' : '';
+    const how = upd.how || 'button', line = how === 'plain' ? mpWarn('Update Courier first · Newer engine `' + upd.build + '` is available. Update Courier on that device first.', { tag: 'span', cls: 'lm-warn' })
+      : '<span class="lm-muted">' + esc('Engine update available · Newer engine ' + upd.build + ' is available.') + '</span>';          // (an update on offer is a plain status, Gemini 2026-12-04)
+    if (how === 'plain') return '<div class="lm-statusline">' + line + '</div>' + fail;
     const btn = how === 'courierFirst' ? '<button class="primary" style="margin-left:auto" onclick="ucStart(\'' + jsq(s.scope) + '\')">Update the Courier first</button>'
       : '<button class="primary" style="margin-left:auto" onclick="lmDo(\'' + jsq(s.scope) + '\', \'updateEngine\')">Update engine</button>';
-    return '<div class="lm-statusline"><span class="lm-warn">' + line + '</span>' + btn + '</div>' + fail;
+    return '<div class="lm-statusline">' + line + btn + '</div>' + fail;
   }
-  return '<div class="lm-statusline"><span class="lm-warn">⚠️ A newer version of llama.cpp is available (' + esc(upd.build) + ', ' + lmFmt(upd.sizeBytes) + ').</span><button class="primary" style="margin-left:auto" onclick="lmDo(\'' + jsq(s.scope || 'this') + '\', \'updateEngine\')">Update llama.cpp</button></div>';
+  return '<div class="lm-statusline">' + '<span class="lm-muted">' + esc('Engine update available · A newer llama.cpp version is available (' + upd.build + ', ' + lmFmt(upd.sizeBytes) + ').') + '</span>' + '<button class="primary" style="margin-left:auto" onclick="lmDo(\'' + jsq(s.scope || 'this') + '\', \'updateEngine\')">Update llama.cpp</button></div>';
 }
 function lmInstalledEngineExtras(eng, sc) {
   let h = '';
   const dl = eng.download;
   if (dl && (dl.state === 'running' || dl.state === 'paused')) return '<div class="lm-row" style="grid-template-columns:1fr auto"><div><div class="lm-name">' + (dl.state === 'paused' ? 'The software download' : 'Downloading the software…') + '</div></div><div>' + lmDlBlock(dl, 'engine', sc) + '</div></div>';
-  if (dl && dl.state === 'error') h += '<div class="lm-err">' + esc(dl.error) + '</div>';
+  if (dl && dl.state === 'error') h += mpWarn(dl.error, { err: true, cls: 'lm-err' });
   const onFast = eng.options.some(x => x.kind === eng.kind && x.advanced);
   const others = eng.options.filter(o => o.kind !== eng.kind && (o.advanced || (onFast && o.kind === 'vulkan')));
   if (others.length) {
@@ -441,14 +490,30 @@ function lmSkipOption() {
 function lmPickSkip() { lmSkipPicked = true; lmRender(); }
 function lmSetSkip(on) { lmAct(async () => { await lmPost('/config/local-models/skip', { skip: !!on }); if (!on) lmSkipPicked = false; }); }
 
+// The hover words of a Tight fit / Too big pill or dot, with the numbers the verdict used (so a wrong figure shows at once). On a model server there's no Skyrim.
+function lmFitWords(fit, m, modelServer) {
+  const why = m.fitWhy ? ' (' + m.fitWhy + ')' : '';
+  if (fit === 'tight') return (modelServer ? 'Tight fit on this device' : 'Tight fit alongside Skyrim') + why;
+  return modelServer ? 'Too big for this device' + why : 'Too big alongside Skyrim. Fine on a spare PC' + why + '.';
+}
+// The graphics memory guard's line under a model it stopped (gpu_guard.WORDS), with the Help link.
+function lmGuardLine(m) {
+  return m.guardNote ? mpWarn(m.guardNote + (m.guardWait ? ' ' + m.guardWait : ''), { cls: 'lm-engine-note', after: '<span class="hp-how"><a onclick="openHelp(\'memory-guard\')">Help</a></span>' }) : '';
+}
 // Icons after a model's name (no icon when it fits). On a model server there's no Skyrim to wait for.
 function lmIcons(m, modelServer, st) {
   let h = m.vision ? '<span class="lm-ic" title="Sees pictures">👁</span>' : '';
   if (st && st.modelsOff && (!st.scope || st.scope === 'this')) return h;           // the Settings switch is on: no fit dots
-  const why = m.fitWhy ? '. ' + m.fitWhy : '';        // the numbers the verdict used, so a wrong figure shows at once
-  if (m.fit === 'tight' && modelServer) h += '<span class="lm-dot" title="' + esc('A tight fit on this device' + why) + '">●</span>';        // (no game runs there)
-  else if (m.fit === 'tight') h += '<span class="lm-dot" title="' + esc('Tight fit alongside Skyrim' + why) + '">●</span>';
-  if (m.fit === 'too_big') h += '<span class="lm-dot" title="' + esc((modelServer ? 'Too big for this device' : 'Too big to run alongside Skyrim. Fine on a spare PC.') + why) + '">●</span>';
+  if (m.fit === 'tight') h += '<span class="lm-dot" title="' + esc(lmFitWords('tight', m, modelServer)) + '">●</span>';        // (no game runs on a model server)
+  if (m.fit === 'too_big') h += '<span class="lm-dot" title="' + esc(lmFitWords('too_big', m, modelServer)) + '">●</span>';
+  return h;
+}
+// Words instead of icons on this device's list: a Vision pill, and a Tight fit (or Too big) pill with the same explanation on hover the dots had.
+function lmPills(m, modelServer, st) {
+  let h = m.vision ? '<span class="sk-tag" title="Sees pictures">Vision</span>' : '';
+  if (st && st.modelsOff && (!st.scope || st.scope === 'this')) return h;
+  if (m.fit === 'tight') h += '<span class="sk-tag lc-warn" title="' + esc(lmFitWords('tight', m, modelServer)) + '">Tight fit</span>';
+  if (m.fit === 'too_big') h += '<span class="sk-tag lc-warn" title="' + esc(lmFitWords('too_big', m, modelServer)) + '">Too big</span>';
   return h;
 }
 function lmLegend(modelServer, st) {
@@ -493,7 +558,7 @@ function lmDlBlock(d, key, sc) {
 const LM_TABLE_WORDS = { model: 'Model', size: 'Size', status: 'Status', downloaded: 'Downloaded', updateAvail: 'Update available' };
 // One model on "Pick a model": always two lines. Line 1 the name, the eye and the fit dot; line 2 the description. Then Size, Status (a dot and a word; the bar of a running
 // download sits under it) and two fixed button slots, so no state makes the row taller.
-function lmModelRow(m, s) {
+function lmModelRow(m, s, asTr) {
   const id = jsq(m.id);
   const sc = jsq(s.scope || 'this');
   const go = (verb, arg, more) => 'lmDo(\'' + sc + '\', \'' + verb + '\', \'' + arg + '\'' + (more || '') + ')';
@@ -529,7 +594,12 @@ function lmModelRow(m, s) {
   const warnHere = sc === 'this' && lmRoom && lmRoom.key === warnKey;
   if (warnHere) { a = ''; b = ''; }                         // the warning line under the row has Cancel and Download anyway in their place
   const err = d && d.state === 'error';
-  const line2 = err ? '<div class="lm-meta lm-bad" title="' + esc(d.error) + '">' + esc(d.error) + '</div>' : '<div class="lm-meta" title="' + esc(m.blurb) + '">' + esc(m.blurb) + '</div>';
+  const line2 = err ? mpWarn(d.error, { err: true, cls: 'lm-meta' }) : '<div class="lm-meta" title="' + esc(m.blurb) + '">' + esc(m.blurb) + '</div>';
+  if (asTr) {
+    return '<tr><td><div class="lc-nm">' + esc(m.name) + lmPills(m, s.modelServer, s) + '</div>' + line2 + '</td><td class="num">' + esc(m.sizeText) + '</td>' +
+      '<td><div class="lc-stcell"><div class="lc-sttxt"' + (stTitle ? ' title="' + esc(stTitle) + '"' : '') + '>' + st + '</div><div class="lc-btns">' + a + b + '</div></div></td></tr>' +
+      (warnHere ? '<tr><td colspan="3">' + lmRoomLine(warnKey) + '</td></tr>' : '');
+  }
   return '<div class="lm-trow"><div style="min-width:0"><div class="lm-name">' + esc(m.name) + lmIcons(m, s.modelServer, s) + '</div>' + line2 + '</div>' +
     '<div class="lm-tsize">' + esc(m.sizeText) + '</div><div class="lm-tst"' + (stTitle ? ' title="' + esc(stTitle) + '"' : '') + '>' + st + '</div>' +
     '<div class="lm-tslots"><div class="lm-tslot">' + a + '</div><div class="lm-tslot">' + b + '</div></div></div>' + (warnHere ? lmRoomLine(warnKey) : '');
@@ -545,6 +615,7 @@ function lmDeviceHtml(s, x) {
   const q = jsq(sc);
   const caps = s.caps || {};
   const steps = list => remote ? '' : lmSteps(list);
+  if (!remote && !s.skipped) return lmThisDevice(s, x);          // this device: separate cards (the other device's list below keeps its own look)
   if (s.skipped && !remote) {                                // skipped on this device: one line and one button; everything else is hidden (local_settings_ui.py empties its part too)
     return '<div class="lm-statusline"><span class="lm-muted">' + esc(LM_SKIP_WORDS.off) + '</span><button style="margin-left:auto" onclick="lmSetSkip(false)">' + esc(LM_SKIP_WORDS.setUp) + '</button></div>';
   }
@@ -556,44 +627,23 @@ function lmDeviceHtml(s, x) {
 
   // The folder is changed in Settings > Folders. Here it only shows when none is chosen yet (one amber line and the button).
   if (!remote && !s.folder) {
-    h += '<div class="lm-statusline"><span class="lm-warn">⚠️ Choose where to keep the models.</span><button onclick="lmAct(lmChooseFolder)">Choose a folder</button></div>';
+    h += '<div class="lm-statusline">' + mpWarn('Models folder needed · Choose where to keep your models.', { tag: 'span', cls: 'lm-warn' }) + '<button onclick="lmAct(lmChooseFolder)">Choose a folder</button></div>';
   }
+
+  // The models folder did not answer in time (a drive that is not connected): one amber line, the rest of the card shows what it could.
+  if (!remote && s.readFailed) h += '<div class="lm-statusline">' + mpWarn(s.readFailed, { tag: 'span', cls: 'lm-warn' }) + '</div>';
 
   // 1. Engine
   const eng = s.engine;
   if (!eng.installed) {
     if (remote) {
       if (eng.note) h += '<div class="lm-statusline"><span class="lm-muted">' + esc(eng.note) + '</span></div>';
-    } else {
-      h += '<div style="margin:0 0 10px">' + esc('To run local models, you need the llama.cpp engine. Just pick the version that matches your PC and click Download.') + '</div>';
-      h += '<h3 class="lm-step">First time: set up local models</h3>' + lmSteps([
-        'Make sure the graphics card shown is yours.',
-        'Leave the highlighted option selected.',
-        'Press Download and wait for the bar to fill.',
-        'Move on to "Pick a model" below.']);
-      if (s.gpu) {
-        const mem = s.gpu.memoryGb ? ' · ' + s.gpu.memoryGb + ' GB of <a class="gl-term" data-gl="graphics-memory">graphics memory</a>' : '';
-        h += '<div class="lm-gpu"><div><b>' + esc(s.gpu.name) + '</b>' + mem + '<div class="lm-muted">Found on this device</div></div></div>';
-      } else {
-        h += '<div class="lm-gpu"><div><b>No graphics card found</b><div class="lm-muted">The processor-only version works, but it\'s slow.</div></div></div>';
-      }
-      const dl = eng.download;
-      if (dl && (dl.state === 'running' || dl.state === 'paused')) {
-        h += '<div class="lm-row" style="grid-template-columns:1fr auto"><div><div class="lm-name">' + (dl.state === 'paused' ? 'The software download' : 'Downloading the software…') + '</div></div><div>' + lmDlBlock(dl, 'engine', sc) + '</div></div>';
-      } else {
-        for (const o of eng.options.filter(o => !o.advanced)) h += lmEngineOption(o);
-        h += lmSkipOption();
-        const fast = eng.options.filter(o => o.advanced);
-        if (fast.length) h += '<details class="lm-adv"' + (fast.some(o => o.kind === lmPickedEngine) ? ' open' : '') + '><summary>Advanced: a faster version for your card</summary>' + fast.map(lmEngineOption).join('') + '</details>';
-        if (dl && dl.state === 'error') h += '<div class="lm-err">' + esc(dl.error) + '</div>';
-        h += (lmRoom && lmRoom.key === 'engine') ? lmRoomLine('engine') : '<div class="lm-actions">' + (lmSkipPicked ? '<button onclick="lmSetSkip(true)">' + esc(LM_SKIP_WORDS.button) + '</button>' : '<button onclick="lmDownloadEngine()">Download</button>') + '</div>';       // (the warning's buttons stand in for Download)
-      }
-    }
+    }          // (this device's engine card is lmEngineCard)
   } else {
     const label = (eng.options.find(o => o.kind === eng.kind) || {}).label || eng.label || eng.kind;
     const dlRunning = eng.download && (eng.download.state === 'running' || eng.download.state === 'paused');
     const unBtn = (!remote && eng.removable && !dlRunning) ? '<button class="ghost" style="margin-left:auto" onclick="lmAskUninstallEngine()">Uninstall</button>' : '';
-    h += '<div class="lm-statusline"><span class="lm-muted">✓ Ready to run models' + (label ? ' (' + esc(label) + ')' : '') + '</span>' + unBtn + '</div>' + lmEngineUpdateInline(s) + lmInstalledEngineExtras(eng, sc);
+    h += '<div class="lm-statusline"><span class="lm-muted">✓ Ready to run models' + (label ? ' (' + esc(label) + ')' : '') + '</span>' + unBtn + '</div>' + (unBtn ? lmEngUnLine(eng) : '') + lmEngineUpdateInline(s) + lmInstalledEngineExtras(eng, sc);
   }
 
   // 2. Model picker
@@ -617,7 +667,7 @@ function lmDeviceHtml(s, x) {
     h += '<h3 class="lm-step">Your local models</h3>' + steps([
       'Press Start next to the model and wait for it to say Running.',
       'Press Copy next to "Paste this into SkyrimNet".',
-      'In SkyrimNet, choose the MultiProxy provider and paste that name as the model.',
+      'In SkyrimNet, choose ' + (typeof snName === 'function' && snProv && snProv.name ? esc(snName()) : 'the MultiProxy provider') + ' and paste that name as the model.',
       'If it says Problem, read the red line under the name and press Try again.']);
     for (const m of s.installed) {
       const st = LM_RUN[m.state] || LM_RUN.stopped;
@@ -625,7 +675,7 @@ function lmDeviceHtml(s, x) {
       // Starting a model fetches the engine first when it isn't here yet, so Start is never greyed out for that
       const ed = m.engineDl || ((m.engineWait && eng.download && eng.download.state === 'running') ? eng.download : null);
       const btn = (m.state === 'running' || m.state === 'starting')
-        ? (caps.unload === false ? '' : '<button onclick="lmDo(\'' + q + '\', \'stop\', \'' + jsq(id) + '\')">' + (m.engineWait ? 'Cancel' : 'Stop') + '</button>')
+        ? (caps.unload === false ? '' : '<button onclick="lmDo(\'' + q + '\', \'stop\', \'' + jsq(id) + '\')">' + (m.engineWait ? 'Cancel' : 'Shut down') + '</button>')
         : (caps.load === false ? '' : '<button' + (s.modelsOff && !remote ? ' disabled title="' + esc(LM_OFF.hover) + '"' : '') + ' onclick="lmDo(\'' + q + '\', \'start\', \'' + jsq(id) + '\')">' + (m.state === 'failed' ? 'Try again' : 'Start') + '</button>');
       const rm = caps.delete === false ? '' : ' <button class="ghost" onclick="lmDo(\'' + q + '\', \'remove\', \'' + jsq(id) + '\', \'' + jsq(m.name) + '\', ' + (m.custom ? 'true' : 'false') + ', \'' + jsq(m.sizeText) + '\')">Remove</button>';
       const engineLine = m.engineWait ? '<div class="lm-muted">Downloading the engine software (first time only)…' +
@@ -635,9 +685,9 @@ function lmDeviceHtml(s, x) {
            '<div class="lm-meta">Paste this into SkyrimNet\'s model box: <span class="lm-name-copy">' + esc(m.modelName) + '</span> ' +
            '<button class="copy" onclick="copyModel(this, \'' + jsq(m.modelName) + '\')">Copy</button></div>' +
            engineLine + (remote ? '' : lmSpeedLine(m.id) + (typeof lsModelTag === 'function' ? lsModelTag(m.id) : '')) +
-           (m.message ? '<div class="lm-err">' + esc(m.message) + '</div>' : '') +
-           (m.engineNote ? '<div class="lm-engine-note">⚠️ ' + esc(m.engineNote) + '</div>' : '') +
-           (m.guardNote ? '<div class="lm-engine-note">⚠️ ' + esc(m.guardNote) + ' <span class="hp-how"><a onclick="openHelp(\'memory-guard\')">Help</a></span></div>' : '') + '</div>' +
+           (m.message ? mpWarn(m.message, { err: true, cls: 'lm-err' }) : '') +
+           (m.engineNote ? mpWarn(m.engineNote, { cls: 'lm-engine-note' }) : '') +
+           lmGuardLine(m) + '</div>' +
            '<div class="lm-muted">' + esc(m.sizeText) + '</div>' +
            '<div>' + lmStatus(st[0], st[1]) + '</div>' +
            '<div>' + btn + rm + '</div></div>';
@@ -645,6 +695,97 @@ function lmDeviceHtml(s, x) {
     if (!remote) h += '<p class="lm-muted">Models start when MultiProxy starts, and stop when it closes.</p>';
   }
   return h;
+}
+// ---------------- this device as separate cards (design/mockup-local-device-page.html) ----------------
+let lmEngOpen, lmPickFoldOpen = false;          // what the player did with the engine card's fold and the "How do I set this up?" fold (undefined: the default for the state)
+function lmFoldList(items) { return typeof mpList === 'function' ? mpList(items) : '<ol>' + items.map(i => '<li>' + i + '</li>').join('') + '</ol>'; }
+function lmThisDevice(s, x) {
+  let h = (s.modelsOff ? '<div class="lm-muted" id="lmOffLine" style="margin:0 0 10px">' + esc(s.runsOn ? LM_OFF.runsOn.replace('{pc}', s.runsOn) : LM_OFF.off) + '</div>' : '');
+  if (!s.folder) h += '<div class="lm-statusline">' + mpWarn('Models folder needed · Choose where to keep your models.', { tag: 'span', cls: 'lm-warn' }) + '<button onclick="lmAct(lmChooseFolder)">Choose a folder</button></div>';
+  if (s.readFailed) h += '<div class="lm-statusline">' + mpWarn(s.readFailed, { tag: 'span', cls: 'lm-warn' }) + '</div>';
+  if (s.installed.length) h += lmYoursCard(s);
+  return h + lmPickCard(s, x) + lmEngineCard(s);
+}
+function lmYoursCard(s) {
+  const caps = s.caps || {}, eng = s.engine;
+  const running = s.installed.filter(m => m.state === 'running').length;
+  let h = '<div class="sk-card" id="lmYours"><div class="sk-ch"><h3 class="sk-ct">Your local models</h3><span class="sk-count">' + s.installed.length + '</span><span class="lc-grow"></span><span class="lc-meta" id="lmStatus">' + running + ' of ' + s.installed.length + ' running</span></div>';
+  for (const m of s.installed) {
+    const st = LM_RUN[m.state] || LM_RUN.stopped;
+    const id = jsq(m.id);
+    const ed = m.engineDl || ((m.engineWait && eng.download && eng.download.state === 'running') ? eng.download : null);
+    const btn = (m.state === 'running' || m.state === 'starting')
+      ? (caps.unload === false ? '' : '<button onclick="lmDo(\'this\', \'stop\', \'' + id + '\')">' + (m.engineWait ? 'Cancel' : 'Shut down') + '</button>')
+      : (caps.load === false ? '' : '<button' + (s.modelsOff ? ' disabled title="' + esc(LM_OFF.hover) + '"' : '') + ' onclick="lmDo(\'this\', \'start\', \'' + id + '\')">' + (m.state === 'failed' ? 'Try again' : 'Start') + '</button>');
+    const rm = caps.delete === false ? '' : '<button class="ghost lc-del" onclick="lmDo(\'this\', \'remove\', \'' + id + '\', \'' + jsq(m.name) + '\', ' + (m.custom ? 'true' : 'false') + ', \'' + jsq(m.sizeText) + '\')">Remove</button>';
+    const engineLine = m.engineWait ? '<div class="lm-muted">Downloading the engine software (first time only)…' +
+      (ed && ed.total ? ' ' + (ed.done / 1e9).toFixed(1) + ' of ' + lmFmt(ed.total) : '') + '</div>' +
+      (ed && ed.total ? '<div class="lm-bar"><i style="width:' + Math.min(100, Math.round(ed.done * 100 / ed.total)) + '%"></i></div>' : '') : '';
+    const chip = typeof mpChip === 'function' ? mpChip(null, m.modelName) : '<code>' + esc(m.modelName) + '</code>';
+    h += '<div class="lc-row"><div class="lc-main"><div class="lc-l1"><span class="lc-nm">' + esc(m.name) + '</span>' + lmPills({ vision: m.vision }, s.modelServer, s) + chip + '</div>' +
+         '<div class="lc-l2">' + lmSpeedLine(m.id) + (typeof lsModelTag === 'function' ? lsModelTag(m.id) : '') + '</div>' + engineLine +
+         (m.message ? mpWarn(m.message, { err: true, cls: 'lm-err' }) : '') +
+         (m.engineNote ? mpWarn(m.engineNote, { cls: 'lm-engine-note' }) : '') +
+         lmGuardLine(m) + '</div>' +
+         '<div class="lc-rt"><span class="lc-size">' + esc(m.sizeText) + '</span>' + lmStatus(st[0], st[1]) + btn + rm + '</div></div>';
+  }
+  return h + '<div class="lc-foot">Models start when MultiProxy starts, and stop when it closes.</div></div>';
+}
+function lmPickCard(s, x) {
+  let h = '<div class="sk-card" id="lmPick"><div class="sk-ch"><h3 class="sk-ct">Pick a model</h3><span class="sk-count">' + s.catalog.length + '</span><span class="lc-grow"></span>' +
+    (typeof smuOpen === 'function' ? '<button class="ghost" onclick="smuOpen()">Set me up</button>' : '') +
+    '<button class="ghost" onclick="lmDo(\'this\', \'addToggle\')">' + (x.addOpen ? 'Never mind' : '+ Add your own model') + '</button></div>';
+  h += '<div class="lc-body" style="padding-bottom:4px"><p class="lc-sm" style="margin:0">' + (s.modelServer
+    ? 'These models work great with SkyrimNet. This device isn\'t running the game, so models can use the whole graphics card.'
+    : 'These models work great with SkyrimNet. We check your graphics card to see which ones fit alongside the game.') + '</p></div>';
+  if (x.addOpen) h += '<div class="lc-body">' + x.addForm + '</div>';
+  h += '<div class="sk-scroll"><table class="sk-table lc-tbl"><tr><th>' + LM_TABLE_WORDS.model + '</th><th class="num">' + LM_TABLE_WORDS.size + '</th><th>' + LM_TABLE_WORDS.status + '</th></tr>';
+  for (const m of s.catalog) h += lmModelRow(m, s, true);
+  h += '</table></div>';
+  h += '<details class="lc-fold"' + (lmPickFoldOpen ? ' open' : '') + ' ontoggle="lmPickFoldOpen = this.open"><summary>How do I set this up?</summary>' + lmFoldList([
+    'Pick a model from the list that fits (no yellow dot).',
+    'Press Download and wait for the bar to fill.',
+    'Go to "Your local models" above and press Start.',
+    'If you already have a model file, press Add your own model, Browse… to find it, then press Add.']) + '</details></div>';
+  return h;
+}
+function lmEngineCard(s) {
+  const eng = s.engine, sc = 'this';
+  let head = '', body = '';
+  if (!eng.installed) {
+    head = '<span class="lc-meta">Not installed</span>';
+    body += '<div style="margin:0 0 10px">' + esc('To run local models, you need the llama.cpp engine. Just pick the version that matches your PC and click Download.') + '</div>';
+    body += lmFoldList([
+      'Make sure the graphics card shown is yours.',
+      'Leave the highlighted option selected.',
+      'Press Download and wait for the bar to fill.',
+      'Move on to "Pick a model" above.']);
+    if (s.gpu) {
+      const mem = s.gpu.memoryGb ? ' · ' + s.gpu.memoryGb + ' GB of <a class="gl-term" data-gl="graphics-memory">graphics memory</a>' : '';
+      body += '<div class="lm-gpu"><div><b>' + esc(s.gpu.name) + '</b>' + mem + '<div class="lm-muted">Found on this device</div></div></div>';
+    } else {
+      body += '<div class="lm-gpu"><div><b>No graphics card found</b><div class="lm-muted">The processor-only version works, but it runs slower.</div></div></div>';
+    }
+    const dl = eng.download;
+    if (dl && (dl.state === 'running' || dl.state === 'paused')) {
+      body += '<div class="lm-row" style="grid-template-columns:1fr auto"><div><div class="lm-name">' + (dl.state === 'paused' ? 'The software download' : 'Downloading the software…') + '</div></div><div>' + lmDlBlock(dl, 'engine', sc) + '</div></div>';
+    } else {
+      for (const o of eng.options.filter(o => !o.advanced)) body += lmEngineOption(o);
+      body += lmSkipOption();
+      const fast = eng.options.filter(o => o.advanced);
+      if (fast.length) body += '<details class="lm-adv"' + (fast.some(o => o.kind === lmPickedEngine) ? ' open' : '') + '><summary>Advanced: a faster version for your card</summary>' + fast.map(lmEngineOption).join('') + '</details>';
+      if (dl && dl.state === 'error') body += mpWarn(dl.error, { err: true, cls: 'lm-err' });
+      body += (lmRoom && lmRoom.key === 'engine') ? lmRoomLine('engine') : '<div class="lm-actions">' + (lmSkipPicked ? '<button onclick="lmSetSkip(true)">' + esc(LM_SKIP_WORDS.button) + '</button>' : '<button onclick="lmDownloadEngine()">Download</button>') + '</div>';
+    }
+  } else {
+    const label = (eng.options.find(o => o.kind === eng.kind) || {}).label || eng.label || eng.kind;
+    const dlRunning = eng.download && (eng.download.state === 'running' || eng.download.state === 'paused');
+    head = '<span class="lc-eng-ok"><i></i>Ready' + (label ? ' · ' + esc(label) : '') + '</span>';
+    body += lmEngineUpdateInline(s) + lmInstalledEngineExtras(eng, sc) + ((eng.removable && !dlRunning) ? '<div class="lm-actions" style="text-align:left"><button class="ghost" onclick="lmAskUninstallEngine()">Uninstall</button></div>' + lmEngUnLine(eng) : '');
+  }
+  const open = lmEngOpen !== undefined ? lmEngOpen : !eng.installed;
+  return '<div class="sk-card" id="lmEngine"><div class="sk-ch"><h3 class="sk-ct">Local engine (llama.cpp)</h3><span class="lc-grow"></span>' + head + '</div>' +
+    '<details class="lc-fold"' + (open ? ' open' : '') + ' ontoggle="lmEngOpen = this.open"><summary>First time: set up local models</summary><div>' + body + '</div></details></div>';
 }
 function lmAddFormHtml() {
   return '<div class="lm-form"><label>Model file</label><div class="lm-line"><input type="text" id="lmAddPath" placeholder="Full path to the file" value="' + esc(lmAddForm.path) + '"><button class="ghost" onclick="lmBrowse(\'path\')">Browse…</button></div>' +
@@ -659,13 +800,12 @@ function lmRender() {
   const ae = document.activeElement;
   if (ae && (ae.id === 'lmAddPath' || ae.id === 'lmAddMm')) return;
   const running = s.installed.filter(m => m.state === 'running').length;
-  document.getElementById('lmStatus').textContent = s.installed.length ? (running + ' of ' + s.installed.length + ' running') : '';
   if (!s.supported) {
     box.innerHTML = '<div class="lm-muted">Local models don\'t run on Mac yet. Use a cloud provider instead.</div>';
     return;
   }
   const keepError = document.getElementById('lmTopError');
-  const errText = keepError && keepError.style.display !== 'none' ? keepError.textContent : '';
+  const errText = keepError && keepError.style.display !== 'none' ? (keepError.dataset.msg || keepError.textContent) : '';
   s.scope = 'this';
   box.innerHTML = '<div id="lmTopError" class="lm-err" style="display:none;margin:0 0 10px"></div>' + lmDeviceHtml(s, { addOpen: lmAddOpen, addForm: lmAddFormHtml() });
   if (errText) lmShowError(errText);
@@ -686,7 +826,7 @@ function memTabOpen() {
 function memStart() { clearTimeout(memTimer); memRefresh(); }
 function memGb(mb) { return (mb / 1024).toFixed(1) + ' GB'; }
 // AMD cards are new and not fully tested: one short muted line, only when the card on screen is AMD.
-const MEM_AMD_NEW = ['AMD cards are new in MultiProxy and not fully tested. If something looks wrong, please tell us on the project\'s ', 'Issues page', '.'];
+const MEM_AMD_NEW = ['AMD support is experimental: not fully tested yet. If something looks wrong, tell us on the project\'s ', 'Issues page', '.'];
 function memAmdNote(d) {
   if (!d || d.vendor !== 'amd') return '';
   return '<div class="mem-peak lm-muted">' + esc(MEM_AMD_NEW[0]) + '<a class="lm-link" href="https://github.com/awesmdiver/skyrimnet-multiproxy/issues" target="_blank" rel="noopener noreferrer">' + esc(MEM_AMD_NEW[1]) + '</a>' + esc(MEM_AMD_NEW[2]) + '</div>';
@@ -788,15 +928,12 @@ function memRender(d) {
   } else if (d.state === 'own') {
     body = '<div class="mem-peak">' + esc(d.name) + ' was connected directly (without the MultiProxy Courier). We can\'t see its graphics memory here, but its models will still work.</div>';
   } else if (d.state === 'offline') {
-    body = '<div class="mem-peak">' + esc(d.name) + ' is offline.</div>';
+    body = mpWarn(d.name + ' is offline', { cls: 'mem-peak' });
   } else if (d.state === 'older') {
-    body = '<div class="mem-peak">' + esc(d.name) + ' needs the newer MultiProxy to show this.</div>';
+    body = mpWarn('Update needed · `' + d.name + '` needs a newer MultiProxy version to show this.', { cls: 'mem-peak' });
   }
   if (!document.getElementById('memBody') || card.dataset.pickerKey !== pickerKey) {
-    card.innerHTML = '<div class="mem-head"><h3>Graphics memory</h3>' + picker + '</div>' + lmSteps([
-      'The free space on the bar is what a model can use.',
-      'Play Skyrim once so MultiProxy can measure the game\'s size. Press Reset if you change your mods.',
-      'If you have more than one device, pick it from the drop-down to see its graphics card.']) + '<div id="memBody"></div>';
+    card.innerHTML = '<div class="sk-ch"><h3 class="sk-ct">Graphics memory</h3><span class="lc-grow"></span>' + picker + '</div><div class="lc-body"><div id="memBody"></div></div>';
     card.dataset.pickerKey = pickerKey;
   }
   const sel = document.getElementById('memPicker');

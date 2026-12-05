@@ -33,6 +33,16 @@ def set_staged_keys(staged, current, nxt=""):
     f.write_text(text, encoding="utf-8")
 
 
+
+@pytest.fixture()
+def tmp_path(request):
+    """Outside every git working tree (the signing tool refuses a key in one), not the run's folder inside the checkout (tests/scratch_space.py)."""
+    import re
+    import scratch_space          # (the copy conftest.py set up: its RUN is this run)
+    folder = scratch_space.outside_repos(re.sub(r"[^A-Za-z0-9_-]+", "_", request.node.name))
+    yield folder
+    scratch_space.remove_outside(folder)
+
 @pytest.fixture()
 def world(tmp_path, monkeypatch):
     """A scratch key (made by the tool itself), a staged copy of the real Courier files, a scratch 'last released' file, and the key list set to the scratch key."""

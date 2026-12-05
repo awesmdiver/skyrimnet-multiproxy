@@ -47,8 +47,13 @@ def make_sn(tmp_path, *, hash_="94e55244", dashboard=True, manifests=None):
 def test_the_text_table_is_read_word_for_word_with_its_escapes():
     t = job_names.parse_text_table(TABLE_JS)
     assert t["dialogue"] == {"name": "Dialogue", "about": "Primary model for NPC conversations and any task that doesn't override a variant."}, "the JS \\' became a plain apostrophe"
-    assert t["decisions"]["about"].startswith("Typed choice questions (NPC mood, who speaks next, who you are addressing)") and t["decisions"]["about"].endswith("under Conversations.")
-    assert t["AgentDefault"]["name"] == "AI Assistant" and t["gamemaster_evaluation"]["name"] == "GameMaster" and len(t) == 12
+    assert t["decisions"]["about"] == "Determines NPC mood, who speaks next, and which character you're addressing.", "SkyrimNet's own words (re-read 2026-12-04)"
+    assert t["AgentDefault"]["name"] == "AI Assistant" and t["gamemaster_evaluation"]["name"] == "GameMaster" and len(t) == 13
+    assert t["meta"]["about"] == "Analyzes conversation context and helps retrieve relevant memories. Also handles mood and speaker selection when Decisions isn't used."
+    assert t["UniversalTranslator"]["about"] == ("Rewrites vanilla lines in a speech pattern or a character's spoken language, and translates recorded lines' subtitles "
+                                                "the game has no official translation for.")
+    assert t["vision_quality"] == {"name": "Vision - Quality", "about": "Describes OmniSight captures you take yourself (the capture hotkey and capture buttons) with a "
+                                   "stronger model. Automatic background captures use Vision."}, "SkyrimNet's new task (2026-12-04)"
     assert "other" not in t and "app.title" not in t
 
 
@@ -59,9 +64,9 @@ def test_quotes_and_escaped_characters_come_out_right():
     assert got["about"] == "It's a \\ path\nsecond line, café ☺, A, tab\there, 🧩 end"
 
 
-def test_the_built_in_copy_is_exactly_skyrimnets_own_twelve():
+def test_the_built_in_copy_is_exactly_skyrimnets_own_thirteen():
     t = job_names.parse_text_table(TABLE_JS)
-    assert {k: (v["name"], v["about"]) for k, v in t.items()} == {k: tuple(v) for k, v in job_names.BUILTIN.items()}, "regenerate job_names.BUILTIN from the fixture"
+    assert {k: (v["name"], v["about"]) for k, v in t.items()} == job_names.BUILTIN, "regenerate job_names.BUILTIN from the fixture"
 
 
 # ---- finding the files -------------------------------------------------------------------------------------------------------------------------------
@@ -256,7 +261,5 @@ async def test_the_endpoint_gives_the_mirrored_names(client):
     # what the panel now shows for a job (the job panel cleanup): one short row with the add-on's name in muted text, and the author's own description behind "What does it do?"
     assert by["intel_story_dm"]["about"] == "Story Dungeon Master decisions \u2014 uses base OpenRouter config unless overridden below", "the mod's own words reach the page, whole"
     assert by["dialogue"]["about"].startswith("Primary model") and by["dialogue"]["mod"] in (None, ""), "a SkyrimNet job has its own description and no add-on name"
-    start = page.index("'<div class=\"rt-jobrow\">'")
-    row = page[start: page.index("What does it do?", start) + 60]
-    assert "rt-puzzle" in page and "esc(j.mod)" in row and '<span class="lm-muted">' in row, "the add-on's name sits on the job row in muted text"
-    assert "j.about" in row and "What does it do?" in row and "rtToggleAbout" in row, "its description is behind the toggle"
+    assert "function faAboutHtml(s)" in page and "esc((s.about.length > 1 ? '' : FA_FROM) + a.mod)" in page, "the add-on's name sits with the task on Task settings, in muted text"
+    assert "esc(a.about)" in page and "const FA_ABOUT = 'What does it do?'" in page and "fa.about[i] ?" in page, "its description is behind the toggle"

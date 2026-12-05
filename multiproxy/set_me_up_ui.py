@@ -55,7 +55,8 @@ SMU_WORDS = r"""const SMU_WORDS = {
   measuring: 'Measuring…',
   measure: 'Measure',
   estimate: 'Continue with an estimate',
-  notSeen: "Couldn't see Skyrim running. Start it and try again.",
+  notSeen: "Skyrim not running · Couldn't see Skyrim running. Start it and try again.",
+  plainLeads: ["Nothing to install", "No paused downloads"],          // plain status answers: shown muted, not as a warning
 };
 """
 
@@ -65,9 +66,9 @@ let smu = { gate: false, skipped: false, miss: false, measuring: false, open: fa
 async function smuApi(path, body) {
   const opts = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   let r;
-  try { r = await fetch(path, opts); } catch (e) { throw new Error("MultiProxy isn't answering. Is it still running?"); }
+  try { r = await fetch(path, opts); } catch (e) { throw new Error("MultiProxy not answering · Check that MultiProxy is still running."); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.detail || 'Something went wrong.');
+  if (!r.ok) throw new Error(d.detail || 'Something went wrong');
   return d;
 }
 const SMU_DASH = '–';
@@ -164,7 +165,11 @@ async function smuTell() {                   // the last Get started step that a
 }
 function smuClose() { smuStopTimer(); smu.open = false; if (typeof openGetStarted === 'function') openGetStarted(); }
 
-function smuWarn(text) { return text ? '<div class="smu-warn"><span class="op-dot warn"></span><span>' + esc(text) + '</span></div>' : ''; }
+function smuWarn(text) {
+  if (!text) return '';
+  if (SMU_WORDS.plainLeads.indexOf(mpWarnParts(text).lead) >= 0) return '<div class="lm-muted" style="margin:10px 0 0">' + esc(text) + '</div>';          // a plain status, not a warning
+  return mpWarn(text, { attrs: 'style="margin:10px 0 0"' });
+}
 function smuHeadline() {
   const l = smu.look || {};
   const card = l.card && l.card.name ? esc(l.card.name) + (l.card.memoryGb ? ', ' + l.card.memoryGb + ' GB graphics memory' : '') : '';
@@ -183,18 +188,18 @@ function smuGame(p) {
   const data = '<span class="lm-muted">' + esc(g.label) + '</span> <b>' + gb(g.mb) + '</b>' + (g.measured ? ' &nbsp; <span class="lm-muted">' + esc(g.bufferLabel) + '</span> <b>' + gb(g.bufferMb) + '</b>' +
     (g.when ? ' &nbsp; <span class="lm-muted">' + esc(g.when) + '</span>' : '') : '');
   const btn = '<button' + (smu.measuring ? ' disabled' : '') + ' onclick="smuMeasure(true)">' + esc(smu.measuring ? SMU_WORDS.measuring : g.button) + '</button>';
-  const steps = !g.measured && g.steps ? '<ol class="op-steps">' + g.steps.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' : '';
+  const steps = !g.measured && g.steps ? mpSteps(g.steps.map(esc)) : '';
   return '<div class="smu-q"><div>' + data + '</div>' + btn + '</div>' + steps;
 }
 function smuGateHtml() {                     // Yes, and the game is not running: the steps first, the table only after Measure or Continue
   const p = smu.plan;
   const steps = (((p || {}).game || {}).steps) || [];
-  return '<ol class="op-steps">' + steps.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' + (smu.miss ? smuWarn(SMU_WORDS.notSeen) : '') +
+  return mpSteps(steps.map(esc)) + (smu.miss ? smuWarn(SMU_WORDS.notSeen) : '') +
     '<div class="smu-ft"><span></span><div><button' + (smu.measuring ? ' disabled' : '') + ' onclick="smuContinue()">' + esc(SMU_WORDS.estimate) + '</button><button class="primary"' + (smu.measuring ? ' disabled' : '') +
     ' onclick="smuMeasure(true)">' + esc(smu.measuring ? SMU_WORDS.measuring : SMU_WORDS.measure) + '</button></div></div>';
 }
 function smuNoRoomHtml(n) {                  // no chat model fits next to the game: the next steps instead of an empty list
-  return smuWarn(n.warning) + '<ol class="op-steps">' + (n.steps || []).map((s, i) => '<li>' + esc(s.text) + ' &nbsp; <button class="ghost" onclick="smuGo(' + i + ')">' + esc(s.button) + '</button></li>').join('') + '</ol>';
+  return smuWarn(n.warning) + mpSteps((n.steps || []).map((s, i) => esc(s.text) + ' &nbsp; <button class="ghost" onclick="smuGo(' + i + ')">' + esc(s.button) + '</button>'));
 }
 function smuPlanHtml() {
   const p = smu.plan;
@@ -205,7 +210,7 @@ function smuPlanHtml() {
     h += '<div class="smu-q"><div><b>' + esc(SMU_WORDS.chooseWhere) + '</b></div><button onclick="smuChoose()">' + esc(SMU_WORDS.choose) + '</button></div>';
   }
   const cols = p.columns || [];
-  const cell = (t) => t ? esc(t) : '';
+  const cell = (t) => t ? mpWarnSoft(t) : '';
   const stat = (t) => t === SMU_DASH ? '<span class="soft">' + esc(t) + '</span>' : '<span class="op-dot on"></span>' + esc(t);
   let rows = (p.models || []).map(m => {
     const dim = m.selectable ? '' : ' style="opacity:.55"';
@@ -217,7 +222,7 @@ function smuPlanHtml() {
     return '<tr><td>' + box + '</td><td>' + esc(i.name) + (i.optionalNote ? ' <span class="soft">' + esc(i.optionalNote) + '</span>' : '') + '</td><td class="num">' + (i.size ? smuGb(i.size) : '') + '</td><td>' + cell(i.fits) + '</td><td class="ov-st">' + stat(i.status) + '</td></tr>';
   }).join('');
   h += '<table class="ov-table smu-table"><thead><tr><th></th>' + cols.map((c, k) => '<th' + (k === 1 ? ' class="num"' : '') + '>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table>';
-  h += (p.notes || []).map(n => '<div class="gs-hint" style="margin:10px 0 0">' + esc(n) + '</div>').join('');
+  h += (p.notes || []).map(n => '<div class="gs-hint" style="margin:10px 0 0">' + mpWarnSoft(n) + '</div>').join('');
   const n = p.installCount;
   h += '<div class="smu-ft"><span class="lm-muted">' + (p.needBytes ? esc(smuGb(p.needBytes) + ' ' + SMU_WORDS.toDownload) : '') + '</span><div><button class="primary"' + (p.canInstall && !smu.busy ? '' : ' disabled') +
     ' onclick="smuInstall()">' + esc(p.allHere ? p.useWord : SMU_WORDS.install + ' ' + n + ' ' + (n === 1 ? SMU_WORDS.thing : SMU_WORDS.things)) + '</button></div></div>';
@@ -245,7 +250,7 @@ function smuPausedHtml() {
 function smuOffHtml() {
   const go = ['smuGoTab(\'other\')', 'smuGoAddPc()', 'smuGoTab(\'setup\')'];
   const sk = !!smu.look.skipped;                       // "Skip local installation" on the Local device page: its own words and its own way back
-  return '<h2>' + esc(sk ? SMU_OFF.skipOff : SMU_OFF.off) + '</h2><ol class="op-steps">' + SMU_OFF.setMeUpNext.map((t, i) => '<li><a class="lm-link" onclick="' + go[i] + '">' + esc(t) + '</a></li>').join('') + '</ol>' +
+  return '<h2>' + esc(sk ? SMU_OFF.skipOff : SMU_OFF.off) + '</h2>' + mpSteps(SMU_OFF.setMeUpNext.map((t, i) => '<a class="lm-link" onclick="' + go[i] + '">' + esc(t) + '</a>')) +
     (smu.look.cloudOffer ? '<div class="lm-muted" style="margin:0 0 10px">' + esc(SMU_OFF.cloudQ) + ' <button onclick="smuCloudOnly()">' + esc(SMU_OFF.cloudGo) + '</button></div>' : '') +
     '<div class="smu-ft"><button class="gs-link" onclick="smuClose()">' + esc(SMU_WORDS.back) + '</button><a class="lm-link" onclick="' + (sk ? 'smuUnskip()' : 'smuTurnOn()') + '">' + esc(sk ? SMU_OFF.skipTurnOn : SMU_OFF.turnOn) + '</a></div>';
 }

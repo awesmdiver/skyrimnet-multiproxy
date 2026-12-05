@@ -253,7 +253,7 @@ def test_spill_three_outcomes():
 
 def test_ram_rise_alone_is_never_detected():
     r = bsm.spill_evidence(ram_rose_mb=6000)
-    assert r["spill"] == "unknown" and r["observation"] == "System RAM rose by 6000 MB during the run."
+    assert r["spill"] == "unknown" and r["observation"] == "System RAM rose · System RAM rose by 6000 MB during the run."
     assert bsm.spill_evidence(ram_rose_mb=10)["observation"] is None
     s, _ = sampler([("ok", ONE_CARD)])
     s._t0 = 0.0

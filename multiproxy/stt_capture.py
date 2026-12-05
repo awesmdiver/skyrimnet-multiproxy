@@ -20,8 +20,8 @@ import field_log
 
 FIELDS_SWITCH = "MULTIPROXY_STT_FIELDS"
 MAX_BYTES = 25 * 1024 * 1024
-NOT_AVAILABLE = "Speech to text is off. Turn it on in MultiProxy on the Voice tab."
-TOO_BIG = "That recording is too big."
+NOT_AVAILABLE = "Speech to text off · Turn it on in MultiProxy in the Voice tab."
+TOO_BIG = "Recording too large · That recording is too big."
 ARRIVED = "A speech-to-text request arrived (POST {path}); speech to text is off, so it was answered with 501."
 _KEY_HEADERS = ("authorization", "x-api-key", "api-key", "x-goog-api-key")
 _USUAL = {"host", "user-agent", "accept", "accept-encoding", "connection", "content-length", "content-type"}

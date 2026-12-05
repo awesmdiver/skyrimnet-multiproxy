@@ -54,7 +54,7 @@ lock_settings() {
     # The settings folder holds API keys and pairing codes: only the person may enter it, and the files in it are theirs alone.
     local d="$1" f
     chmod 700 "$d" && mark_folder "$d"
-    for f in "$d"/config.json "$d"/courier.json "$d"/multiproxy.ini "$d"/speed_history.db "$d"/endpoint.json "$d"/*.log "$d"/*.log.* "$d"/*.out "$d"/*.pid; do
+    for f in "$d"/config.json "$d"/courier.json "$d"/multiproxy.ini "$d"/speed_history.db "$d"/endpoint.json "$d"/*.log "$d"/*.log.* "$d"/logs/*.log "$d"/logs/*.log.* "$d"/*.out "$d"/*.pid; do
         [ -f "$f" ] && chmod 600 "$f"
     done
     return 0

@@ -25,7 +25,7 @@ HASH_CHUNK_BYTES = 8 * 1024 * 1024
 STALE_HEARTBEAT_S = 120.0                                  # the runner writes a heartbeat at least every 30 s; this long without one means the program is gone
 MANIFEST, REQUESTS, SAMPLES, SUMMARY, PROGRESS = "manifest.json", "requests.jsonl", "samples.jsonl", "summary.json", "progress.json"
 
-NEWER_VERSION_LINE = "This run was saved by a newer version of MultiProxy, so it can't be shown here."   # shown instead of a run this version cannot read
+NEWER_VERSION_LINE = "Can't show this run · Saved by a newer version of MultiProxy, so it can't be shown here."   # shown instead of a run this version cannot read
 
 
 class NewerSchemaError(ValueError):

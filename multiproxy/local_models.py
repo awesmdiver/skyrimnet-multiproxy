@@ -26,6 +26,7 @@ import signal
 import socket
 import subprocess
 import gpu_choice
+import gpu_counters
 import gpu_nvml
 import gpu_guard
 import skyrim_peak
@@ -43,11 +44,13 @@ import aiohttp
 
 import download_meter
 import download_retry
+import read_limit
 import https_only
 import local_engine_flags
 import program_uninstall
 import safe_paths
 import local_engine_settings
+import manual_start
 import llama_builds
 
 LOCAL_PREFIX = "local/"
@@ -152,7 +155,7 @@ ENGINE_LABELS = {
 }
 # The faster builds for AMD and Intel cards: Advanced, never the default. When one won't start, the works-on-anything (Vulkan) build of the same release takes over.
 FAST_KINDS = ("rocm", "sycl")
-FALLBACK_NOTE = "The faster version wouldn't start on this card, so MultiProxy switched to the works-on-anything version."
+FALLBACK_NOTE = "Switched to fallback engine · The main version wouldn't start on this card, so MultiProxy switched to the works-on-anything version."
 # The oldest NVIDIA CUDA a build needs from the player's driver (their driver reports the newest
 # CUDA it can run; a build needing newer than that won't start).
 _CUDA_NEEDS = {"cuda-13.4": (13, 4), "cuda-12.8": (12, 8), "cuda-12.4": (12, 4)}
@@ -182,15 +185,15 @@ CATALOG: list[dict] = [
            "lmstudio-community/gemma-4-E2B-it-GGUF", "gemma-4-E2B-it",
            3427880384, "71e6e8cb64a76da1a734fb8f6ba389d2784950d9902f5e87244fca0a15190c94",
            986833248, "04125f8e2a1135824e48064c32157356704e6681a9f3af669af321a3c70c39d7"),
-    _gemma("gemma-4-e4b", "Gemma 4 E4B", "Small and fast, for PCs with less graphics memory",
+    _gemma("gemma-4-e4b", "Gemma 4 E4B", "Small, for PCs with less graphics memory",
            "lmstudio-community/gemma-4-E4B-it-GGUF", "gemma-4-E4B-it",
            5335291936, "0ffb122c8b6921f13cbc34186e052524d0b5803b17f4867b7197a561400b3770",
            991551840, "bdfc4935857658dfdc8d1adebfa3897c2fec8b3323410f4f73ade36d6efa02be"),
-    _gemma("gemma-4-12b", "Gemma 4 12B", "Quick, good for dialogue and seeing pictures",
+    _gemma("gemma-4-12b", "Gemma 4 12B", "Good for dialogue and seeing pictures",
            "lmstudio-community/gemma-4-12B-it-GGUF", "gemma-4-12B-it",
            7381382944, "95d83ba36642b1f385fb906b5962a71763361be3bac930a709945f72d97473f8",
            175115296, "7fd884a5f7d9ee60f6b88e5b51287151e547454b2b60a4a6270bb5434310ad0e"),
-    _gemma("gemma-4-26b-a4b", "Gemma 4 26B A4B", "Smarter, still fast. Great for dialogue",
+    _gemma("gemma-4-26b-a4b", "Gemma 4 26B A4B", "Smarter. Great for dialogue",
            "lmstudio-community/gemma-4-26B-A4B-it-GGUF", "gemma-4-26B-A4B-it",
            16796017248, "e19514d9541344001cb7c8eaf88704b8bf2e5d8f4e9aac12402eed360cffdfc4",
            1194827744, "85f81a6a844d2f63c0fa64fa0899758429df791adb3886cdf09974d7429d0a3e"),
@@ -230,8 +233,8 @@ HEALTH_POLL_SECONDS = 0.5                  # how often a starting model is asked
 REQUEST_WAIT_TIMEOUT = 180.0               # how long a chat request waits for a still-loading model
 
 
-DOWNLOAD_INTERRUPTED = "The download was interrupted. Press Download to pick up where it left off."
-ENGINE_FAILED_OFFLINE = "Couldn't download the software. Check your internet connection and try again."
+DOWNLOAD_INTERRUPTED = "Download interrupted · Press **Download** to pick up where it left off."
+ENGINE_FAILED_OFFLINE = "Software download failed · Couldn't download the software. Check your internet connection and try again."
 
 
 class LocalModelError(Exception):
@@ -248,7 +251,7 @@ class DownloadStatusError(download_retry.HttpStatus, LocalModelError):
     `download_file` directly, and the status `download_retry` needs to decide whether to try again and what to say."""
 
     def __init__(self, status: int, url: str = "", retry_after=None):
-        LocalModelError.__init__(self, 502, f"The download failed (the site answered {status}). Press Download to try again.")
+        LocalModelError.__init__(self, 502, f"Download failed · The site answered `{status}`. Press **Download** to try again.")
         self.http_status, self.url, self.retry_after = status, url, retry_after
 
 
@@ -284,8 +287,8 @@ def old_driver_notice(gpu: Optional["GpuInfo"]) -> Optional[dict]:
     if have >= MIN_CUDA:
         return None
     reported, needs = "%d.%d" % have, "%d.%d" % MIN_CUDA
-    return {"reported": reported, "needs": needs, "sentence": f"Your NVIDIA driver supports CUDA {reported}, but MultiProxy needs {needs} or newer.",
-            "steps": ["Update your driver from", "Restart MultiProxy."], "link": {"label": "NVIDIA's driver page", "url": NVIDIA_DRIVER_PAGE}}
+    return {"reported": reported, "needs": needs, "sentence": f"Supports CUDA {reported}, needs {needs} or newer.",
+            "steps": ["Update from", "Restart MultiProxy."], "link": {"label": "NVIDIA's driver page", "url": NVIDIA_DRIVER_PAGE}}
 
 
 def vendor_of(name: str) -> str:
@@ -608,13 +611,13 @@ def unpack_archive(archive: Path, dest: Path) -> None:
         with zipfile.ZipFile(archive) as z:
             for name in z.namelist():
                 if not (root / name).resolve().is_relative_to(root):
-                    raise LocalModelError(502, f"{archive.name} has an unsafe file in it, so it wasn't unpacked.")
+                    raise LocalModelError(502, f"Unsafe file in archive · `{archive.name}` contained an unsafe file, so it wasn't unpacked.")
             z.extractall(dest)
         return
     with tarfile.open(archive, "r:*") as t:
         for m in t.getmembers():
             if not (root / m.name).resolve().is_relative_to(root) or m.issym() and not (root / m.name).parent.joinpath(m.linkname).resolve().is_relative_to(root):
-                raise LocalModelError(502, f"{archive.name} has an unsafe file in it, so it wasn't unpacked.")
+                raise LocalModelError(502, f"Unsafe file in archive · `{archive.name}` contained an unsafe file, so it wasn't unpacked.")
         try:
             t.extractall(dest, filter="data")      # Python 3.12+: the safe-by-default extraction rules
         except TypeError:
@@ -634,6 +637,7 @@ class Job:
     after: Optional[Callable[[], None]] = field(default=None, repr=False)
     meter: Any = field(default_factory=download_meter.Meter, repr=False)      # the speed really measured: the time left comes from it
     pausing: bool = field(default=False, repr=False)                          # set by Pause so the stop is told apart from Cancel
+    cancel_asked: bool = field(default=False, repr=False)                     # set when the person pressed Cancel: a stop without it (or Pause) is MultiProxy closing
     resume_args: Any = field(default=None, repr=False)                        # what Resume needs to start this same download again (the engine's kind and files)
 
     def to_json(self) -> dict:
@@ -642,6 +646,9 @@ class Job:
                 "left": self.meter.text(self.done, self.total) if self.state == "running" else "",
                 "leftSeconds": self.meter.seconds_left(self.done, self.total) if self.state == "running" else None}
 
+
+# Shown on the Local device tab when the models folder did not answer in time (the page has its own wording check in tests/test_slow_pages.py).
+READ_FAILED_LINE = "Models folder unavailable · Still waiting for `{path}`. Check that the drive is connected."
 
 def partial_bytes(files: list) -> int:
     """How much of these files is already on disk: complete files in full, a half-fetched one by its `.part`. What a paused download shows as "so far"."""
@@ -671,8 +678,8 @@ def _hash_existing(path: Path) -> "hashlib._Hash":
 
 
 VERIFIED_SUFFIX = ".verified"
-NOT_HTTPS = "The site sent the download to an address that isn't secure, so it was stopped. Try again later."
-FAILED_SAFETY = "{name} didn't pass its safety check, so it was removed. Press Download to get it again."
+NOT_HTTPS = "Download stopped for safety · The site sent the download to an address that isn't secure. Try again later."
+FAILED_SAFETY = "Download failed safety check · `{name}` was removed after failing its safety check. Press **Download** to get it again."
 
 
 def _verified_note(path: Path) -> Path:
@@ -798,12 +805,12 @@ async def download_file(session: aiohttp.ClientSession, url: str, dest: Path, si
                     on_bytes(len(chunk))
             if too_much:
                 part.unlink(missing_ok=True)
-                raise LocalModelError(502, f"{dest.name} came in bigger than it should be, so the download was stopped. Press Download to try again.")
+                raise LocalModelError(502, f"Download size mismatch · `{dest.name}` came in larger than expected, so it was stopped. Press **Download** to try again.")
     if part.stat().st_size != size:
-        raise LocalModelError(502, f"{dest.name} downloaded at the wrong size. Press Download to try again.")
+        raise LocalModelError(502, f"Download size mismatch · `{dest.name}` downloaded at the wrong size. Press **Download** to try again.")
     if h.hexdigest() != sha256:
         part.unlink(missing_ok=True)
-        raise LocalModelError(502, f"{dest.name} didn't pass its safety check (the download was damaged). Press Download to start it again.")
+        raise LocalModelError(502, f"Download failed safety check · `{dest.name}` was damaged during download. Press **Download** to start again.")
     os.replace(part, dest)
     remember_verified(dest, sha256)
 
@@ -843,6 +850,8 @@ class Server:
     setup_fp: str = ""                   # fingerprint of the settings this engine STARTED with (speed numbers are only ever compared under one of these)
     setup_text: str = ""                 # the same setup in plain words ("Fastest replies · 32,768 memory · 1 at a time")
     started: Optional[dict] = None       # what the last start really did (command, engine build, layers on the card when known): reported to the screens
+    setup_facts: dict = field(default_factory=dict)      # the same setup as readable facts (context size, how many at once, layers, flash attention, cache type, preset, quantisation name)
+    others: Optional[dict] = None        # what our own other engines held on the card when this start began (others_on_card), used for its "memory to keep free"
     served: int = 0                      # replies answered since the engine started (the first one is slow: loading, warming up: it is marked cold in the history)
 
 
@@ -886,22 +895,22 @@ def explain_failure(log_tail: str, exit_code: Optional[int]) -> str:
     if lib:
         name = lib.group(1)
         fix = _LIB_FIXES.get(name)
-        how = f" On Ubuntu or Debian, run: {fix}." if fix and fix.startswith("sudo") else (f" Fix: {fix}." if fix else " Install the package that provides it.")
-        return f"This device is missing a required system file ({name}).{how}"
+        how = f" On Ubuntu or Debian, run `{fix}`." if fix and fix.startswith("sudo") else (f" Fix: {fix}." if fix else " Install the package that provides it.")
+        return f"Missing system file · Missing `{name}`.{how}"
     low = (log_tail or "").lower()
     if any(h in low for h in _OOM_HINTS):
-        return "Ran out of graphics memory. Close other programs, or pick a smaller model."
+        return "Out of graphics memory · Close other programs, or pick a smaller model."
     said = [w for w in engine_words(log_tail) if _SETTINGS_ERROR.search(w)]
     if said:
-        return f"The engine refused these settings. It said: \u201c{' '.join(said[:2])[:240]}\u201d"
+        return f"Settings refused by engine · The engine said: \u201c{' '.join(said[:2])[:240]}\u201d."
     if "failed to load model" in low or "error loading model" in low:
-        return "The model file couldn't be loaded. It may be damaged or not a model file. Try downloading it again."
+        return "Couldn't load model file · It may be damaged or not a model file. Try downloading it again."
     if "unknown model architecture" in low:
-        return "The engine software doesn't know this kind of model yet."
+        return "Unsupported model type · The engine software doesn't recognize this kind of model yet."
     if exit_code in _CRASH_CODES:
-        return f"The engine crashed (code {exit_code}). That usually means a setting doesn't suit this model."
-    code = f" (code {exit_code})" if exit_code not in (None, 0) else ""
-    return f"The model stopped unexpectedly{code}. Check the log in the models folder."
+        return f"Engine crashed · Exited with code `{exit_code}`—usually a setting that doesn't suit this model."
+    code = f"Exited with code `{exit_code}`. " if exit_code not in (None, 0) else ""
+    return f"Model stopped unexpectedly · {code}Check the log in the models folder."
 
 
 def kill_tree_sync(pid: int) -> None:
@@ -949,6 +958,9 @@ def _free_port(start: int = SERVER_PORT_START, end: int = SERVER_PORT_END) -> in
         return s.getsockname()[1]
 
 
+# Refused up front, nothing removed or stopped (2026-12-03). `<PC>` is filled in by the page (this PC, or the other device's name).
+ENGINE_USED_LINE = "Engine still in use · The {user} on <PC> uses this engine. Shut it down on the **Decisions** tab first."          # (Shut down is that button's own name, 2026-12-03)
+
 class LocalModels:
     """Everything the dashboard and the request router need, behind one object. `load_cfg` /
     `save_cfg` read and write config.json (the `local_models` key); `pids_file` records running
@@ -992,6 +1004,11 @@ class LocalModels:
         # A check every start must pass first: an async function giving None to go ahead or a plain sentence to refuse with. A Courier device sets it so that no
         # model starts before the settings its main device sent have arrived (local_engine_sync.DeviceReceiver.gate).
         self.start_gate: Optional[Callable[[], Any]] = None
+        # Our other engines that may hold graphics memory (the decision model, voice, speech to text): functions giving a list as `on_card` does. Set where they are made.
+        self.neighbours: list = []
+        self.engine_users: list = []                 # () -> a name or "": what else runs on this engine right now (the decision model); see engine_used_by
+        self._engine_memory: Callable[[list, Optional[int]], Optional[dict]] = gpu_counters.engines_mb     # tests replace this
+        self.guard_repeat: set = set()           # model ids the guard stopped REPEAT_STOPS times lately: they no longer start by themselves
         self.guard_stops: dict[str, dict] = {}   # model id -> {"at", "name"} for a model the graphics memory guard stopped (gpu_guard.py); ends on Start or when the game closes
         self._build_of: dict = {}             # engine file -> its build number (read once from `--version`)
         self._engine_size = program_uninstall.SizeCache()      # the sizes the Uninstall question shows (the status is read often; a folder walk is not repeated each time)
@@ -1031,7 +1048,7 @@ class LocalModels:
     def set_folder(self, path: str) -> Path:
         p = Path(path).expanduser()
         if not p.is_absolute():
-            raise LocalModelError(400, "Pick a full folder path, like D:\\AI Models.")
+            raise LocalModelError(400, "Full folder path needed · Pick a full folder path, like `D:\\AI Models`.")
         if not safe_paths.is_local_fixed(p):
             raise LocalModelError(400, safe_paths.NOT_LOCAL_SENTENCE)
         try:
@@ -1040,7 +1057,7 @@ class LocalModels:
             probe.write_text("ok")
             probe.unlink()
         except OSError as e:
-            raise LocalModelError(400, f"Couldn't save into that folder: {e.strerror or e}")
+            raise LocalModelError(400, f"Can't save to folder · Couldn't save into that folder: {e.strerror or e}")
         self._update(folder=str(p))
         return p
 
@@ -1110,11 +1127,11 @@ class LocalModels:
         """Delete one OLD runner build folder (never the one in use, never while a model is running). Returns the bytes freed."""
         match = next((b for b in self.engine_builds() if b["dir"] == dir_name), None)
         if match is None:
-            raise LocalModelError(404, "That engine isn't installed.")
+            raise LocalModelError(404, "Engine not installed · That engine isn't installed on this PC.")
         if match["current"]:
-            raise LocalModelError(409, "MultiProxy is using this engine, so it can't be deleted.")
+            raise LocalModelError(409, "Engine still in use · MultiProxy is using this engine right now, so it can't be deleted.")
         if any(self.state_of(m.id)[0] in ("running", "starting") for m in self.installed()):
-            raise LocalModelError(409, "Stop your running models first.")
+            raise LocalModelError(409, "Models still running · Stop your running models first.")
         shutil.rmtree(match["path"], ignore_errors=True)
         return match["bytes"]
 
@@ -1186,17 +1203,17 @@ class LocalModels:
         spec = CATALOG_BY_ID.get(model_id)
         d = self._model_dir(model_id)
         if not spec or not d or model_id not in self._removed():
-            raise LocalModelError(404, "That model isn't saved on this PC.")
+            raise LocalModelError(404, "Model not found · That model isn't saved on this PC.")
         for f in spec["files"]:
             if not await asyncio.to_thread(verify_file, d / f["file"], f["size"], f["sha256"]):
-                raise LocalModelError(400, "The saved files are incomplete. Download the model again.")
+                raise LocalModelError(400, "Model files incomplete · The saved files are incomplete. Download the model again.")
         self._update(removed=[x for x in self._removed() if x != model_id] or None)
 
     async def delete_kept(self, model_id: str) -> None:
         """Delete the files of a kept (removed) catalog model. Only ever called after the player said so."""
         d = self._model_dir(model_id)
         if model_id not in self._removed() or not d:
-            raise LocalModelError(404, "That model isn't saved on this PC.")
+            raise LocalModelError(404, "Model not found · That model isn't saved on this PC.")
         await asyncio.to_thread(shutil.rmtree, d, True)
         self._update(removed=[x for x in self._removed() if x != model_id] or None)
 
@@ -1215,12 +1232,12 @@ class LocalModels:
     def add_custom(self, path: str, mmproj: str = "") -> Installed:
         p = Path(path.strip().strip('"'))
         if not p.is_file() or p.suffix.lower() != ".gguf":
-            raise LocalModelError(400, "Pick a supported model file.")
+            raise LocalModelError(400, "Unsupported model file · Pick a supported model file.")
         mp = None
         if mmproj.strip():
             mp = Path(mmproj.strip().strip('"'))
             if not mp.is_file() or mp.suffix.lower() != ".gguf":
-                raise LocalModelError(400, "The vision file doesn't look right.")
+                raise LocalModelError(400, "Invalid vision file · The vision file doesn't look right.")
         base = slugify(p.stem)
         ids = {m["id"] for m in CATALOG} | {c["id"] for c in self._cfg().get("custom") or []}
         mid, n = base, 2
@@ -1245,6 +1262,19 @@ class LocalModels:
         folder = self.folder
         return self._models_size.get(folder / "models") if folder else 0
 
+    def engine_used_by(self) -> list:
+        """What else runs on this engine right now, in plain words ("decision model"): each of `engine_users` answers a name or "". The engine is not removed while
+        any does (its files are in use, and it would stop)."""
+        out = []
+        for f in getattr(self, "engine_users", []):
+            try:
+                name = f()
+            except Exception:
+                name = ""
+            if name and name not in out:
+                out.append(name)
+        return out
+
     async def uninstall_engine(self, protected=(), delete_models: bool = False) -> int:
         """Remove the downloaded llama.cpp PROGRAM (the `engine` folder inside the models folder) and nothing else: no model, not the models folder, not an engine the
         player pointed at. Stops every running model first. `program_uninstall` does the deleting and refuses anything outside that folder. With `delete_models` (the player
@@ -1252,6 +1282,9 @@ class LocalModels:
         folder = self.folder
         if not folder:
             return 0
+        users = self.engine_used_by()
+        if users:
+            raise program_uninstall.UninstallError(409, ENGINE_USED_LINE.format(user=users[0]))
         await self.stop_all()
         freed = await asyncio.to_thread(program_uninstall.remove_program, folder, folder / "engine", tuple(protected) + (folder / "models",))
         self._update(engine=None)
@@ -1288,9 +1321,26 @@ class LocalModels:
         if live and live.state == "running":
             return live
         self.jobs[job.key] = job
+        resumed = job.key in self._paused_marks()
         self._set_paused(job.key, None)             # it is running again (or starting): it is no longer a paused one
+        self._say_download(job, "resumed" if resumed else "started")
         job.task = asyncio.create_task(self._run_job(job))
         return job
+
+    def _say_download(self, job: Job, what: str, why: str = "") -> None:
+        """One plain line in the log for each step of a download (started, resumed, paused, finished, stopped and why), so the log can answer whether a download ever stops by itself.
+        Only the download's own name (the engine, or a model's catalog name): no paths, no keys."""
+        name = "the engine software" if job.key == "engine" else f"model {job.label}"
+        size = f" ({fmt_gb(job.total)})" if job.total else ""
+        try:
+            if what in ("started", "resumed"):
+                self.log.info(f"Download {what}: {name}{size}")
+            elif what == "failed":
+                self.log.warning(f"Download failed: {name}: {why}")
+            else:
+                self.log.info(f"Download {what}: {name}" + (f" ({why})" if why else ""))
+        except Exception:
+            pass
 
     # ---- Pause and Resume (2026-10-26) -------------------------------------------------
     # Pause stops fetching now and keeps the partial file; Resume is the ordinary download call, which carries on from the byte the file reached. A paused download is
@@ -1363,8 +1413,13 @@ class LocalModels:
             if job.after:
                 await asyncio.to_thread(job.after)
             job.state = "done"
+            self._say_download(job, "finished")
         except asyncio.CancelledError:
             job.state = "paused" if job.pausing else "cancelled"
+            if job.pausing:
+                self._say_download(job, "paused", "you pressed Pause")
+            else:
+                self._say_download(job, "stopped", "you pressed Cancel" if job.cancel_asked else "MultiProxy was closing or restarting")
             raise
         except LocalModelError as e:
             job.state, job.error = "error", e.message
@@ -1377,21 +1432,37 @@ class LocalModels:
         except (aiohttp.ClientError, asyncio.TimeoutError):
             job.state, job.error = "error", DOWNLOAD_INTERRUPTED
         except OSError as e:
-            job.state, job.error = "error", f"Couldn't write to the models folder: {e.strerror or e}"
+            job.state, job.error = "error", f"Can't write to folder · Couldn't write to the models folder: {e.strerror or e}"
         except Exception as e:  # never let a download task die silently
             self.log.exception("Local models download failed")
-            job.state, job.error = "error", f"Something went wrong: {e}"
+            job.state, job.error = "error", f"Something went wrong · {e}"
+        if job.state == "error":
+            self._say_download(job, "failed", job.error)
 
     def _check_space(self, need: int) -> None:
         folder = self.folder
-        free = shutil.disk_usage(folder).free
+        missing = LocalModelError(400, f"Models folder not found · Couldn't find `{folder}`. Pick another folder in the **Local device** tab.")
+        try:
+            folder.mkdir(parents=True, exist_ok=True)          # a folder that isn't there yet is made now, like every download does (a missing drive can't be made)
+        except OSError:
+            raise missing
+        try:
+            free = shutil.disk_usage(folder).free
+        except OSError:
+            probe = folder
+            while not probe.exists() and probe.parent != probe:       # the nearest folder that exists
+                probe = probe.parent
+            try:
+                free = shutil.disk_usage(probe).free
+            except OSError:
+                raise missing
         if free < need:
-            raise LocalModelError(400, f"This needs about {fmt_gb(need)} free, but the drive you chose only has {fmt_gb(free)} left.")
+            raise LocalModelError(400, f"Not enough disk space · Needs about {fmt_gb(need)} free, but the drive you chose only has {fmt_gb(free)} left.")
 
     def _need_folder(self) -> Path:
         folder = self.folder
         if not folder:
-            raise LocalModelError(400, "Pick a folder to save models in first.")
+            raise LocalModelError(400, "Models folder needed · Pick a folder to save models in first.")
         return folder
 
     def download_engine(self, kind: str, build: str = "", files: Optional[list] = None) -> Job:
@@ -1399,14 +1470,14 @@ class LocalModels:
         release's own list, see `update_engine`) is how a newer one comes in; it only ever happens when the player pressed Update (or picked a faster version)."""
         table = engine_files_table()
         if kind not in table and not files:
-            raise LocalModelError(400, "We don't recognize this software version.")
+            raise LocalModelError(400, "Unknown software version · MultiProxy doesn't recognize this software version.")
         build = build or LLAMA_CPP_BUILD
         files_arg = files
         listed = files if files else table[kind]
         folder = self._need_folder()
         self.set_skipped(False)                       # downloading anything ends "Skip local installation"
         if not platform_supported():
-            raise LocalModelError(400, "This automatic download only works on Windows and Linux.")
+            raise LocalModelError(400, "Automatic download unavailable · Automatic downloads only work on Windows and Linux.")
         live = self.jobs.get("engine")
         if live and live.state == "running":
             return live
@@ -1441,11 +1512,11 @@ class LocalModels:
         """Zip the installed runner folder (names relative to it) into `dest_zip` and return (build, kind), e.g. ("b11461", "cuda-13.4"). Windows only: a zip keeps no
         "can run" mark, so a Linux engine is downloaded instead. Raises LocalModelError when there is nothing usable to send."""
         if os.name != "nt":
-            raise LocalModelError(400, "The engine can only be copied from a Windows device.")
+            raise LocalModelError(400, "Windows required to copy · The engine can only be copied from a Windows device.")
         eng = self._cfg().get("engine") or {}
         d = self.engine_dir()
         if not d or not self.engine_exe_current() or not eng.get("kind"):
-            raise LocalModelError(400, "This device has no engine that can be copied.")
+            raise LocalModelError(400, "No engine to copy · This device doesn't have an engine that can be copied.")
         dest_zip.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest_zip.with_name(dest_zip.name + ".packing")
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
@@ -1459,10 +1530,10 @@ class LocalModels:
         """Unpack a runner another device sent and switch to it. Every name is checked (nothing may land outside the folder, no links), and the folder must hold a
         llama-server; otherwise nothing is changed. Windows only."""
         if os.name != "nt":
-            raise LocalModelError(400, "A copied engine can only be unpacked on Windows.")
+            raise LocalModelError(400, "Windows required to unpack · A copied engine can only be unpacked on Windows.")
         n = int(re.match(r"^b(\d+)$", build).group(1)) if re.match(r"^b\d+$", build or "") else 0
         if n < NATIVE_DECISION_MIN_BUILD or kind not in engine_files_table():
-            raise LocalModelError(400, "That engine isn't one this version can use.")
+            raise LocalModelError(400, "Engine not compatible · That engine isn't usable by this version.")
         folder = self._need_folder()
         target = folder / "engine" / f"{build}-{kind}"
         tmp = target.with_name(target.name + ".unpacking")
@@ -1473,13 +1544,13 @@ class LocalModels:
             with zipfile.ZipFile(zip_path) as z:
                 for info in z.infolist():
                     if (info.external_attr >> 16) & 0o170000 == 0o120000 or not (root / info.filename).resolve().is_relative_to(root):
-                        raise LocalModelError(502, "The engine that was sent has an unsafe file in it, so it wasn't unpacked.")
+                        raise LocalModelError(502, "Unsafe file in engine · The sent engine had an unsafe file, so it wasn't unpacked.")
                 z.extractall(tmp)
             if not (tmp / "llama-server.exe").exists() and next(tmp.rglob("llama-server.exe"), None) is None:
-                raise LocalModelError(502, "The engine that was sent has no llama-server in it, so it wasn't used.")
+                raise LocalModelError(502, "Engine file incomplete · The sent engine is missing `llama-server`, so it wasn't used.")
         except zipfile.BadZipFile:
             shutil.rmtree(tmp, ignore_errors=True)
-            raise LocalModelError(502, "The engine that was sent is damaged, so it wasn't used.")
+            raise LocalModelError(502, "Engine file damaged · The sent engine is damaged, so it wasn't used.")
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
@@ -1548,7 +1619,7 @@ class LocalModels:
         if build:
             kind = str((self._cfg().get("engine") or {}).get("kind") or "")
             if not kind or not self.engine_exe():
-                raise LocalModelError(400, "This device has no engine to update.")
+                raise LocalModelError(400, "No engine to update · This device has no engine to update.")
             if build == LLAMA_CPP_BUILD and kind in engine_files_table():
                 return self.download_engine(kind)             # the pinned build: its files and checksums are listed in this program, no GitHub list needed
             release = llama_builds.release_for(await self._releases(), build) or await self._release_by_tag(build)       # (a build older than the newest 30 releases is asked for by its tag)
@@ -1569,7 +1640,7 @@ class LocalModels:
     def download_model(self, model_id: str) -> Job:
         spec = CATALOG_BY_ID.get(model_id)
         if not spec:
-            raise LocalModelError(404, "Unknown model.")
+            raise LocalModelError(404, "Unknown model")
         folder = self._need_folder()
         self.set_skipped(False)                       # downloading anything ends "Skip local installation"
         d = folder / "models" / model_id
@@ -1600,7 +1671,7 @@ class LocalModels:
         """Download only the model file of a catalog model (not its vision file) and leave the Local device list alone. A file already here is checked, not fetched again."""
         spec = CATALOG_BY_ID.get(model_id)
         if not spec:
-            raise LocalModelError(404, "Unknown model.")
+            raise LocalModelError(404, "Unknown model")
         folder = self._need_folder()
         d = folder / "models" / model_id
         main = next(f for f in spec["files"] if f["role"] == "model")
@@ -1616,6 +1687,7 @@ class LocalModels:
         self._set_paused(key, None)
         job = self.jobs.get(key)
         if job and job.task and job.state == "running":
+            job.cancel_asked = True
             job.task.cancel()
             await asyncio.gather(job.task, return_exceptions=True)
         self.jobs.pop(key, None)
@@ -1654,10 +1726,107 @@ class LocalModels:
         """True for the pinned build: its flag spelling is the one in local_engine_flags. Any other engine only gets the three settings every build takes."""
         return self.engine_build_of(exe) == int(LLAMA_CPP_BUILD.lstrip("b"))
 
+    # ---- our own other engines on the card ------------------------------------------------
+    def on_card(self, skip_model_id: str = "") -> list:
+        """The chat engines running on a graphics card, as `others_on_card` takes them; `skip_model_id` (the one being started or restarted) is left out."""
+        out = []
+        for mid, srv in list(self.servers.items()):
+            if mid == skip_model_id or srv.proc is None or srv.proc.returncode is not None:
+                continue
+            out.append({"name": mid, "pid": srv.proc.pid, "loading": srv.state == "starting", "card": (self._choice_for(mid) or {}).get("id"),
+                        "estimate": lambda mid=mid, srv=srv: self._chat_estimate_mb(mid, srv)})
+        return out
+
+    def _chat_estimate_mb(self, model_id: str, srv: "Server") -> int:
+        """Used only when a running chat engine's memory can't be read: the program's own estimate, at the layers its start put on the card when that is known."""
+        model = next((m for m in self.installed() if m.id == model_id), None)
+        if model is None:
+            return 0
+        settings, override = self.engine_settings.effective(self.device_id, model_id)
+        on = ((srv.started or {}).get("layers") or {}).get("onCard")
+        if isinstance(on, int):
+            if on <= 0:
+                return 0
+            settings = dict(settings, layers=on)
+        elif settings.get("layers") == "none":
+            return 0
+        import local_engine_memory as lem
+        est = lem.estimate_memory(model.path, model.mmproj, settings, override)
+        if est.total_mb is not None:
+            return int(est.total_mb)
+        try:
+            return int(os.stat(str(model.path)).st_size / (1024 * 1024))
+        except OSError:
+            return 0
+
+    def _engines_beside(self, model_id: str) -> list:
+        found = self.on_card(model_id)
+        for provider in self.neighbours:
+            try:
+                found += provider()
+            except Exception:
+                self.log.warning("Couldn't ask one of MultiProxy's other engines whether it is on the graphics card")
+        seen, out = set(), []
+        for e in found:
+            if e.get("pid") and e["pid"] not in seen:              # one program is counted once
+                seen.add(e["pid"])
+                out.append(e)
+        return out
+
+    def others_on_card(self, model_id: str, settings: Optional[dict] = None) -> Optional[dict]:
+        """What our OWN other engines hold on the card `model_id` would start on -> {"mb", "cardMb", "measuredMb", "estimatedMb"}, or None when nothing is to be added.
+
+        Only where the llama.cpp engine is known not to see other programs in its "free" memory: Windows with an NVIDIA card (CUDA and Vulkan; TECHNICAL.md). Linux, AMD
+        and Intel are left alone, where adding could count the same memory twice. Only when graphics card layers is Automatic (nothing else uses the number). With several
+        NVIDIA cards, only when the model is kept on one that can be told apart: otherwise one number would apply to every card. Each engine is measured (Windows' per-program
+        counter); an estimate stands in only for one that can't be read, and the higher of the two for one still loading. Blocking."""
+        if settings is None:
+            settings = self.engine_settings.effective(self.device_id, model_id)[0]
+        if settings.get("layers") != "auto" or not _platform().startswith("win") or (self._cfg().get("engine") or {}).get("kind", "") == "cpu":
+            return None
+        try:
+            engines = self._engines_beside(model_id)
+            if not engines:
+                return None
+            choice = self._choice_for(model_id)
+            card = self._chosen_card(model_id) if choice else None
+            if card is not None:
+                gpu = _with_luid(GpuInfo(card.name, card.memory_mb, card.vendor))
+            else:
+                if not self._gpu_read:
+                    self._gpu, self._gpu_read = self._gpu_detector(), True
+                gpu = self._gpu
+            if gpu is None or gpu.vendor != "nvidia" or not gpu.memory_mb:
+                return None
+            several = len([c for c in self._cards_fn() if c.vendor == "nvidia"]) > 1
+            if several and (card is None or gpu.luid is None):
+                return None
+            held = self._engine_memory([e["pid"] for e in engines], gpu.luid)
+            measured = estimated = 0
+            for e in engines:
+                got = None if held is None else held.get(e["pid"])
+                if got is not None and not e.get("loading"):
+                    measured += int(got)
+                    continue
+                if got is None and several and e.get("card") != card.id:      # unreadable, and not known to be on this card
+                    continue
+                guess = int(e["estimate"]())
+                if got is not None and (int(got) >= guess or (several and e.get("card") != card.id)):
+                    measured += int(got)
+                else:
+                    estimated += guess
+        except Exception:
+            self.log.warning("Couldn't work out what MultiProxy's other engines hold on the graphics card")
+            return None
+        total = measured + estimated
+        return {"mb": total, "cardMb": int(gpu.memory_mb), "measuredMb": measured, "estimatedMb": estimated} if total > 0 else None
+
     def launch_plan(self, exe: Path, model: Installed, port: int, gpu_engine: bool) -> "local_engine_flags.LaunchPlan":
         settings, override = self.engine_settings.effective(self.device_id, model.id)
+        srv = self.servers.get(model.id)
+        others = srv.others if srv is not None and srv.state == "starting" else self.others_on_card(model.id, settings)      # a start reads it once (_launch)
         fit, _ = local_engine_settings.resolve_fit_target_mb(settings, has_game=self.HAS_GAME, skyrim_peak_mb=self.skyrim_peak_mb(),
-                                                            card_mb=self._gpu.memory_mb if self._gpu else None)
+                                                            card_mb=self._gpu.memory_mb if self._gpu else None, others=others)
         return local_engine_flags.build_chat_command(
             exe, model.path, model.mmproj, port, model.id, settings, override, gpu_engine=gpu_engine, fit_target_mb=fit,
             skip_extras=model.id in self._skip_extras, spelling_known=self._spelling_known(exe), log_level=CHAT_LOG_LEVEL)
@@ -1667,6 +1836,26 @@ class LocalModels:
         settings, override = self.engine_settings.effective(self.device_id, model_id)
         build = self.engine_build_label(exe) if exe else self.engine_build_label(self.engine_exe())
         return local_engine_settings.setup_fingerprint(settings, override, build, skip_extras), local_engine_settings.setup_words(settings, override)
+
+    def setup_facts_of(self, model) -> dict:
+        """The setup a start uses, as readable facts for the Speeds history (numbers and names only): the loaded context size, requests at a time, layers, flash attention, cache type, the
+        preset's name, and the quantisation name read from the model file's name (None when it has none)."""
+        try:
+            settings, override = self.engine_settings.effective(self.device_id, model.id)
+            ov = local_engine_settings.normalise_override(override)
+            ctx = ov.get("ctx") or settings.get("ctx") or local_engine_settings.DEFAULT_CTX
+            par = ov.get("parallel") or settings.get("parallel") or local_engine_settings.DEFAULT_PARALLEL
+            import re as _re
+            q = _re.search(r"(?i)(?<![A-Za-z0-9])((?:IQ|Q)\d(?:_[A-Z0-9]+)*|F16|BF16|F32)(?![A-Za-z0-9])", Path(str(model.path)).name)
+            return {"ctx": int(ctx), "parallel": int(par), "layers": settings.get("layers"), "flashAttn": settings.get("flashAttn"), "cacheType": settings.get("cacheType"),
+                    "preset": settings.get("preset"), "quant": q.group(1).upper() if q else None}
+        except Exception:
+            return {}
+
+    def facts_of_server(self, model_id: str) -> dict:
+        """The readable setup of the engine now serving `model_id` ({} for a model this program did not start)."""
+        srv = self.servers.get((model_id or "").lower()) or self.servers.get(model_id or "")
+        return dict(getattr(srv, "setup_facts", None) or {}) if srv is not None else {}
 
     def current_setup(self, model_id: str) -> tuple:
         """The setup the model's speed is being measured under: the running engine's own (a save only counts after a restart), else what the next start would use."""
@@ -1711,7 +1900,8 @@ class LocalModels:
                 info["layers"] = {"mode": "number", "onCard": min(mode, total) if total else mode, "total": total}
             elif mode == "auto" and self._command_builder == self._default_command:
                 import local_engine_memory as lem
-                fit, _ = local_engine_settings.resolve_fit_target_mb(settings, has_game=self.HAS_GAME, skyrim_peak_mb=self.skyrim_peak_mb(), card_mb=self._gpu.memory_mb if self._gpu else None)
+                fit, _ = local_engine_settings.resolve_fit_target_mb(settings, has_game=self.HAS_GAME, skyrim_peak_mb=self.skyrim_peak_mb(), card_mb=self._gpu.memory_mb if self._gpu else None,
+                                                                    others=s.others)
                 got = lem.check_with_engine(exe, model.path, settings, override, fit)
                 info["layers"] = {"mode": "auto", "onCard": got.get("layersOnCard") if got else None, "total": total}
         except Exception:
@@ -1719,6 +1909,13 @@ class LocalModels:
         lay = info["layers"]
         info["onCardPercent"] = round(100 * lay["onCard"] / lay["total"]) if lay.get("onCard") is not None and lay.get("total") else None
         return info
+
+    def _say_others(self, model: Installed, others: dict, cmd: list) -> None:
+        how = ("measured" if not others["estimatedMb"] else "estimated" if not others["measuredMb"]
+               else f"{others['measuredMb']:,} MB measured, {others['estimatedMb']:,} MB estimated")
+        if "--fit-target" in cmd:
+            self.log.info(f"Local model {model.model_name}: MultiProxy's other engines hold {others['mb']:,} MB of graphics memory ({how}). "
+                          f"Memory to keep free for this start: {int(cmd[cmd.index('--fit-target') + 1]):,} MB.")
 
     def _default_command(self, exe: Path, model: Installed, port: int, gpu_engine: bool) -> list:
         return self.launch_plan(exe, model, port, gpu_engine).cmd
@@ -1748,7 +1945,13 @@ class LocalModels:
         stop = self.guard_stops.get(model_id)
         if not stop or (state or self.state_of(model_id)[0]) != "stopped":
             return ""
-        return gpu_guard.notice(stop["name"])
+        return gpu_guard.notice(stop["name"], model_id in self.guard_repeat)
+
+    def guard_wait(self, model_id: str, state: Optional[str] = None) -> str:
+        """The second line under the guard's note: that the model starts again by itself, or (after repeated stops) that it waits for the player's Start."""
+        if not self.guard_note(model_id, state):
+            return ""
+        return gpu_guard.WORDS["repeat" if model_id in self.guard_repeat else "wait"]
 
     def state_of(self, model_id: str) -> tuple[str, str]:
         s = self.servers.get(model_id)
@@ -1799,7 +2002,7 @@ class LocalModels:
                 return s
         model = next((m for m in self.installed() if m.id == model_id), None)
         if not model:
-            s.state, s.message = "failed", "The model file is missing. Download it again."
+            s.state, s.message = "failed", "Model file missing · The model file is missing. Download it again."
             s.ready.set()
             return s
         exe = self.engine_exe()
@@ -1839,9 +2042,9 @@ class LocalModels:
             s.ready.set()
             return
         if job.state != "done" or not exe:
-            msg = job.error or "The software download didn't finish."
+            msg = job.error or "Software download incomplete · The software download didn't finish."
             # this message sits beside a model's Try again button, not a Download button
-            s.state, s.message = "failed", ENGINE_FAILED_OFFLINE if msg == DOWNLOAD_INTERRUPTED else msg.replace("Press Download to", "Press Try again to").replace("Press Download to try again", "Press Try again")
+            s.state, s.message = "failed", ENGINE_FAILED_OFFLINE if msg == DOWNLOAD_INTERRUPTED else msg.replace("Press **Download** to", "Press **Try again** to").replace("Press **Download** to try again", "Press **Try again**")
             self.log.error(f"Local model {model.model_name} couldn't load: the engine download failed ({msg})")
             s.ready.set()
             return
@@ -1880,11 +2083,16 @@ class LocalModels:
             s.log_path = logs / f"llama-server-{model.id}.log"
             if self._command_builder == self._default_command:
                 await asyncio.to_thread(self._revalidate_settings, exe)
+            # read once per start, off the event loop: the command and the "layers on the card" dry run use the same figure
+            s.others = await asyncio.to_thread(self.others_on_card, model.id) if self._command_builder == self._default_command else None
             cmd = self._command_builder(exe, model, s.port, kind != "cpu")
+            if s.others:
+                self._say_others(model, s.others, cmd)
             skipped = model.id in self._skip_extras
             self._skip_extras.discard(model.id)
             s.used_extras = bool(self.engine_settings.effective(self.device_id, model.id)[0].get("extraArgs")) and not skipped
             s.setup_fp, s.setup_text = self.setup_of(model.id, exe, skipped)
+            s.setup_facts = self.setup_facts_of(model)
             s.served = 0
             plan = gpu_choice.Plan()
             if self._choice_for(model.id):
@@ -1918,7 +2126,7 @@ class LocalModels:
                         *cmd, stdout=logf, stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL,
                         cwd=str(exe.parent), **kwargs)
             except OSError as e:
-                s.state, s.message = "failed", f"The model wouldn't start: {e.strerror or e}"
+                s.state, s.message = "failed", f"Model wouldn't start · {e.strerror or e}"
                 s.ready.set()
                 return
             self._record_pids()
@@ -1984,7 +2192,7 @@ class LocalModels:
                     pass
                 await asyncio.sleep(HEALTH_POLL_SECONDS)
         if not s.stopping:
-            s.state, s.message = "failed", "The model took too long to load."
+            s.state, s.message = "failed", "Model timed out loading · The model took too long to load."
             await self._kill(s)
         return False
 
@@ -2068,6 +2276,9 @@ class LocalModels:
     async def start_all(self) -> None:
         """Start every downloaded model (one after another, so they don't all load at once). Called
         in the background when the proxy starts, so they're warm by the time the game asks."""
+        if manual_start.is_on(self._load_cfg()):         # "Start local models myself": they wait for a person's Start
+            self.log.info("Start local models myself is on: no local model is started automatically")
+            return
         if not self.engine_exe():
             return
         for m in self.installed():
@@ -2080,26 +2291,31 @@ class LocalModels:
         that's still loading. Raises LocalModelError with an honest reason otherwise."""
         inst = self.find(model)
         if not inst:
-            raise LocalModelError(404, f"'{model}' isn't one of your local models. Add it on the Local device tab.")
+            raise LocalModelError(404, f"Model not found · `{model}` isn't one of your local models. Add it in the Local device tab.")
         s = self._server(inst.id)
-        if s.state in ("stopped", "failed") and not self.engine_exe():
+        by_hand = manual_start.is_on(self._load_cfg())      # "Start local models myself": a request never starts (or fetches the engine for) a stopped model
+        if s.state in ("stopped", "failed") and not self.engine_exe() and not by_hand:
             s = await self.start(inst.id)                    # the engine is missing: start fetching it, then wait or answer "still loading" as usual
+        if s.state == "stopped" and inst.id in self.guard_stops:
+            raise LocalModelError(503, gpu_guard.WORDS["answer"])      # at once, the same 503 as any stopped model: a route's backup takes over, SkyrimNet is not left waiting
+        if s.state == "stopped" and by_hand:
+            raise LocalModelError(503, manual_start.WORDS["refused"])
         if s.state == "stopped":
-            raise LocalModelError(503, f"{inst.model_name} is stopped. Start it from the dashboard's Local device tab.")
+            raise LocalModelError(503, f"Model stopped · `{inst.model_name}` is stopped. Start it in the Local device tab.")
         if s.state == "failed":
-            raise LocalModelError(503, f"{inst.model_name} isn't running: {s.message}")
+            raise LocalModelError(503, f"Model not running · `{inst.model_name}` isn't running: {s.message}.".replace("..", "."))
         if s.state == "starting":
             try:
                 await asyncio.wait_for(s.ready.wait(), timeout=REQUEST_WAIT_TIMEOUT)
             except asyncio.TimeoutError:
-                raise LocalModelError(503, f"{inst.model_name} is still loading. Try again in a moment.")
+                raise LocalModelError(503, f"Model still loading · `{inst.model_name}` is still loading. Try again in a moment.")
             if s.state == "failed":
-                raise LocalModelError(503, f"{inst.model_name} isn't running: {s.message}")
+                raise LocalModelError(503, f"Model not running · `{inst.model_name}` isn't running: {s.message}.".replace("..", "."))
             if s.state != "running":
-                raise LocalModelError(503, f"{inst.model_name} is stopped.")
+                raise LocalModelError(503, f"Model stopped · `{inst.model_name}` is stopped.")
         if s.proc and s.proc.returncode is not None:
             s.state, s.message = "failed", explain_failure(self._log_tail(s), s.proc.returncode)
-            raise LocalModelError(503, f"{inst.model_name} isn't running: {s.message}")
+            raise LocalModelError(503, f"Model not running · `{inst.model_name}` isn't running: {s.message}.".replace("..", "."))
         return f"http://127.0.0.1:{s.port}/v1"
 
     # ---- what the dashboard shows ----------------------------------------------------------
@@ -2110,8 +2326,36 @@ class LocalModels:
 
     async def snapshot(self) -> dict:
         gpu = await self.gpu()
-        ms = self.model_server
         gpus = {spec["id"]: await self.gpu_for(spec["id"]) for spec in CATALOG} if any(self._choice_for(spec["id"]) for spec in CATALOG) else {}
+        # Everything below looks at the models folder (a stat per file, the engine folder): on a drive that is not there or does not answer that waits for ever, so it
+        # is done on a worker with a time limit and the card gets a plain line instead of an endless "loading" (read_limit.py, 2026-11-20).
+        ok, snap = await read_limit.within("local-models-folder", lambda: self._snapshot_from_disk(gpu, gpus))
+        if ok:
+            return snap
+        return self._snapshot_unreadable(gpu, gpus)
+
+    def _snapshot_unreadable(self, gpu, gpus) -> dict:
+        """The card without anything read from the models folder, and the line that says why (READ_FAILED_LINE)."""
+        ms = self.model_server
+        raw_peak, peak_day = skyrim_peak.figure(self._load_cfg())
+        peak = int(raw_peak) if raw_peak and not ms else None
+        catalog = []
+        for spec in CATALOG:
+            total = model_total_bytes(spec["files"])
+            j = self.jobs.get(f"model:{spec['id']}")
+            catalog.append({"id": spec["id"], "name": spec["name"], "blurb": spec["blurb"], "vision": spec["vision"], "sizeBytes": total, "sizeText": fmt_gb(total),
+                            "fit": fit_check(total, gpus.get(spec["id"], gpu), reserve_skyrim=not ms, skyrim_peak_mb=peak),
+                            "fitWhy": fit_why(total, gpus.get(spec["id"], gpu), peak) if not ms else "",
+                            "installed": False, "kept": False, "download": j.to_json() if j else None, "update": False})
+        folder = str(self.folder) if self.folder else None
+        return {"supported": platform_supported(), "modelServer": ms, "hasGame": self.HAS_GAME, "skyrimPeakMb": peak, "skyrimPeakDay": peak_day if peak else None,
+                "folder": folder, "skipped": self.skipped(), "gpu": gpu.to_json() if gpu else None, "gpuNote": self.gpu_note,
+                "engine": {"installed": False, "kind": None, "build": None, "pinnedBuild": LLAMA_CPP_BUILD, "removable": False, "diskBytes": 0, "modelsBytes": 0,
+                           "options": engine_options(gpu), "download": None},
+                "catalog": catalog, "installed": [], "readFailed": READ_FAILED_LINE.format(path=folder or "the models folder")}
+
+    def _snapshot_from_disk(self, gpu, gpus) -> dict:
+        ms = self.model_server
         raw_peak, peak_day = skyrim_peak.figure(self._load_cfg())
         peak = int(raw_peak) if raw_peak and not ms else None
         eng_cfg = self._cfg().get("engine") or {}
@@ -2137,7 +2381,7 @@ class LocalModels:
             ready.append({"id": m.id, "name": m.name, "vision": m.vision, "modelName": m.model_name,
                           "sizeText": fmt_gb(m.size), "state": state, "message": message, "custom": m.custom,
                           "engineWait": bool(self.servers.get(m.id) and self.servers[m.id].engine_wait),
-                          "guardNote": self.guard_note(m.id, state),
+                          "guardNote": self.guard_note(m.id, state), "guardWait": self.guard_wait(m.id, state),
                           "gpuNote": self.gpu_notes.get(m.id, ""), "engineNote": self.engine_notes.get(m.id, ""), "gpuCard": self.gpu_cards.get(m.id),
                           "started": (self.servers.get(m.id).started if self.servers.get(m.id) and state == "running" else None)})
         return {
@@ -2150,7 +2394,7 @@ class LocalModels:
                 "installed": bool(exe), "kind": eng_cfg.get("kind") if exe else None,
                 "build": eng_cfg.get("build") if exe else None, "pinnedBuild": LLAMA_CPP_BUILD,
                 "removable": self.engine_removable(), "diskBytes": self.engine_disk_bytes(), "modelsBytes": self.models_disk_bytes() if exe else 0,
-                "options": engine_options(gpu), "download": job.to_json() if job else self.paused_engine_json(),
+                "usedBy": self.engine_used_by(), "options": engine_options(gpu), "download": job.to_json() if job else self.paused_engine_json(),
             },
             "catalog": catalog,
             "installed": ready,

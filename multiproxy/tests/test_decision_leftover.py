@@ -55,7 +55,7 @@ def test_when_it_cannot_be_told_which_program_it_is_nothing_is_stopped_and_it_sa
     write_pid(engine, p.pid)
     with pytest.raises(de.DecisionError) as e:
         asyncio.run(engine.stop())
-    assert "nothing was stopped" in e.value.message and p.poll() is None
+    assert "couldn't identify the decision model process" in e.value.message and p.poll() is None
 
 
 def test_an_engine_that_a_running_multiproxy_started_is_left_alone(tmp_path, procs, monkeypatch):

@@ -58,7 +58,7 @@ class TestRoutingToAPairedPc:
         await paired.set_enabled(False)
         r = await client.post("/v1/chat/completions", json=chat("den-pc/den-model"))
         assert r.status_code == 502
-        assert "isn't answering. Is that device on and running MultiProxy?" in r.json()["error"]["message"]
+        assert "isn't answering. Check that it's on and running MultiProxy." in r.json()["error"]["message"]
         assert proxy_module.remote_svc.get("den-pc").online is False
         entry = next(p for p in await proxy_module._dashboard_providers() if p["id"] == "remote")
         assert entry["state"] == "warn" and entry["testable"] is False
@@ -124,7 +124,7 @@ class TestRoutingToYourOwnAiServer:
         await self._add(proxy_module, own_server)
         await own_server["runner"].cleanup()
         r = await client.post("/v1/chat/completions", json=chat("den-llama/qwen-32b"))
-        assert r.status_code == 502 and "Is that AI server running?" in r.json()["error"]["message"]
+        assert r.status_code == 502 and "Check that its AI server is running." in r.json()["error"]["message"]
         assert proxy_module.remote_svc.get("den-llama").online is False
 
     async def test_it_is_not_misread_as_the_removed_openrouter_route(self, own_server, client, proxy_module):
@@ -180,7 +180,7 @@ class TestRoutes:
         ok = await client.post("/config/other-pcs/servers/add-multiproxy", json={"address": f"127.0.0.1:{door.port}", "code": door.code, "nickname": "den-pc"})
         assert ok.json() == {"status": "added", "id": "den-pc"}
         bad = await client.post("/config/other-pcs/servers/add-multiproxy", json={"address": f"127.0.0.1:{door.port}", "code": "WRONG1", "nickname": "other"})
-        assert bad.status_code == 403 and "code doesn't match" in bad.json()["detail"]
+        assert bad.status_code == 403 and "Code doesn't match" in bad.json()["detail"]
         await client.post("/config/other-pcs/servers/remove", json={"id": "den-pc"})
         assert proxy_module.remote_svc.all() == []
 

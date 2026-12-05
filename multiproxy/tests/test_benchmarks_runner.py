@@ -104,7 +104,7 @@ def test_timeout_is_counted_apart(env):
     svc = run(go(env, body))
     folder = only_run(env["base"])
     m = bs.read_manifest(folder)
-    assert m["status"] == "failed" and "too many requests failed" in m["reason"]
+    assert m["status"] == "failed" and "Too many failed requests · Level" in m["reason"] and "too many requests failed" in m["reason"]
     rows = read_rows(folder, bs.REQUESTS)
     assert rows and all(r["status"] == "timeout" for r in rows)
     summary = json.loads((folder / bs.SUMMARY).read_text(encoding="utf-8"))["levels"]["1"]
@@ -191,7 +191,7 @@ def test_an_engine_that_dies_fails_the_step_and_the_run_carries_on(env):
     svc = run(go(env, plan_body([env["model"], env["model"]], requests_per_level=5)))
     runs = sorted((bs.read_manifest(p) for p in env["base"].iterdir() if p.is_dir()), key=lambda m: m["model_index"])
     assert [m["status"] for m in runs] == ["failed", "completed"]
-    assert "The engine stopped" in runs[0]["reason"] and "out of memory" in runs[0]["reason"]
+    assert "Engine stopped" in runs[0]["reason"] and "out of memory" in runs[0]["reason"]
     assert [r["status"] for r in svc.status()["runs"]] == ["failed", "completed"]
 
 
@@ -282,7 +282,7 @@ def test_missing_file_is_refused_at_start_not_only_in_the_plan(env):
     run(main())
     gone = write_model(env["tmp"], "gone.gguf")
     os.remove(gone)
-    assert br.REFUSE_MISSING.format(name="gone.gguf") == "A model file is missing: gone.gguf."
+    assert br.REFUSE_MISSING.format(name="gone.gguf") == "File not found · Model file is missing: `gone.gguf`."
 
 
 def test_takeover_handshake_unloads_only_what_multiproxy_loaded(env):
@@ -511,7 +511,7 @@ def test_failed_checks_keep_the_request_and_the_line_the_model_wrote(env):
     assert checks["tags"]["passed"] == 0 and checks["format"]["passed"] == 0 and checks["length"]["passed"] == 0 and checks["choice"]["passed"] == 0
     f = checks["tags"]["failures"][0]
     assert f["request_id"].startswith("r1-") and f["line"].startswith("Sure thing, traveller.") and f["prompt_id"].startswith(("dialogue-", "roleplay-")) and "<internal_thought>" in f["why"]
-    assert checks["length"]["failures"][0]["why"] == "it ran into the output limit" and len(checks["length"]["failures"]) == 18
+    assert checks["length"]["failures"][0]["why"] == "Hit output limit" and len(checks["length"]["failures"]) == 18
     row = [r for r in read_rows(folder, bs.REQUESTS) if not r["warmup"]][0]
     assert row["answer"].startswith("Sure thing")                                                  # kept in every request row, and in the CSV export
     assert "answer" in bs.requests_csv(env["base"], folder.name).splitlines()[0]
@@ -542,7 +542,7 @@ def test_an_error_in_the_sustained_run_makes_it_failed_with_the_reason(env):
     run(go(env, plan_body([env["model"]], levels=[4], requests_per_level=3, sustained=True, sustained_s=3)))
     m = bs.read_manifest(only_run(env["base"]))
     s = json.loads((only_run(env["base"]) / bs.SUMMARY).read_text(encoding="utf-8"))["sustained"]
-    assert s["status"] == "failed" and "a request error" in s["reason"] and s["rule"]["duration_s"] == 3
+    assert s["status"] == "failed" and "A request error" in s["reason"] and s["rule"]["duration_s"] == 3
     assert m["status"] == "completed"                                                              # the run goes on to unload; the sustained result says what happened
 
 

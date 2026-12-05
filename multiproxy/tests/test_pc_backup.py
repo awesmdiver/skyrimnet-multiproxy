@@ -229,7 +229,7 @@ class TestWhenItDropsMidStream:
         status, events = await sse(env.client, body(stream=True))
         assert status == 200
         assert words(events).startswith("Hello"), "the words that already went back stand"
-        assert events[-1] != "[DONE]" and json.loads(events[-1])["error"]["message"] == "den-pc stopped answering partway."
+        assert events[-1] != "[DONE]" and json.loads(events[-1])["error"]["message"] == "Stopped answering mid-reply · `den-pc` stopped answering partway through."
         assert env.lms.chat_calls == [], "the backup never saw this one: two models in one line would be garbage"
         assert env.remote.online is False
         env.pc.mode = "ok"
@@ -271,7 +271,7 @@ class TestSwitchOff:
         set_backup(env, model="den-pc/m1")
         assert env.pm._backup_model() is None
         r = await env.client.post("/config/other-pcs/backup", json={"enabled": True, "model": "den-pc/m1"})
-        assert r.status_code == 400 and r.json()["detail"] == "Pick a model on this device or in the cloud, not one on another device."
+        assert r.status_code == 400 and r.json()["detail"] == "Pick a closer backup · Choose a model on this device or in the cloud, not on another device."
 
     async def test_models_that_are_not_on_the_pc_are_unaffected_by_the_backup(self, env):
         set_backup(env)

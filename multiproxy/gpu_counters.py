@@ -3,8 +3,11 @@
 Why this exists (the review in docs/roadmap/ideas-from-gputaskman.md):
   * `typeperf` takes counter names in the Windows display language, so on a Russian, Chinese, German... Windows it found nothing. `PdhAddEnglishCounterW` takes the English
     names on any language.
-  * `Dedicated Usage` / `Shared Usage` count every allocation a program can SEE, including surfaces shared from other programs (the desktop read more than the whole card).
-    `Local Usage` / `Non Local Usage` count what is CHARGED to each program and add up to the card. Those come first; the older pair is only the fallback.
+  * Neither of Windows' two per-program counters is right for every program (measured; TECHNICAL.md, "Which per-program memory counter"):
+    - `Dedicated Usage` counts memory shared between programs once in EACH of them, so the desktop (which sees every window) can read more than the whole card.
+    - `Local Usage` stayed near what the desktop really holds, but left out about 8 GB that was the game's (closing the game freed what `Dedicated Usage` had said).
+    So a program that makes its own memory (the game, our model and voice engines) is read from `Dedicated Usage` when that reading is possible (`own_mb`), and every other program
+    from `Local Usage`. `Non Local Usage` comes before `Shared Usage` for main memory.
   * One open query, read as often as needed: no program started per reading.
 
 A counter that cannot be added or read is ABSENT (None), never zero.
@@ -49,6 +52,7 @@ from typing import Callable, Optional
 log = logging.getLogger("multiproxy.gpu_counters")
 
 MIB = 1024 * 1024
+OWN_SLACK_MB = 256                    # how far a program may read past what is in use on the card before that is impossible (the two are read a moment apart)
 PDH_FMT_DOUBLE = 0x00000200
 PDH_FMT_NOCAP100 = 0x00008000
 PDH_MORE_DATA = 0x800007D2
@@ -56,6 +60,7 @@ PDH_MORE_DATA = 0x800007D2
 # What each reading is called, and the English counter paths to try in order (first one the Windows build has wins).
 COUNTERS = {
     "dedicated": (r"\GPU Process Memory(*)\Local Usage", r"\GPU Process Memory(*)\Dedicated Usage"),
+    "every": (r"\GPU Process Memory(*)\Dedicated Usage",),     # all a program holds or has open on the card: used for the programs that make their own memory (`own_mb`)
     "shared": (r"\GPU Process Memory(*)\Non Local Usage", r"\GPU Process Memory(*)\Shared Usage"),
     "committed": (r"\GPU Process Memory(*)\Total Committed",),
     "engine": (r"\GPU Engine(*)\Utilization Percentage",),
@@ -162,6 +167,7 @@ class ProcGpu:
     dedicated: Optional[float] = None                 # bytes charged to this program in the card's own memory ("Local Usage")
     shared: Optional[float] = None                    # bytes charged to it in main memory used by the card ("Non Local Usage")
     committed: Optional[float] = None
+    every: Optional[float] = None                     # bytes of "Dedicated Usage": memory shared between programs is in each one's figure
     engines: dict = field(default_factory=dict)       # engine kind -> utilisation %
 
     @property
@@ -208,7 +214,7 @@ class GpuCounters:
             def proc(luid: int, pid: int) -> ProcGpu:
                 return snap.procs.setdefault(luid, {}).setdefault(pid, ProcGpu())
 
-            for attr in ("dedicated", "shared", "committed"):
+            for attr in ("dedicated", "every", "shared", "committed"):
                 h = self._handles.get(attr)
                 if h is None:
                     continue
@@ -263,13 +269,40 @@ def match_adapter(snap: Snapshot, card_used_mb: Optional[float] = None, card_lui
     return max(luids, key=lambda l: sum((p.dedicated or 0.0) for p in snap.procs.get(l, {}).values()))
 
 
-def programs_of(snap: Snapshot, luid: Optional[int]) -> dict:
-    """`{pid: {"dedicated_mb": int or None, "shared_mb": int or None, "gpu_pct": float or None}}` for one adapter."""
+def _mb(nbytes: Optional[float]) -> Optional[int]:
+    return None if nbytes is None else int(nbytes / MIB)
+
+
+def in_use_mb(snap: Snapshot, luid: Optional[int], card_used_mb: Optional[float] = None) -> Optional[float]:
+    """What is in use on the card: the higher of the adapter's own figure (read in the same sample as the programs) and what the card itself said; None when neither is known."""
+    a = snap.adapters.get(luid) or {}
+    known = [v for v in (None if a.get("dedicated") is None else a["dedicated"] / MIB, card_used_mb) if v is not None]
+    return max(known) if known else None
+
+
+def own_mb(charged: Optional[int], every: Optional[int], in_use: Optional[float]) -> Optional[int]:
+    """The card memory of a program that makes its own (the game, an engine): `every` ("Dedicated Usage") when it is possible, never less than `charged` ("Local Usage").
+    No program holds more than is in use on the whole card: such a reading, or one there is nothing to check against, is ignored and `charged` stands."""
+    if every is None or in_use is None or every > in_use + OWN_SLACK_MB:
+        return charged
+    return every if charged is None else max(every, charged)
+
+
+def programs_of(snap: Snapshot, luid: Optional[int], card_used_mb: Optional[float] = None, owners=()) -> dict:
+    """`{pid: {"dedicated_mb", "own_mb", "shared_mb" (int or None), "gpu_pct" (float or None)}}` for one adapter. `dedicated_mb` is what Windows charges to the program ("Local Usage"):
+    the figure for any program. `own_mb` is the figure for a program that makes its own memory (the function `own_mb`). `owners`: the pids that will be drawn from `own_mb` side by
+    side; if together they pass what is in use, something is counted twice, and each of them goes back to the charged figure."""
     if luid is None:
         return {}
+    in_use = in_use_mb(snap, luid, card_used_mb)
     out = {}
     for pid, p in snap.procs.get(luid, {}).items():
-        out[pid] = {"dedicated_mb": None if p.dedicated is None else int(p.dedicated / MIB), "shared_mb": None if p.shared is None else int(p.shared / MIB), "gpu_pct": p.gpu_pct}
+        charged = _mb(p.dedicated)
+        out[pid] = {"dedicated_mb": charged, "own_mb": own_mb(charged, _mb(p.every), in_use), "shared_mb": _mb(p.shared), "gpu_pct": p.gpu_pct}
+    mine = [out[p] for p in owners if p in out]
+    if in_use is not None and sum(v["own_mb"] or 0 for v in mine) > in_use + OWN_SLACK_MB:
+        for v in mine:
+            v["own_mb"] = v["dedicated_mb"]
     return out
 
 
@@ -325,12 +358,12 @@ def read_snapshot() -> Optional[Snapshot]:
         return None
 
 
-def read_programs(card_used_mb: Optional[float] = None, card_luid: Optional[int] = None) -> Optional[dict]:
-    """Every program on the card the page uses: `{pid: {"dedicated_mb", "shared_mb", "gpu_pct"}}`; None when the counters cannot be read (no Windows, no counters)."""
+def read_programs(card_used_mb: Optional[float] = None, card_luid: Optional[int] = None, owners=()) -> Optional[dict]:
+    """Every program on the card the page uses (`programs_of`); None when the counters cannot be read (no Windows, no counters)."""
     snap = read_snapshot()
     if snap is None:
         return None
-    return programs_of(snap, match_adapter(snap, card_used_mb, card_luid))
+    return programs_of(snap, match_adapter(snap, card_used_mb, card_luid), card_used_mb, owners)
 
 
 def adapter_used_mb(card_luid: Optional[int]) -> Optional[int]:
@@ -342,19 +375,35 @@ def adapter_used_mb(card_luid: Optional[int]) -> Optional[int]:
     return None if not a or a.get("dedicated") is None else int(a["dedicated"] / MIB)
 
 
+def engines_mb(pids: list, card_luid: Optional[int] = None) -> Optional[dict]:
+    """`{pid: MB}` held on ONE card by programs that make their own memory (our engines). A program listed only on another card gives 0; one the counters do not list at all
+    is left out (unknown, never 0). None when the counters cannot be read."""
+    snap = read_snapshot()
+    if snap is None:
+        return None
+    luid = match_adapter(snap, None, card_luid)
+    here = programs_of(snap, luid, None, owners=pids)
+    out = {}
+    for pid in pids:
+        if pid in here:
+            if here[pid]["own_mb"] is not None:
+                out[pid] = here[pid]["own_mb"]
+        elif any(pid in procs for procs in snap.procs.values()):
+            out[pid] = 0
+    return out
+
+
 def read_pid(pid: int) -> Optional[dict]:
     """One program's figures on the adapter where it holds the most; None when it is not listed or the counters cannot be read."""
     snap = read_snapshot()
     if snap is None:
         return None
-    best = None
+    best = best_luid = None
     for luid, procs in snap.procs.items():
         p = procs.get(int(pid))
         if p is not None and (best is None or (p.dedicated or 0.0) > (best.dedicated or 0.0)):
-            best = p
-    if best is None:
-        return None
-    return {"dedicated_mb": None if best.dedicated is None else int(best.dedicated / MIB), "shared_mb": None if best.shared is None else int(best.shared / MIB), "gpu_pct": best.gpu_pct}
+            best, best_luid = p, luid
+    return None if best is None else programs_of(snap, best_luid)[int(pid)]
 
 
 def process_names() -> dict:

@@ -17,7 +17,7 @@ def _card(html: str) -> str:
 def test_the_claude_only_details_are_gone(test_client):
     card = _card(test_client.get("/").text)
     for gone in ("Template", "Default model", "Claude CLI", "bytes", "grid4", "Endpoint"):
-        card = card.replace("API Endpoint", "")      # (SkyrimNet's own field name, quoted in the hint under each address)
+        card = card.replace("API Endpoint", "").replace("Default model name<", "")      # (SkyrimNet's own field name, quoted in the hint under each address; the multiproxy/<task> row since #711 is not Claude's)
         assert gone not in card, gone
 
 
@@ -29,8 +29,8 @@ def test_start_here_steps_come_first_then_the_address(proxy_module, test_client)
         "Pick a provider below that you already pay for or have a key for.",
         "Paste your key and click Save (or Sign in).",
         "Wait for the dot next to its name to turn green.",
-        "Copy a model name from the list.",
-        "Paste the model name and MultiProxy\u2019s address into SkyrimNet.",
+        "Press Use model next to the model you want.",
+        "Set SkyrimNet up once: Settings has the address and the steps.",
     ]
     assert "/v1/chat/completions" in card and ">Copy</button>" in card
 
@@ -53,7 +53,7 @@ def test_mod_not_detected_stays_with_a_question_mark_that_explains_it_and_opens_
 def test_the_mismatch_warning_says_what_to_do(proxy_module, test_client):
     with patch.object(proxy_module, "PLUGIN_VERSION", "2.5.0"), patch.object(proxy_module, "PROXY_VERSION", "3.0.0"):
         card = _card(test_client.get("/").text)
-    assert 'class="version-mismatch"' in card and "MultiProxy and the Skyrim mod versions do not match. Please update both." in card
+    assert 'version-mismatch' in card and '<b class="mp-wl-lead">Mod version mismatch</b>' in card and "MultiProxy and the Skyrim mod versions don&#39;t match. Update both." in card
 
 
 def test_the_default_model_now_lives_on_claudes_panel(proxy_module):

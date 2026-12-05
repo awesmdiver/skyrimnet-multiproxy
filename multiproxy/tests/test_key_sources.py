@@ -57,8 +57,8 @@ class TestThePicker:
 
     def test_the_page_and_get_started_know_them(self, test_client):
         html = test_client.get("/").text
-        assert "'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq']" in html                 # they get the same "Start here" steps as every key provider
-        assert "ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq']" in html
+        assert "'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld']" in html                 # they get the same "Start here" steps as every key provider
+        assert "ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld']" in html
         assert "Cloudflare, Mistral and Groq, which have a small free allowance" in html
 
     def test_every_one_has_a_help_page(self):

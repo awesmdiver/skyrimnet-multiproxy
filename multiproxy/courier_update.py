@@ -46,14 +46,14 @@ SPACE_MARGIN_BYTES = 64 * 1024 ** 2
 
 # What the API says for each wire code (the main device shows its own short line for each; these are for the device's own side and for a person reading the answer).
 MESSAGES = {
-    "bad_signature": "The update file isn't trusted.",
-    "not_newer": "This Courier is already on that build or newer.",
-    "bad_package": "The update file is damaged or isn't a Courier update.",
-    "busy": "This device is busy.",
-    "no_space": "There isn't enough disk space for the update.",
-    "runtime_changed": "This update needs a manual install.",
-    "update_failed": "The update didn't go through.",
-    "rolled_back": "The update didn't start, so the old Courier was put back.",
+    "bad_signature": "Update file not trusted · The update file isn't trusted.",
+    "not_newer": "Already up to date · This Courier is already on that build or newer.",
+    "bad_package": "Update file damaged · The file is damaged or isn't a Courier update.",
+    "busy": "Device is busy",
+    "no_space": "Not enough disk space · There isn't enough free space for the update.",
+    "runtime_changed": "Manual update needed · This update needs to be installed manually on that device.",
+    "update_failed": "Update didn't go through · The update couldn't be completed.",
+    "rolled_back": "Update rolled back · The update didn't start, so the previous Courier was restored.",
 }
 STATUS = {"bad_signature": 422, "not_newer": 409, "bad_package": 422, "busy": 409, "no_space": 507, "runtime_changed": 409, "update_failed": 409, "rolled_back": 409}
 

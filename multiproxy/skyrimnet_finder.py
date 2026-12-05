@@ -131,8 +131,9 @@ def resolve(skyrim_path: str, pick: str = "") -> Optional[str]:
 # Every word of the "Where is your SkyrimNet folder?" question, in one place (Settings and Get started both use it; the design side swaps them here).
 WORDS = {
     "ask": "Where is your SkyrimNet folder?",
+    "askLead": "SkyrimNet folder needed",          # Gemini's lead-in for the warning line that asks it (2026-12-04)
     "browse": "Browse…",
     "hint": "Using Mod Organizer 2? Pick your MO2 folder (the one that holds your mods).",
     "found": "Found SkyrimNet in {folder}",
-    "none": "That folder does not hold SkyrimNet. Pick another.",
+    "none": "Not a SkyrimNet folder · That folder doesn't hold SkyrimNet. Pick another.",
 }

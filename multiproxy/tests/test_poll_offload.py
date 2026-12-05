@@ -423,12 +423,12 @@ class TestSpeedsPageTimer:
           console.log(JSON.stringify([a, b, c]));""")
         first, second = out.splitlines()
         assert json.loads(first) == [""] * 6
-        assert json.loads(second) == ["none|", "block|MultiProxy's own time: median 4.0 ms", "none|"]
+        assert json.loads(second) == ["none|", "inline-flex|MultiProxy's own time: median 4.0 ms", "none|"]
 
     def test_the_page_has_the_line_under_the_range_chooser_and_fetchSpeeds_draws_it(self, test_client, proxy_module):
         html = test_client.get("/").text
-        assert 'id="ownTimeLine"' in html and html.index('id="rangePicker"') < html.index('id="ownTimeLine"') < html.index('id="speedsByModelView"')
-        assert "renderOwnTime(data.ownTime);" in proxy_module._SPEEDS_V2_JS
+        assert 'id="ownTimeLine"' in html and html.index('speedViewToggle') < html.index('id="ownTimeLine"') < html.index('id="rangePicker"') < html.index('id="speedsByModelView"')
+        assert "renderOwnTime(currentSpeedRange === 'hour' ? null : data.ownTime);" in proxy_module._SPEEDS_V2_JS
 
     def test_the_timer_runs_only_while_the_speeds_tab_is_visible(self, proxy_module):
         out = run_node(proxy_module, """
@@ -470,16 +470,16 @@ class TestSpeedsPageTimer:
           })();""")
         assert json.loads(out) == [1, 2]
 
-    def test_the_by_job_and_time_views_join_the_round_only_when_shown(self, proxy_module):
+    def test_the_by_task_view_joins_the_round_only_when_shown(self, proxy_module):
         out = run_node(proxy_module, """
           speedsTabLoaded = true; $('paneSpeeds').style.display = 'block';
           const calls = [];
-          fetchSpeedPcs = async () => {}; fetchSpeeds = async () => {}; fetchHealth = async () => {};
-          fetchByRole = async () => { calls.push('role'); }; fetchTime = async () => { calls.push('time'); };
-          byRoleLoaded = true; $('speedsByRoleView').style.display = 'block'; $('speedsTimeView').style.display = 'none';
-          (async () => { await speedsRound(); $('speedsByRoleView').style.display = 'none'; $('speedsTimeView').style.display = 'block'; await speedsRound();
+          fetchSpeedPcs = async () => {}; fetchSpeeds = async () => {};
+          fetchByRole = async () => { calls.push('role'); };
+          byRoleLoaded = true; $('speedsByRoleView').style.display = 'none';
+          (async () => { await speedsRound(); $('speedsByRoleView').style.display = 'block'; await speedsRound();
             console.log(JSON.stringify(calls)); })();""")
-        assert json.loads(out) == ["role", "time"]
+        assert json.loads(out) == ["role"]
 
 
 def js_of(module_name: str, const: str) -> str:
@@ -488,9 +488,9 @@ def js_of(module_name: str, const: str) -> str:
 
 class TestOtherPageTimersRespectAHiddenBrowserTab:
     @pytest.mark.parametrize("module,const,needle", [
-        ("routing_ui", "ROUTING_JS", "if (rtLoading || rtBusy || document.hidden) return;"),
-        ("voice_ui", "VOICE_JS", "if (vcLoading || document.hidden) return;"),
-        ("decision_ui", "DECISION_JS", "if (dcLoading || document.hidden) return;"),
+        ("routing_map_ui", "JS", "if ((fm.loading && !now) || (!now && (document.hidden || !fmPaneShown()))) return;"),
+        ("voice_ui", "VOICE_JS", "if (vcLoading || (document.hidden && vcOv)) return;"),
+        ("decision_ui", "DECISION_JS", "if (dcLoading || (document.hidden && dcSt)) return;"),
         ("other_pcs_ui", "OTHER_PCS_JS", "if (!document.hidden) await opRefresh(false);"),
         ("local_models_ui", "LOCAL_MODELS_JS", "if (document.hidden) { lmSchedule(); return; }"),
         ("local_models_ui", "LOCAL_MODELS_JS", "if (document.hidden) { memTimer = setTimeout(memRefresh, 3500); return; }"),
@@ -499,11 +499,11 @@ class TestOtherPageTimersRespectAHiddenBrowserTab:
     def test_each_poll_skips_its_request_while_the_browser_tab_is_hidden(self, module, const, needle):
         import importlib
         mod = importlib.import_module(module)
-        names = [n for n in dir(mod) if n.endswith("_JS") or n.isupper() and isinstance(getattr(mod, n), str)]
+        names = [n for n in dir(mod) if n.endswith("JS") or n.isupper() and isinstance(getattr(mod, n), str)]
         assert any(needle in getattr(mod, n) for n in names if isinstance(getattr(mod, n), str)), needle
 
     @pytest.mark.parametrize("module,needle", [
-        ("routing_ui", "if (!document.hidden && rtTimer) rtLoad();"),
+        ("routing_map_ui", "if (!document.hidden && fm.timer) fmLoad();"),
         ("voice_ui", "if (!document.hidden && vcTimer) vcLoad();"),
         ("decision_ui", "if (!document.hidden && dcTimer) dcLoad();"),
     ])

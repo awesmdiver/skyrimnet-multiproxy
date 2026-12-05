@@ -10,12 +10,15 @@ What it does, in order, for each installer:
   2. Program files: the real list, followed from what multiproxy.py / multiproxy_tray.py (or courier.py) import, plus the few data files they read. Nothing
      that holds a secret (config.json, courier.json, the ini, logs, the speed history) can ever be staged: the build refuses.
   3. A smoke test with the BUNDLED python (system Python hidden): every third-party and program module imports.
-  4. Inno Setup compiles the installer.
+  4. Inno Setup compiles the installer, from two staged folders that are checked file by file just before (scripts/packed_files.py): the program files, and a copy of
+     the saved bundled Python that holds only what it held when it was made. Anything added to the saved copy since is left behind.
 Plain-language failures: the build says what is missing and what to do, never a traceback.
 """
 import argparse
 import ast
+import datetime
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -29,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "launcher"))
 import build_launcher         # the small start programs (installer/launcher/): "SkyrimNet MultiProxy.exe" and "MultiProxy Courier.exe"
+import packed_files           # what may go into a package: the one check every build uses
 import courier_files          # THE list of the Courier's files (courier/courier-files.json), shared with the zip, the Linux package, the set-up script and the signer
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / ".cache"
@@ -43,11 +47,32 @@ EMBED_SHA256 = "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159
 NEVER = {"courier-signing-key.txt", "signin.dat", "config.json", "courier.json", "multiproxy.ini", "multiproxy.log", "proxy.ini", "proxy.log", "courier.log", "speed_history.db", "local_models_pids.json",
          "settings-location.txt", "install-info.json", "config.before-last-load.json"}
 
+class BuildError(Exception):
+    """A plain reason the build can't go on."""
+
+
+def check_sample_clips(folder: Path = None) -> None:
+    """A clip lying in the folder that neither list names (a leftover, a trial recording) stops the build instead of being packed."""
+    def strings(v):
+        if isinstance(v, str):
+            yield v
+        else:
+            for x in (v.values() if isinstance(v, dict) else v if isinstance(v, list) else []):
+                yield from strings(x)
+    folder = folder or ROOT / "voice-samples"
+    clips = sorted(folder.glob("audio/*.ogg")) + sorted(folder.glob("references/*.wav"))
+    named = {Path(s).name for j in ("samples.json", "references/references.json") for s in strings(json.loads((folder / j).read_text(encoding="utf-8")))}
+    stray = [p.relative_to(folder.parent).as_posix() for p in clips if p.name not in named]
+    if stray:
+        raise BuildError(f"These sound clips are named in neither samples.json nor references.json, so they should not be packed: {packed_files.listed(stray)}. "
+                         "Move them out of the folder, or add them to the list.")
+
+
 def voice_sample_data() -> dict:
     """The Which voice? pop-up's bundled clips (voice-samples/: the OGG files, samples.json, SAMPLES-LICENSE.md), as the same source -> name map the data lists use.
     They go in the Windows installer and the Linux MultiProxy package; the Courier's lists never name them (a spare PC does not show the pop-up)."""
     folder = ROOT / "voice-samples"
-    files = sorted(folder.glob("audio/*.ogg")) + [folder / "samples.json", folder / "SAMPLES-LICENSE.md"]
+    files = sorted(folder.glob("audio/*.ogg")) + sorted(folder.glob("references/*.wav")) + [folder / "references" / "references.json", folder / "samples.json", folder / "SAMPLES-LICENSE.md"]
     return {p.relative_to(ROOT).as_posix(): p.relative_to(ROOT).as_posix() for p in files}
 
 
@@ -55,7 +80,7 @@ PRODUCTS = {
     "multiproxy": {
         "roots": ["multiproxy", "multiproxy_tray", "installer_helper"],
         "lock": "installer/locks/multiproxy.lock.txt",
-        "data": {"docs/help/help-content.md": "docs/help/help-content.md", "multiproxy.ini.example": "multiproxy.ini.example", "config.example.json": "config.example.json", "settings_presets.json": "settings_presets.json", "benchmarks/community-models.json": "benchmarks/community-models.json", "benchmarks/testset-v1.json": "benchmarks/testset-v1.json",
+        "data": {"docs/help/help-content.md": "docs/help/help-content.md", "multiproxy.ini.example": "multiproxy.ini.example", "config.example.json": "config.example.json", "settings_presets.json": "settings_presets.json", "benchmarks/community-models.json": "benchmarks/community-models.json", "benchmarks/testset-v1.json": "benchmarks/testset-v1.json", "benchmarks/testset-v2.json": "benchmarks/testset-v2.json",
                  "LICENSE": "LICENSE-proxy.txt", "THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md", "requirements.txt": "requirements.txt", "requirements-tray.txt": "requirements-tray.txt",
                  "installer/icons/multiproxy.ico": "multiproxy.ico", "installer/icons/app-icon.png": "app-icon.png", **voice_sample_data()},
         "smoke_modules": ["multiproxy", "multiproxy_tray", "installer_helper", "voice_wiring", "local_channel"],
@@ -73,10 +98,6 @@ PRODUCTS = {
         "iss": "courier.iss", "output": "MultiProxy-Courier-Setup-{version}",
     },
 }
-
-
-class BuildError(Exception):
-    """A plain reason the build can't go on."""
 
 
 def rmtree(path, ignore_errors: bool = False) -> None:
@@ -181,6 +202,24 @@ def check_courier_build(found, expected: int = None) -> None:
                          f"and put it at dist/MultiProxy-Courier-Update.zip, then build again.")
 
 
+def check_courier_files(package: Path, root: Path = ROOT) -> None:
+    """Stops the build when the signed Courier update has the right build number but was made from other code (the Courier's files changed after it was signed, and
+    COURIER_BUILD was not raised). Line endings don't count."""
+    sources = {n: n for n in courier_files.program()}
+    sources.update(courier_files.data())
+    with zipfile.ZipFile(package) as z:
+        inside = {i["name"] for i in json.loads(z.read("manifest.json"))["files"]} - {courier_files.STAMP_NAME}
+        differ = set(sources) ^ inside
+        for n in set(sources) & inside:
+            src = root / sources[n]
+            if not src.is_file() or src.read_bytes().replace(b"\r\n", b"\n") != z.read(n).replace(b"\r\n", b"\n"):
+                differ.add(n)
+    if differ:
+        raise BuildError(f"The signed Courier update ({package}) was not made from this code. These Courier files differ: {packed_files.listed(differ)}. "
+                         "For a release, raise COURIER_BUILD and sign again (docs/RELEASING-THE-COURIER.md). For a test build without a Courier update, "
+                         "move that file out of dist, then build again.")
+
+
 def carry_courier_update(dest: Path, source: Path = COURIER_UPDATE_SOURCE, required: bool = False) -> list:
     """Put the signed Courier update into a MultiProxy stage, after checking it with the very code the program uses (a bad file is never shipped). Returns the names added."""
     if not source.is_file():
@@ -194,6 +233,7 @@ def carry_courier_update(dest: Path, source: Path = COURIER_UPDATE_SOURCE, requi
     except update_verify.UpdateRejected as e:
         raise BuildError(f"The signed Courier update does not pass its own check ({e.code}); it was not added. Sign it again with the key courier_keys.py trusts.")
     check_courier_build(manifest.get("build"))
+    check_courier_files(source)
     target = dest / COURIER_UPDATE_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
@@ -204,6 +244,8 @@ def carry_courier_update(dest: Path, source: Path = COURIER_UPDATE_SOURCE, requi
 def stage_program(name: str, dest: Path) -> list:
     """Copy exactly the program files and data files into `dest` (emptied first). Returns the relative names."""
     product = PRODUCTS[name]
+    if name == "multiproxy":
+        check_sample_clips()
     if dest.exists():
         rmtree(dest)
     dest.mkdir(parents=True)
@@ -220,7 +262,7 @@ def stage_program(name: str, dest: Path) -> list:
     names = sorted(d for _, d in entries)
     if name == "multiproxy":
         sys.path.insert(0, str(ROOT))
-        names = sorted(names + carry_courier_update(dest, required=REQUIRE_COURIER_UPDATE))
+        names = sorted(names + carry_courier_update(dest, source=COURIER_UPDATE_SOURCE, required=REQUIRE_COURIER_UPDATE))
     if name in ("courier", "multiproxy"):        # the date and commit this build is from: the Courier shows it and sends it in its report (courier.read_built); MultiProxy shows it in
         sys.path.insert(0, str(ROOT / "scripts"))      # its tray menu, its About line and the first line of its log (build_info.py)
         from build_courier_package import STAMP_NAME, build_stamp
@@ -321,14 +363,61 @@ def runtime_is_pinned(dest: Path) -> bool:
         return False
 
 
+def runtime_list(dest: Path) -> Path:
+    """Where the list of a saved runtime's files is kept: outside the runtime's own folder, so it is never packed."""
+    return dest.parent / "runtime-lists" / f"{dest.name}.json"
+
+
+def record_runtime(dest: Path) -> None:
+    """Write down every file of a runtime that was just built: the only files a package may take from it."""
+    path = runtime_list(dest)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(packed_files.snapshot(dest), indent=0), encoding="utf-8")
+
+
+def recorded_files(dest: Path) -> dict:
+    """The list written for this runtime ({name: SHA-256}), or {} when there is none."""
+    try:
+        return json.loads(runtime_list(dest).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def runtime_is_intact(dest: Path) -> bool:
+    """A saved runtime is reused only when it has a list and every file on it is still there, unchanged. (Extra files don't matter here: they are never copied.)"""
+    expected = recorded_files(dest)
+    return bool(expected) and not packed_files.missing_or_changed(dest, expected)
+
+
+def stage_runtime(runtime: Path, dest: Path) -> Path:
+    """A fresh copy of the saved runtime holding exactly the files it was made with. What was added to the saved copy since stays there, and is named."""
+    if dest.exists():
+        rmtree(dest)
+    left = packed_files.copy_listed(runtime, dest, recorded_files(runtime))
+    if left:
+        say(f"  left out of the bundled Python, added to the saved copy after it was made ({len(left)}): {packed_files.listed(left)}")
+    return dest
+
+
+def check_stage(stage: Path, files: list, runtime_stage: Path, runtime: Path) -> None:
+    """The last look before packing: both staged folders hold exactly what they should."""
+    try:
+        packed_files.check_folder(stage, files, f"The staged program ({stage})")
+        packed_files.check_folder(runtime_stage, recorded_files(runtime), f"The staged bundled Python ({runtime_stage})")
+    except packed_files.Refused as e:
+        raise BuildError(str(e))
+
+
 def runtime_for(name: str) -> Path:
-    """The cached runtime for this product: rebuilt only when the pinned Python or the lock file's text changes."""
+    """The cached runtime for this product: rebuilt when the pinned Python or the lock file's text changes, or a file it was made with is gone or changed."""
     product = PRODUCTS[name]
     key = hashlib.sha256((EMBED_SHA256 + (ROOT / product["lock"]).read_text(encoding="utf-8")).encode()).hexdigest()[:12]
     dest = CACHE / f"runtime-{name}-{PY_VERSION}-{key}"
-    if not runtime_is_pinned(dest):
-        say(f"Building the bundled Python for {name} (first time, the lock file changed, or the cached one was not built from the pinned Python) ...")
+    if not (runtime_is_pinned(dest) and runtime_is_intact(dest)):
+        say(f"Building the bundled Python for {name} (first time, the lock file changed, or the saved copy can't be checked against what it was made with) ...")
+        runtime_list(dest).unlink(missing_ok=True)          # (a build that stops halfway must not leave a list behind)
         build_runtime(name, dest)
+        record_runtime(dest)
     return dest
 
 
@@ -377,12 +466,11 @@ def smoke_test(name: str, runtime: Path, stage: Path, modules: list) -> None:
         "    importlib.import_module(m)",
         "print('ok', sys.version.split()[0], len(third), 'packages', len(program), 'program modules')",
     ]) + "\n"
-    env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"), "PATH": str(box / "python"), "MULTIPROXY_SETTINGS_DIR": str(CACHE / "smoke-settings"),
-           "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"), "PATH": str(box / "python"), "MULTIPROXY_SETTINGS_DIR": str(CACHE / "smoke-settings")}
     (CACHE / "smoke-settings").mkdir(parents=True, exist_ok=True)
     # run a SCRIPT from the program folder, as the tray does with multiproxy.py (this is what the ".." in the runtime's path file is for)
     (box / "_smoke.py").write_text(code, encoding="utf-8")
-    res = run([str(box / "python" / "python.exe"), "_smoke.py"], cwd=str(box), env=env)
+    res = run([str(box / "python" / "python.exe"), "-B", "_smoke.py"], cwd=str(box), env=env)          # -B: its ._pth file makes it ignore PYTHONDONTWRITEBYTECODE
     rmtree(box, ignore_errors=True)
     if res.returncode != 0 or not res.stdout.startswith("ok"):
         raise BuildError("The bundled Python can't run the program (the smoke test failed):\n" + (res.stderr or res.stdout)[-2000:])
@@ -410,6 +498,38 @@ def find_mod_package(explicit: str = "") -> Path:
         raise BuildError("The Skyrim mod package (SkyrimNetMultiProxy.zip) isn't built yet. It comes from the public repo "
                          f"({repo}, in release-staging); build it there first, or pass --mod-package PATH to use one you have.")
     return found[-1]
+
+
+def mod_repo() -> Path:
+    """The Skyrim mod's repo (the public one): MULTIPROXY_PUBLIC_REPO, else a folder named skyrimnet-multiproxy beside this project or beside one of its parents
+    (a terminal's worktree sits a few folders down inside the project)."""
+    if os.environ.get("MULTIPROXY_PUBLIC_REPO"):
+        return Path(os.environ["MULTIPROXY_PUBLIC_REPO"])
+    for d in [ROOT, *ROOT.parents]:
+        cand = d.parent / "skyrimnet-multiproxy"
+        if (cand / ".git").exists():
+            return cand
+    return ROOT.parent / "skyrimnet-multiproxy"
+
+
+def check_mod_needed(src: str, repo: Path) -> tuple:
+    """MOD_NEEDED_VERSION, the oldest Skyrim mod MultiProxy still asks players to have, and MOD_NEEDED_COMMIT, the mod repo's commit it carries (multiproxy.py,
+    2026-12-04). Stops the build when the mod repo's origin/master has moved on and the two weren't raised, so players are asked to update the mod exactly when
+    its code changed (RELEASING.md). Returns (version, commit)."""
+    v = re.search(r'^MOD_NEEDED_VERSION\s*=\s*"([^"]+)"', src, re.M)
+    c = re.search(r'^MOD_NEEDED_COMMIT\s*=\s*"([0-9a-fA-F]{7,40})"', src, re.M)
+    if not (v and c):
+        raise BuildError("multiproxy.py does not state MOD_NEEDED_VERSION and MOD_NEEDED_COMMIT (the oldest Skyrim mod MultiProxy needs, and its commit).")
+    r = run(["git", "-C", str(repo), "rev-parse", "origin/master"])
+    if r.returncode != 0:
+        raise BuildError(f"The Skyrim mod's repo couldn't be read at {repo} (git rev-parse origin/master), so the build can't tell whether the mod changed. "
+                         "Set MULTIPROXY_PUBLIC_REPO to the skyrimnet-multiproxy folder.")
+    head = r.stdout.strip().lower()
+    if not head.startswith(c.group(1).lower()):
+        raise BuildError(f"The Skyrim mod's code changed: its repo's origin/master is {head[:7]}, but multiproxy.py records {c.group(1)[:7]} for MOD_NEEDED_VERSION "
+                         f"{v.group(1)}. Set MOD_NEEDED_VERSION to the version being built (its release number) and MOD_NEEDED_COMMIT to {head}, so players are "
+                         "asked to update the mod (RELEASING.md, \"The Skyrim mod\").")
+    return v.group(1), c.group(1)
 
 
 MOD_DLL = "SKSE/Plugins/SkyrimNetMultiProxy.dll"
@@ -486,6 +606,9 @@ def build(name: str, mod_package: str, iscc: str, out: Path) -> Path:
     product = PRODUCTS[name]
     version = read_version(product)
     say(f"== {name} {version}")
+    if name == "multiproxy":
+        needed, commit = check_mod_needed((ROOT / "multiproxy.py").read_text(encoding="utf-8"), mod_repo())
+        say(f"  Skyrim mod code unchanged since {needed} (mod repo {commit[:7]}): no mod update needed for players who have a {needed} mod")
     stage = STAGE / name
     files = stage_program(name, stage)
     try:
@@ -493,15 +616,16 @@ def build(name: str, mod_package: str, iscc: str, out: Path) -> Path:
     except build_launcher.LauncherError as e:
         raise BuildError(f"The start program couldn't be built. {e}\n(The program files are already staged in {stage}; a signed Courier update needs only those.)")
     say(f"  start program {start_exe.name} built ({start_exe.stat().st_size // 1024} KB)")
-    for junk in stage.rglob("__pycache__"):
-        rmtree(junk, ignore_errors=True)
     say(f"  {len(files)} program files staged")
-    runtime = runtime_for(name)
+    saved = runtime_for(name)
+    runtime = stage_runtime(saved, STAGE / f"{name}-python")
     osv_gate(runtime, SKIP_OSV)
     smoke_test(name, runtime, stage, product_modules(name))
     mod = find_mod_package(mod_package) if name == "multiproxy" else Path()
     if name == "multiproxy":
         check_mod_package(mod)
+        made = datetime.datetime.fromtimestamp(mod.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        say(f"  Skyrim mod package: {mod} (file dated {made}, SHA-256 {sha256_of(mod)[:16]}...). The build can't tell whether it is the newest one.")
     if name == "multiproxy" and mod.name != MOD_PACKAGE_NAME:
         # the installer ships it under the fixed name whatever the file on disk is called
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -509,6 +633,7 @@ def build(name: str, mod_package: str, iscc: str, out: Path) -> Path:
         named.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(mod, named)
         mod = named
+    check_stage(stage, files + [start_exe.name], runtime, saved)
     exe = compile_installer(name, version, stage, runtime, mod, find_iscc(iscc), out)
     say(f"  built {exe} ({exe.stat().st_size / 1e6:.1f} MB)")
     return exe

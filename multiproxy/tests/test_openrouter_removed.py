@@ -10,8 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-MESSAGE = ("MultiProxy doesn't connect to OpenRouter anymore. Point SkyrimNet at OpenRouter directly "
-           "for this model, or pick one of MultiProxy's providers.")
+MESSAGE = "OpenRouter not supported · MultiProxy no longer connects to OpenRouter. Point SkyrimNet at OpenRouter directly or pick a MultiProxy provider."
 
 
 class TestSlashNamesGetAClearError:
@@ -131,4 +130,4 @@ class TestJevDecisionOrder:
             "model": "typesafe/jev-1.13", "questions": {"q": {"type": "noul", "instructions": "?"}}, "state": {}})
         assert r.status_code == 500
         assert r.json()["error"]["message"] == (
-            "No TypeSafe key found, and no other AI is ready. Add a key on the dashboard.")
+            "TypeSafe key needed · No TypeSafe key found, and no other AI is ready. Add a key on the dashboard.")

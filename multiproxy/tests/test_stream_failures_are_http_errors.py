@@ -75,7 +75,7 @@ def test_a_missing_key_is_a_real_error_not_a_stream(proxy_module, test_client, p
         pytest.skip("Ollama without a key means the local daemon, which needs no key")
     r = _post(test_client, model)   # conftest leaves every key unset
     assert r.status_code == 500
-    assert "Add one on the Providers tab." in r.json()["error"]["message"]
+    assert "Add one in the Providers tab." in r.json()["error"]["message"]
     assert "data:" not in r.text
 
 
@@ -109,7 +109,7 @@ def test_claude_unavailable_is_a_real_503(proxy_module, test_client, monkeypatch
 def test_codex_not_installed_is_a_real_500(proxy_module, test_client):
     r = _post(test_client, "codex/gpt-5.5")   # conftest: no Codex CLI on PATH
     assert r.status_code == 500
-    assert "Codex isn't installed. Check Help to see how to install it." in r.json()["error"]["message"]
+    assert "Codex not installed · Check Help to see how to install it." in r.json()["error"]["message"]
     assert "data:" not in r.text
 
 
@@ -118,7 +118,7 @@ def test_codex_not_logged_in_is_a_real_401(proxy_module, test_client):
          patch.object(proxy_module, "_codex_logged_in", AsyncMock(return_value=False)):
         r = _post(test_client, "codex/gpt-5.5")
     assert r.status_code == 401
-    assert "not signed in to Codex" in r.json()["error"]["message"]
+    assert "aren't signed in to Codex" in r.json()["error"]["message"]
     assert "data:" not in r.text
 
 
@@ -134,7 +134,7 @@ def test_codex_failure_is_a_real_error(proxy_module, test_client):
 def test_antigravity_not_installed_is_a_real_500(proxy_module, test_client):
     r = _post(test_client, "geminicli/gemini-3.8-flash-low")   # conftest: no agy on PATH
     assert r.status_code == 500
-    assert "Google Antigravity is not installed" in r.json()["error"]["message"]
+    assert "Google Antigravity isn't installed" in r.json()["error"]["message"]
     assert "data:" not in r.text
 
 

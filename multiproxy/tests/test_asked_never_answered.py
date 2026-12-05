@@ -72,7 +72,7 @@ def test_a_model_with_only_failures_gets_a_card_by_the_colour_rules(tracking):
     recent, baseline = speed_queries.health_rows(tracking.SPEED_HISTORY_DB, time.time(), 3600, tracking._V2_ROW_COLUMNS)
     fails = speed_queries.hour_failures(tracking.SPEED_HISTORY_DB, time.time(), 3600)
     alone = tracking._health_cards(recent, baseline, None, fails, {"dialogue": 1})[0]
-    assert (alone["verdict"], alone["level"], alone["title"], alone["why"]) == ("silent", "bad", "Not answering", "0 replies, 6 gave up waiting")
+    assert (alone["verdict"], alone["level"], alone["title"], alone["why"]) == ("silent", "bad", "No reply in time", "0 replies, SkyrimNet stopped waiting for 6")
     assert alone["model"] == "ollama/gemma" and alone["detail"] == ["Dialogue · longest wait 35 s"]
     covered = tracking._health_cards(recent, baseline, None, fails, {"dialogue": 2})[0]
     assert covered["level"] == "warn", "amber: the route has another AI to try"
@@ -100,12 +100,10 @@ def test_a_service_with_answers_and_one_silent_model_keeps_its_verdict_and_names
 def test_the_health_page_and_by_model_list_show_the_silent_model(tracking, test_client):
     _seed(tracking.SPEED_HISTORY_DB, "ollama/gemma", "Ollama", 0, 6)
     cards = test_client.get("/stats/speeds/health").json()["cards"]
-    assert [(c["provider"], c["title"], c["why"], c["model"]) for c in cards] == [("Ollama", "Not answering", "0 replies, 6 gave up waiting", "ollama/gemma")]
+    assert [(c["provider"], c["title"], c["why"], c["model"]) for c in cards] == [("Ollama", "No reply in time", "0 replies, SkyrimNet stopped waiting for 6", "ollama/gemma")]
     models = test_client.get("/stats/speeds?range=7d").json()["models"]
     row = next(m for m in models if m["model"] == "ollama/gemma")
-    assert row["v2"]["reliability"] == {"pct": 0, "level": "bad"} and row["v2"]["failure_line"] == "6 failed: 6 gave up waiting"
-    page = test_client.get("/").text
-    assert "c.detail" in page and "Some of its requests failed" in page
+    assert row["v2"]["reliability"] == {"pct": 0, "level": "bad"} and row["v2"]["failure_line"] == "SkyrimNet stopped waiting for 6"
 
 
 # ---- the Overview ----
@@ -122,7 +120,7 @@ def _overview(rows, ais):
 
 OLLAMA = {"key": "provider:Ollama", "pc": None, "name": "Ollama"}
 CLAUDE = {"key": "provider:Claude", "pc": None, "name": "Claude"}
-LINE = "Your NPCs might stay quiet: Ollama didn't answer 6 of 6 Dialogue requests in the last hour."
+LINE = "NPCs may stay quiet · `Ollama` missed 6 of 6 Dialogue requests in the last hour."
 
 
 def test_needs_a_look_names_a_dialogue_ai_that_failed_more_than_it_answered():
@@ -144,5 +142,5 @@ def test_a_dialogue_ai_that_answers_or_fails_rarely_adds_no_line():
 
 def test_the_routing_page_has_the_no_backup_line_only_for_a_single_failing_ai(tracking, test_client):
     page = test_client.get("/").text
-    assert "This route has no backup. Use + Add a model below to add one." in page
-    assert "st.ais.length === 1" in page and "only.worked < 80" in page
+    assert "No backup AI · This task has no backup. Use **+ Add model** to add one." in page
+    assert "editable && count === 1 && !!(c.m.trouble || c.m.resting || FM_DOWN.includes(c.m.state))" in page

@@ -19,7 +19,7 @@ import benchmarks_remote_collect as col
 import benchmarks_remote_plan as rp
 import benchmarks_store as bs
 import file_transfer
-import safe_paths
+import readable_json
 
 SPARE_MIN_BYTES = 2 * 1024 ** 3
 SPARE_FRACTION = 0.10
@@ -28,10 +28,10 @@ HEARTBEAT_S = 5.0
 ALREADY_THERE, TO_SEND = "already_there", "sent"
 
 # Said to the person (the page words them). Numbers are in GB.
-REFUSE_NO_ROOM_DEVICE = "{pc} doesn't have room: the models need {need} free (with some spare) and it has {have}."
-REFUSE_NO_ROOM_HERE = "This PC does not have enough space: it needs {need} free and only has {have}."
-REFUSE_SEND_STOPPED = "Couldn't send the models to {pc}: {why}"
-REFUSE_CANCELLED = "Sending to {pc} was cancelled."
+REFUSE_NO_ROOM_DEVICE = "Not enough disk space · `{pc}` needs {need} free (with some spare), and only has {have}."
+REFUSE_NO_ROOM_HERE = "Not enough disk space · This PC needs {need} free, and only has {have}."
+REFUSE_SEND_STOPPED = "Copy failed · Couldn't send the models to `{pc}`: {why}"
+REFUSE_CANCELLED = "Transfer cancelled · Sending to `{pc}` was cancelled."
 
 
 class SendRefused(Exception):
@@ -79,7 +79,7 @@ class SpeedBook:
         if not device_id or not bytes_per_s or bytes_per_s <= 0:
             return
         self.data[device_id] = {"bytes_per_s": float(bytes_per_s), "at": wall()}
-        safe_paths.write_private_json(self.path, self.data)
+        readable_json.write_private(self.path, self.data)
 
     def last(self, device_id: str) -> Optional[float]:
         v = (self.data.get(device_id) or {}).get("bytes_per_s")
@@ -185,7 +185,7 @@ async def send_job_models(client: "brc.BenchmarkClient", items: list, to_send: l
         raise SendRefused("cancelled", REFUSE_CANCELLED.format(pc=pc))
     except file_transfer.TransferError as e:
         await _stop_job(client)
-        raise SendRefused("send_failed", REFUSE_SEND_STOPPED.format(pc=pc, why=e.message), status=e.status)
+        raise SendRefused("send_failed", REFUSE_SEND_STOPPED.format(pc=pc, why=brc.details(e.message)), status=e.status)
     finally:
         beat.cancel()
     seconds = time.monotonic() - t0

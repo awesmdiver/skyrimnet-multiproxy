@@ -7,7 +7,7 @@ Two sources, both under the SkyrimNet folder MultiProxy already locates (`Data/S
      the newest wins). Dialogue is `llm.variant_default`; MultiProxy's own key for it is `dialogue`.
   2. Jobs other mods add: each mod's manifest, `config/plugins/<Mod>/manifest.yaml` (and `external/<author>.<mod>/settings/<Mod>.yaml`, where Beta 25 keeps them), with
      `plugin: {name, description}` and `variants: [{name, description}]`. SkyrimNet shows these by their raw name with a puzzle-piece mark.
-When the files can't be found or read, a built-in copy of SkyrimNet's own twelve names and descriptions as they are today is used (so the fallback mirrors SkyrimNet too)
+When the files can't be found or read, a built-in copy of SkyrimNet's own thirteen names and descriptions as they are today is used (so the fallback mirrors SkyrimNet too)
 and everything else is shown by its raw name. Files are re-read only when they change, and a problem with one is never fatal.
 """
 import glob
@@ -23,7 +23,7 @@ STATUS_BUILTIN = "a built-in copy of SkyrimNet's own names (SkyrimNet's files we
 OWN_KEY_FOR = {"default": "dialogue"}                      # SkyrimNet's table calls the Dialogue job "default"
 RECHECK_S = 5.0
 
-# SkyrimNet's own twelve jobs, copied word for word from its dashboard text table (Beta 26 rc2, 2026-10-02): the fallback when its files can't be read.
+# SkyrimNet's own thirteen jobs, copied word for word from its dashboard text table (Beta 26 rc2, 2026-10-02; Meta, Universal Translator and the new Vision - Quality re-read 2026-12-04): the fallback when its files can't be read.
 BUILTIN: dict = {
     'dialogue': ('Dialogue', "Primary model for NPC conversations and any task that doesn't override a variant."),
     'combat': ('Combat', 'Handles NPC dialogue and reactions during combat encounters.'),
@@ -32,13 +32,11 @@ BUILTIN: dict = {
     'memory': ('Memory', 'Processes events into long-term NPC memories with importance scoring.'),
     'gamemaster_evaluation': ('GameMaster', 'Evaluates scenes and decides when NPCs should speak or act.'),
     'action_evaluation': ('Action Evaluation', 'Determines which actions NPCs can take in response to events.'),
-    'meta': ('Meta', 'Quick classification and routing decisions. Uses a fast, cheap model.'),
-    'decisions': ('Decisions',
-                  'Typed choice questions (NPC mood, who speaks next, who you are addressing) answered with probabilities by a decision model. Its provider must '
-                  'have the Decisions or System One API style (the built-in OpenRouter (Decisions) uses your OpenRouter key). Sampling parameters do not apply. '
-                  'Turn each task on or off under Conversations.'),
+    'meta': ('Meta', "Analyzes conversation context and helps retrieve relevant memories. Also handles mood and speaker selection when Decisions isn't used."),          # (re-read 2026-12-04)
+    'decisions': ('Decisions', "Determines NPC mood, who speaks next, and which character you're addressing."),          # (SkyrimNet's new wording, re-read 2026-12-04)
     'vision': ('Vision', 'Analyzes screenshots for OmniSight object and scene descriptions.'),
-    'UniversalTranslator': ('Universal Translator', 'Applies speech pattern rules to transform NPC dialogue style.'),
+    'vision_quality': ('Vision - Quality', 'Describes OmniSight captures you take yourself (the capture hotkey and capture buttons) with a stronger model. Automatic background captures use Vision.'),          # (new in SkyrimNet, 2026-12-04)
+    'UniversalTranslator': ('Universal Translator', "Rewrites vanilla lines in a speech pattern or a character's spoken language, and translates recorded lines' subtitles the game has no official translation for."),          # (re-read 2026-12-04)
     'AgentDefault': ('AI Assistant', 'Tool-calling agent for dashboard tasks and automation.')}
 
 

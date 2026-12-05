@@ -8,12 +8,13 @@ answer; (2) every engine is stopped at the same time, each with its own limit; (
 Plain functions with the work passed in, so the tests drive it with stand-ins and no real engine or port.
 """
 import asyncio
+import json
 import time
 from typing import Awaitable, Callable, Optional
 
 RELEASE_LIMIT_SECONDS = 3         # letting go of a port is instant; this only stops one stuck step from holding the rest
 ENGINE_LIMIT_SECONDS = 30         # one engine's own limit (its stop already waits up to 15 s for the program to exit); the others do not wait for it
-CLOSING_REPLY = {"detail": "MultiProxy is closing."}
+CLOSING_REPLY = {"detail": "MultiProxy closing"}          # Gemini's words (2026-12-04): the lead-in alone
 
 
 async def _timed(what: str, work: Callable[[], Awaitable], limit: float, steps: list, log: Callable[[str], None]) -> None:
@@ -46,7 +47,7 @@ class ClosingGuard:
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "http" and self.is_closing():
-            body = b'{"detail":"MultiProxy is closing."}'
+            body = json.dumps(CLOSING_REPLY).encode()
             await send({"type": "http.response.start", "status": 503, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
                                                                                   (b"connection", b"close")]})
             await send({"type": "http.response.body", "body": body})

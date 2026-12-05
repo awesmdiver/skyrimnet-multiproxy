@@ -22,7 +22,7 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="Node isn't installed")
 CLAUDE = [
     ["claude-sonnet-5-5", "Sonnet 5.5", "The best mix of speed and smarts."],
     ["claude-opus-5-5", "Opus 5.5", "For complex tasks and hard work."],
-    ["claude-fable-5-1", "Fable 5.1", "For deep reasoning and multi-step tasks."],
+    ["claude-fable-5-1", "Fable 5.1", "For demanding reasoning and long-horizon agentic work."],
     ["claude-opus-5", "Opus 5", ""], ["claude-sonnet-5", "Sonnet 5", ""], ["claude-fable-5", "Fable 5", ""],
     ["claude-opus-4-8", "Opus 4.8", ""], ["claude-opus-4-7", "Opus 4.7", ""], ["claude-sonnet-4-6", "Sonnet 4.6", ""],
     ["claude-opus-4-6", "Opus 4.6", ""], ["claude-opus-4-5-20251101", "Opus 4.5", ""],
@@ -92,6 +92,7 @@ def _run(providers_rows: dict, extra: str = "") -> dict:
     """Runs the page's grouping script under Node and returns what it prints as JSON."""
     prelude = "global._escapeHtml = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\n"
     prelude += "global.jsq = s => String(s == null ? '' : s).replace(/[\\\\']/g, '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\n"   # (the page's own jsq, from local_models_ui: the Copy newest button passes an id through it)
+    prelude += "global.pgQuickSwitchOn = () => !!global.QS_ON;\n"           # (providers_page_ui.py's test: Classic use unless a test sets QS_ON; Copy newest is drawn only in Classic use)
     script = (prelude + mg.MODEL_GROUPS_LOGIC_JS + mg.MODEL_GROUPS_RENDER_JS +
               f"const DATA = {json.dumps(providers_rows)};\n" + extra)
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -296,7 +297,7 @@ def test_the_page_uses_the_shared_grouping_for_providers_and_codex(proxy_module,
     assert html.count("renderModelListHTML(") >= 3          # the generic panel + both Codex lists
     # the logic is defined before the first place the page renders a provider panel
     assert html.index("const openModelGroups") < html.index("selectProvider(setupHashProvider() || DEFAULT_PROVIDER")
-    assert 'codexModelRowHTML(m, active.id, inGroup)' in html
+    assert 'codexModelRowHTML(m, active.id, inGroup, isNewest)' in html
 
 
 def test_the_grouping_script_is_plain_strings_with_no_python_braces_to_escape():

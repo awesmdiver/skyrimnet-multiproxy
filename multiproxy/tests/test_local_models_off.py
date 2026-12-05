@@ -74,7 +74,7 @@ def _node(src: str):
 @needs_node
 def test_the_fit_dots_and_legend_are_hidden_when_on_and_back_when_off():
     lm = local_models_ui.LOCAL_MODELS_JS
-    part = lm[lm.index("function lmIcons"):lm.index("// Skyrim's busiest moment")]
+    part = lm[lm.index("function lmFitWords"):lm.index("// Skyrim's busiest moment")]
     src = (HARNESS + ESC + "\nfunction lmSkyrimPeakLine() { return '<p>peak</p>'; }\nlet lmState = null;\n" + part +
            "const m = { fit: 'too_big', vision: false };\nconst a = [lmIcons(m, false, { scope: 'this' }), lmLegend(false, {})];\n"
            "const b = [lmIcons(m, false, { modelsOff: true, scope: 'this' }), lmLegend(false, { modelsOff: true, scope: 'this' })];\n"
@@ -108,7 +108,7 @@ def test_the_settings_switch_asks_before_stopping_running_models_with_cancel_on_
     js = settings_ui.PANE_HTML if hasattr(settings_ui, "PANE_HTML") else ""
     src = open(settings_ui.__file__, encoding="utf-8").read()
     ask = src[src.index("async function stLocalOffAsk"):src.index("async function stSetToggle")]
-    assert "ownAsk(w.confirm.replace('{names}', names.join(', ')), w.confirmGo)" in ask and "if (!names.length) return {};" in ask, "nobody running: nobody is asked"
+    assert "ownAsk(w.confirm.replace('{names}', names.join(', ')), w.confirmGo, { lead: true })" in ask and "if (!names.length) return {};" in ask, "nobody running: nobody is asked"
     assert "{ stopRunning: true }" in ask and "return ok ? { stopRunning: true } : null;" in ask
     assert models_off.WORDS["confirmGo"] == "Turn off and stop them"
     assert "stToggle('localModelsOff'" in src and js is not None

@@ -146,7 +146,29 @@ def _other_cards(have: list) -> list:
                 used = None
         out.append({"name": a.name, "vendor": a.vendor, "memory_used_mb": used, "memory_total_mb": a.memory_mb,
                     "busy_percent": None, "temperature_c": None, "stats_available": False})
+    if any(c["vendor"] == "amd" for c in out):
+        add_amd_temperatures(out)
     return out
+
+
+def add_amd_temperatures(cards: list, rows: Optional[list] = None) -> list:
+    """An AMD card's temperature (2026-12-04, Overview's Machines card) from AMD's own driver library, as Benchmarks reads it (gpu_amd.read_rows), matched by the card's name; a card
+    the library does not name, or whose temperature it does not give, keeps None. Only `temperature_c` changes: `stats_available` stays as it was. Never raises."""
+    try:
+        if rows is None:
+            import gpu_amd
+            rows = gpu_amd.read_rows()
+        temps = {}
+        for r in rows or []:
+            if r.get("temp_c") is not None:
+                temps.setdefault(str(r.get("name") or ""), []).append(r["temp_c"])
+        for c in cards:
+            got = temps.get(str(c.get("name") or ""))
+            if c.get("vendor") == "amd" and c.get("temperature_c") is None and got and len(got) == 1:          # (two cards of one name: not certain which is which)
+                c["temperature_c"] = int(round(got[0]))
+    except Exception:
+        pass
+    return cards
 
 
 # --------------------------------------------------------------------------------------------
@@ -178,6 +200,47 @@ def read_pc_memory() -> Optional[dict]:
         return parse_meminfo(Path("/proc/meminfo").read_text())
     except OSError:
         return None
+
+
+class CpuMeter:
+    """How busy the whole processor is (every program on the PC), smoothed (2026-12-04, Overview's Machines card): the average of the last `keep` readings, each the processor's
+    busy share since the reading before (benchmarks_sampler's own reading, GetSystemTimes on Windows, /proc/stat on Linux). A reading less than `min_gap` seconds after the last one
+    is not taken (too short to mean anything): the current figure is given again. None until two snapshots exist, or when the processor can't be read. Never raises."""
+
+    def __init__(self, keep: int = 3, min_gap: float = 1.0, reader: Optional[Callable[[], Optional[tuple]]] = None, clock: Callable[[], float] = time.monotonic):
+        import collections
+        self.keep, self.min_gap, self.clock = keep, min_gap, clock
+        self._reader = reader
+        self._last: Optional[tuple] = None
+        self._last_at = 0.0
+        self._recent = collections.deque(maxlen=max(1, keep))
+        self.read()                                                       # the first snapshot, so the next reading already has a figure
+
+    def _snapshot(self) -> Optional[tuple]:
+        if self._reader is not None:
+            return self._reader()
+        import benchmarks_sampler
+        return benchmarks_sampler.read_cpu_times()
+
+    def figure(self) -> Optional[int]:
+        return round(sum(self._recent) / len(self._recent)) if self._recent else None
+
+    def read(self) -> Optional[int]:
+        try:
+            now = self.clock()
+            if self._last is not None and now - self._last_at < self.min_gap:
+                return self.figure()
+            snap = self._snapshot()
+            if snap is None:
+                return self.figure()
+            import benchmarks_sampler
+            busy = benchmarks_sampler.cpu_util_between(self._last, snap)
+            self._last, self._last_at = snap, now
+            if busy is not None:
+                self._recent.append(busy)
+            return self.figure()
+        except Exception:
+            return None
 
 
 def read_disk(path: Optional[Path]) -> Optional[dict]:

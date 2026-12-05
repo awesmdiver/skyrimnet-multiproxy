@@ -188,6 +188,44 @@ async def test_the_decision_model_is_left_alone_when_not_installed_not_in_use_or
     assert unknown.status_code == 404
 
 
+# ---- "Start local models myself" (2026-11-22): nothing starts by itself on another device either ----
+async def test_start_local_models_myself_stops_the_voice_starting_on_another_device(voice_rig, caplog):
+    import manual_start
+    await voice_install(voice_rig)
+    await voice_rig.client.post("/config/voice/location", json={"pc": VPC})
+    await voice_rig.c_engine.stop()
+    calls = count_starts(voice_rig.c_engine)
+    voice_rig.store[manual_start.KEY] = True
+    with caplog.at_level("INFO"):
+        await comes_online(voice_rig)
+        await comes_online(voice_rig)
+    await asyncio.sleep(0.3)
+    assert calls == [] and voice_rig.c_engine.state != "ready"
+    logged = [m for m in caplog.messages + [] if "Start local models myself is on" in m]
+    assert len(logged) <= 1, "one log line per device"
+    assert (await voice_rig.client.post("/config/voice/pc/start", json={"id": VPC})).status_code == 200      # a start by hand always works
+    assert await until(lambda: voice_rig.c_engine.state == "ready", 30)
+    await voice_rig.c_engine.stop()
+    voice_rig.store.pop(manual_start.KEY)                    # switch off: as before
+    await comes_online(voice_rig)
+    assert await until(lambda: voice_rig.c_engine.state == "ready", 30)
+
+
+async def test_start_local_models_myself_stops_the_decision_model_starting_on_another_device(dec_rig):
+    import manual_start
+    await dec_installed(dec_rig)
+    await move_to(dec_rig, DPC)
+    await dec_rig.c_engine.stop()
+    calls = count_starts(dec_rig.c_engine)
+    dec_rig.cfg[manual_start.KEY] = True
+    await comes_online(dec_rig)
+    await asyncio.sleep(0.3)
+    assert calls == [] and dec_rig.c_engine.state != "ready"
+    dec_rig.cfg.pop(manual_start.KEY)
+    await comes_online(dec_rig)
+    assert await until(lambda: dec_rig.c_engine.state == "ready", 30) and len(calls) == 1
+
+
 # ---- the screen ----
 async def test_the_menus_offer_the_same_words_for_another_device_and_the_waiting_line_only_when_offline():
     import decision_ui
@@ -201,8 +239,9 @@ async def test_the_menus_offer_the_same_words_for_another_device_and_the_waiting
     assert "if (k !== 'this' && i.state === 'unreachable' && i.online === false) h += '<div class=\"vc-meta\">Waiting for ' + esc(vcShowPc(k)) + ' to come online</div>'" in v
     assert "i.online === false" in d and "to come online" in d
     for src in (v, d):
-        assert "Starts by itself when MultiProxy starts and when this device comes online. Change it in the ⋯ menu." in src
-        assert "This won\\'t start by itself. <a onclick=" in src and ">Start when MultiProxy starts</a>" in src
+        assert "Starts by itself when MultiProxy starts" not in src, "the line is gone: nothing is said while it is on"
+        assert "Won\\'t start on its own" in src and "Select <a onclick=" in src and ">Start when MultiProxy starts</a> to launch it automatically." in src
+    assert "vcAuto(' + (i.autostart ? 'false' : 'true')" in v and "dcAuto(' + (on ? 'false' : 'true')" in d, "the setting itself stays in the menu"
 
 
 # ---- moving the voice off this device stops the copy here (2026-10-26) ----
@@ -225,4 +264,55 @@ async def test_moving_the_voice_to_another_device_stops_the_engine_here(voice_ri
     await voice_rig.client.post("/config/voice/location", json={"pc": "this"})
     voice_rig.g_engine.stop = broken
     d = (await voice_rig.client.post("/config/voice/location", json={"pc": VPC})).json()
-    assert d["moveWarning"] == "Couldn't stop the model on this PC. Please stop it manually."
+    assert d["moveWarning"] == "Couldn't stop old model · Stop the model manually on this PC."
+
+
+# ---- a running voice keeps running when it moves (2026-11-23) ----
+async def moved_start_calls(rig, state_here):
+    """Move the voice from this device to the other one with this device's voice in `state_here`; returns the starts the other device got."""
+    await voice_install(rig)
+    await voice_rig_back_here(rig)
+    await asyncio.sleep(0.5)                                  # (coming back starts it here; let that settle)
+    await rig.c_engine.stop()
+    rig.remotes._apply_report(rig.remote, await fresh_report(rig))
+    rig.g_engine.state = state_here
+    calls = count_starts(rig.c_engine)
+    d = (await rig.client.post("/config/voice/location", json={"pc": VPC})).json()
+    await asyncio.sleep(0.5)
+    return d, calls
+
+
+async def voice_rig_back_here(rig):
+    await rig.client.post("/config/voice/location", json={"pc": "this"})
+
+
+async def test_a_running_voice_moved_to_another_device_is_started_there_once(voice_rig):
+    d, calls = await moved_start_calls(voice_rig, "ready")
+    assert d["location"] == VPC and len(calls) == 1
+    assert await until(lambda: voice_rig.c_engine.state == "ready", 30)
+
+
+async def test_a_stopped_voice_moved_to_another_device_stays_stopped(voice_rig):
+    d, calls = await moved_start_calls(voice_rig, "stopped")
+    assert d["location"] == VPC and calls == [] and voice_rig.c_engine.state != "ready"
+
+
+async def test_a_running_voice_moved_to_a_device_without_it_starts_nothing(voice_rig):
+    calls = count_starts(voice_rig.c_engine)
+    voice_rig.g_engine.state = "ready"
+    d = (await voice_rig.client.post("/config/voice/location", json={"pc": VPC})).json()
+    await asyncio.sleep(0.3)
+    assert d["location"] == VPC and calls == [], "not installed there: the setup flow, no start"
+
+
+async def test_a_start_that_fails_on_the_other_device_keeps_the_move(voice_rig):
+    await voice_install(voice_rig)
+    await voice_rig_back_here(voice_rig)
+    voice_rig.g_engine.state = "ready"
+
+    async def failing(*a, **k):
+        raise RuntimeError("not enough graphics memory")
+    voice_rig.c_engine.start = failing
+    d = (await voice_rig.client.post("/config/voice/location", json={"pc": VPC})).json()
+    await asyncio.sleep(0.3)
+    assert d["location"] == VPC and (await voice_rig.client.get("/config/voice/location")).json()["location"] == VPC

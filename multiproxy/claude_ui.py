@@ -50,7 +50,12 @@ const ccLine = {};        // device id -> {kind: 'warn' | 'ok', text}: the last 
 function ccFmt(t) { return esc(String(t || '')).replace(/`([^`]+)`/g, '<code>$1</code>'); }
 function ccName(r) { const n = (typeof opName === 'function') ? opName(r) : r.id; return n; }
 function ccPcText(text, r) { return String(text || '').split('<PC>').join(r ? ccName(r) : 'this device'); }   // Courier-side lines name the device as <PC>
-function ccWarn(text, r) { return '<div class="vc-warn" style="padding:0 0 6px 17px">' + opDot('warn') + '<span>' + ccFmt(ccPcText(text, r)) + '</span></div>'; }
+// One warning line (steps_ui.mpWarn: a short lead-in, then the details). "Already installing" is a plain status (Gemini, 2026-12-04): muted, no warning sign.
+function ccWarn(text, r) {
+  const t = ccPcText(text, r);
+  if (/^Already installing · /.test(t)) return '<div class="lm-muted" style="padding:0 0 6px 17px">' + esc(mpWarnPlain(t)) + '</div>';
+  return '<div style="padding:0 0 6px 17px">' + mpWarn(t, { cls: 'vc-warn' }) + '</div>';
+}
 function ccPcRow(r) {
   const c = (r.report || {}).claude;
   if (!c) return '';
@@ -78,9 +83,9 @@ function ccPcRow(r) {
   } else {
     dot = 'on'; text = 'Ready';
     btn = '<button' + (busy ? ' disabled' : '') + ' onclick="ccAct(\'' + jsq(id) + '\', \'test\')">' + (busy === 'test' ? 'Testing…' : 'Test') + '</button>' +
-      '<button class="ghost"' + (busy ? ' disabled' : '') + ' onclick="ccAct(\'' + jsq(id) + '\', \'signout\')">Sign out</button>';
+      '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="ccAct(\'' + jsq(id) + '\', \'signout\')">Sign out</button>';
   }
-  if (c.installed && c.state !== 'installing' && c.state !== 'signing_in' && !(c.state === 'needs_signin' && ccOpen[id]) && busy !== 'uninstall') btn += '<button class="ghost"' + (busy ? ' disabled' : '') + ' onclick="opAskUninstall(\'' + jsq(id) + '\', \'claude\')">Uninstall</button>';
+  if (c.installed && c.state !== 'installing' && c.state !== 'signing_in' && !(c.state === 'needs_signin' && ccOpen[id]) && busy !== 'uninstall') btn += '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="opAskUninstall(\'' + jsq(id) + '\', \'claude\')">Uninstall</button>';
   if (c.updateAvailable && busy !== 'uninstall') btn += '<button class="ghost"' + (busy ? ' disabled' : '') + ' title="Version ' + esc(c.latestVersion || '') + '" onclick="ccAct(\'' + jsq(id) + '\', \'update\')">Update</button>';
   let h = '<div class="op-prog">' + opDot(dot, text) + '<b>Claude</b> <span class="lm-muted">Subscription · ' + esc(text) + '</span><span class="op-grow"></span>' + btn + '</div>' + bar;
   const line = ccLine[id];
@@ -101,15 +106,14 @@ function ccSmall(html) { return '<div class="lm-muted" style="margin-top:8px">' 
 function ccLinkTo(js, text) { return '<span class="lm-link" onclick="' + js + '">' + text + '</span>'; }
 function ccWay1(r) {
   const id = r.id, n = esc(ccName(r));
-  return '<div style="padding:4px 0 8px 17px"><ol class="op-steps"><li>A sign-in page opened on <b>' + n + '</b>.</li><li>Sign in to Claude there and authorize access.</li></ol>' +
+  return '<div style="padding:4px 0 8px 17px">' + mpSteps(['A sign-in page opened on <b>' + n + '</b>.', 'Sign in to Claude there and authorize access.']) +
     ccSmall('No browser on ' + n + '? ' + ccLinkTo('ccSetWay(\'' + jsq(id) + '\', 2)', 'Click here')) + '</div>';
 }
 function ccPageSignIn(r, sg) {
   const id = r.id, checking = sg.state === 'checking';
-  return '<div style="padding:4px 0 8px 17px"><ol class="op-steps">' +
-    '<li>Open the sign-in page on any device with a browser, sign in to Claude and authorize access.</li>' +
-    '<li>Once authorized, Claude will provide a code.</li>' +
-    '<li>Copy the code, paste it here, and press <b>Save</b>.</li></ol>' +
+  return '<div style="padding:4px 0 8px 17px">' + mpSteps(['Open the sign-in page on any device with a browser, sign in to Claude and authorize access.',
+    'Once authorized, Claude will provide a code.',
+    'Copy the code, paste it here, and press <b>Save</b>.']) +
     '<div class="op-dl"><button class="primary"' + (ccLinkOk(sg.url) ? '' : ' disabled') + ' onclick="ccOpenLink(\'' + jsq(id) + '\')">Open the sign-in page</button>' +
     '<input readonly spellcheck="false" aria-label="The sign-in link" value="' + esc(sg.url || '') + '" onfocus="this.select()">' +
     '<button class="copy"' + (ccLinkOk(sg.url) ? '' : ' disabled') + ' onclick="ccCopyLink(this, \'' + jsq(id) + '\')">Copy</button></div>' +
@@ -161,11 +165,10 @@ async function ccCancelSignin(id) {
 }
 function ccSignIn(r) {
   const id = r.id;
-  return '<div style="padding:4px 0 8px 17px"><ol class="op-steps">' +
-    '<li>On <b>' + esc(ccName(r)) + '</b>, open a terminal.</li>' +
-    '<li>Run this command:<div class="op-dl" style="margin:4px 0"><code>claude setup-token</code><button class="copy" onclick="opCopy(this, \'claude setup-token\')">Copy</button></div></li>' +
-    '<li>Claude will provide a link. Paste the link into a browser on any device, sign in to Claude and authorize access.</li>' +
-    '<li>Copy the code, paste it here, and press <b>Save</b>.</li></ol>' +
+  return '<div style="padding:4px 0 8px 17px">' + mpSteps(['On <b>' + esc(ccName(r)) + '</b>, open a terminal.',
+    'Run this command:<div class="op-dl" style="margin:4px 0"><code>claude setup-token</code><button class="copy" onclick="opCopy(this, \'claude setup-token\')">Copy</button></div>',
+    'Claude will provide a link. Paste the link into a browser on any device, sign in to Claude and authorize access.',
+    'Copy the code, paste it here, and press <b>Save</b>.']) +
     '<div class="op-dl"><input type="password" autocomplete="off" spellcheck="false" id="ccCode_' + esc(id) + '" placeholder="Paste the code from the terminal" value="' + esc(ccCodeText[id] || '') + '" ' +
     'oninput="ccCodeText[\'' + jsq(id) + '\'] = this.value" onkeydown="if(event.key===\'Enter\')ccSave(\'' + jsq(id) + '\')">' +
     '<button class="primary"' + (ccBusy[id] ? ' disabled' : '') + ' onclick="ccSave(\'' + jsq(id) + '\')">Save</button></div>' +
@@ -185,9 +188,9 @@ async function ccAct(id, what, body) {
     if (what === 'test') {
       const r = ((typeof opState !== 'undefined' && opState) ? opState.servers : []).find(x => x.id === id);
       ccLine[id] = res && res.ok ? { kind: 'ok', text: 'Answered by ' + (res.model ? ccModelLabel(res.model) : 'Claude') + ' on ' + (r ? ccName(r) : 'that device') + ' in ' + res.seconds + ' s' }
-                                 : { kind: 'warn', text: (res && res.error) || "Claude didn't answer." };
+                                 : { kind: 'warn', text: (res && res.error) || "Claude didn't answer" };
     }
-  } catch (e) { ccLine[id] = { kind: 'warn', text: e.message || "Couldn't reach that device." }; }
+  } catch (e) { ccLine[id] = { kind: 'warn', text: e.message || "Can't reach device" }; }
   ccBusy[id] = '';
   if (typeof opRefresh === 'function') opRefresh(true);
 }

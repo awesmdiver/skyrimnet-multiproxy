@@ -43,9 +43,9 @@ _SHA = re.compile(r"^[0-9a-f]{64}\Z")
 MAX_FILE_BYTES = 120 * 1024 ** 3
 MAX_TOTAL_BYTES = 240 * 1024 ** 3
 MAX_PARALLEL = 4
-TOO_BIG = "That file is too big for a model copy, so MultiProxy refused it."
-TOO_MANY = "{pc} is already receiving several files at once. Wait for one to finish, then try again."
-TOO_MUCH = "{pc} is already receiving a lot of data. Wait for the copies that are running to finish, then try again."
+TOO_BIG = "File too large to copy · That file is too big for a model copy, so MultiProxy refused it."
+TOO_MANY = "Too many active copies · `{pc}` is receiving several files at once. Wait for one to finish, then try again."
+TOO_MUCH = "Device busy with copies · `{pc}` is receiving a lot of data right now. Wait for current copies to finish, then try again."
 BAD_FILE = "MultiProxy doesn't send files with that name."
 UPDATE_KIND = "courier-update"            # a signed Courier update package (courier_update.py): one fixed file, at most MAX_UPDATE_BYTES
 UPDATE_FILE = "courier-update.zip"
@@ -151,10 +151,10 @@ class TransferReceiver:
         try:
             size = int(spec.get("size"))
         except (TypeError, ValueError):
-            raise TransferError(400, "The file's size is missing.")
+            raise TransferError(400, "File size missing · The file's size wasn't included.")
         sha = str(spec.get("sha256", "")).lower()
         if size <= 0 or not _SHA.match(sha):
-            raise TransferError(400, "The file's size or checksum is missing.")
+            raise TransferError(400, "File details missing · The file's size or safety check is missing.")
         if size > (MAX_UPDATE_BYTES if kind == UPDATE_KIND else MAX_FILE_BYTES):
             raise TransferError(413, TOO_BIG)
         dest = Path(self.resolve_voice(spec) if kind == "voice" else self.resolve_decision(spec) if kind == "decision" else self.resolve_update(spec) if kind == UPDATE_KIND else self.resolve_dest(spec))      # raises TransferError (no folder yet, a bad name, no license...)
@@ -179,7 +179,7 @@ class TransferReceiver:
         dest.parent.mkdir(parents=True, exist_ok=True)
         free = shutil.disk_usage(dest.parent).free
         if free < need:
-            raise TransferError(507, f"{{pc}} doesn't have room for this. It needs {gb(size - have + SPACE_MARGIN_BYTES)} more, but only has {gb(free)} free.")
+            raise TransferError(507, f"Not enough disk space · `{{pc}}` needs {gb(size - have + SPACE_MARGIN_BYTES)} more room, and only has {gb(free)} free.")
         inc.done = have
         inc._t, inc._b = time.monotonic(), have
         inc.sidecar.write_text(json.dumps({"size": size, "sha256": sha}), encoding="utf-8")
@@ -206,22 +206,22 @@ class TransferReceiver:
     def _get(self, tid: str) -> Incoming:
         inc = self.items.get(tid)
         if not inc:
-            raise TransferError(404, "That copy isn't running here. You might need to start it again.")
+            raise TransferError(404, "Copy not found · That copy isn't running here. You may need to start it again.")
         return inc
 
     async def chunk(self, tid: str, offset: int, body: AsyncIterator[bytes]) -> int:
         inc = self._get(tid)
         if inc.state != "receiving":
-            raise TransferError(409, "That copy isn't taking more data.", offset=inc.done)
+            raise TransferError(409, "Copy no longer active · That copy isn't accepting more data.", offset=inc.done)
         async with inc.lock:
             if offset != inc.done:
-                raise TransferError(409, "The copy is in a different place than expected.", offset=inc.done)
+                raise TransferError(409, "Copy out of sync · The copy is at a different position than expected.", offset=inc.done)
             try:
                 with open(inc.partial, "r+b") as f:
                     f.seek(offset)
                     async for piece in body:
                         if inc.done + len(piece) > inc.size:
-                            raise TransferError(400, "More data arrived than the file's size.")
+                            raise TransferError(400, "Copy size mismatch · More data arrived than the file's expected size.")
                         await asyncio.to_thread(f.write, piece)
                         inc.done += len(piece)
                         self._tick(inc)
@@ -247,7 +247,7 @@ class TransferReceiver:
         if inc.state == "done":
             return {"state": "done"}
         if inc.done != inc.size:
-            raise TransferError(409, "The file isn't all here yet.", offset=inc.done)
+            raise TransferError(409, "File transfer incomplete · The whole file hasn't arrived yet.", offset=inc.done)
         inc.state = "verifying"
         self.changed()
         digest = await asyncio.to_thread(sha256_file, inc.partial)
@@ -377,7 +377,7 @@ async def send_file(client, spec: dict, path: Path, on_progress: Callable[[int, 
                 raise
             except Exception as e:                                  # a dropped connection, a sleeping laptop: wait and carry on
                 if time.monotonic() - last_ok > retry_for:
-                    raise TransferError(502, "The copy stopped because the other device didn't answer. Start it again when it's back.")
+                    raise TransferError(502, "Copy stopped · The other device stopped answering. Start the copy again once it's back.")
                 on_pause(str(getattr(e, "message", e)))
                 await asyncio.sleep(pause)
     finally:

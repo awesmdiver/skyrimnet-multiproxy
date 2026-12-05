@@ -38,8 +38,7 @@ from other_pcs import CAP_ENGINE_EXACT_UPDATE
 import program_uninstall
 from local_models import LocalModelError
 
-STOP_NOTE = ("{program} is running as something Courier isn't allowed to stop (a Windows service, or set to restart itself). "
-             "Close it on that device.")
+STOP_NOTE = "Can't stop from here · {program} runs as a Windows service or auto-restarts. Close it directly on that device."
 STATES = ("ready", "busy", "loading", "error", "stopped")
 KEEP_FOREVER = -1                   # Ollama's keep_alive: stay loaded until told to unload
 PROBE_SECONDS = 0.6                 # "is it running?" on this same device answers in milliseconds; a program that isn't running must not
@@ -55,7 +54,7 @@ ERROR_RETRY_SECONDS = 15.0          # a check that failed isn't repeated every s
 
 
 MODEL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
-BAD_MODEL_NAME = "MultiProxy can't download that model name. Use the exact name the program lists, like gemma3:12b."
+BAD_MODEL_NAME = "Model name not recognized · Use the exact name the program lists, like `gemma3:12b`."
 
 
 def check_model_name(model: str) -> str:
@@ -135,13 +134,13 @@ class Adapter:
         """[{"id","name","size_bytes","loaded","state","vision","on_card_percent"}]"""
         raise NotImplementedError
 
-    async def load(self, model: str) -> None: raise AdapterError(400, f"{self.name} doesn't support that action remotely.")
-    async def unload(self, model: str) -> None: raise AdapterError(400, f"{self.name} doesn't support that action remotely.")
-    async def delete(self, model: str) -> None: raise AdapterError(400, f"{self.name} doesn't support that action remotely.")
-    async def download(self, model: str) -> Download: raise AdapterError(400, f"{self.name} doesn't support that action remotely.")
-    async def start(self) -> None: raise AdapterError(400, f"{self.name} doesn't support that action remotely.")
-    async def restart(self) -> None: raise AdapterError(400, f"{self.name} doesn't support that action remotely.")
-    async def stop(self) -> None: raise AdapterError(400, f"{self.name} doesn't support that action remotely.")
+    async def load(self, model: str) -> None: raise AdapterError(400, f"Not supported remotely · {self.name} doesn't support that action from another device.")
+    async def unload(self, model: str) -> None: raise AdapterError(400, f"Not supported remotely · {self.name} doesn't support that action from another device.")
+    async def delete(self, model: str) -> None: raise AdapterError(400, f"Not supported remotely · {self.name} doesn't support that action from another device.")
+    async def download(self, model: str) -> Download: raise AdapterError(400, f"Not supported remotely · {self.name} doesn't support that action from another device.")
+    async def start(self) -> None: raise AdapterError(400, f"Not supported remotely · {self.name} doesn't support that action from another device.")
+    async def restart(self) -> None: raise AdapterError(400, f"Not supported remotely · {self.name} doesn't support that action from another device.")
+    async def stop(self) -> None: raise AdapterError(400, f"Not supported remotely · {self.name} doesn't support that action from another device.")
     async def chat_target(self, model: str, body: dict) -> tuple[str, dict]:
         """(base URL of its OpenAI-style API, the request body to send) for a chat request for `model`."""
         raise NotImplementedError
@@ -305,7 +304,7 @@ class OllamaAdapter(Adapter):
                         msg = (json.loads(text) or {}).get("error", "")
                     except ValueError:
                         pass
-                    raise AdapterError(r.status if r.status != 500 else 502, msg or f"Ollama answered with an error ({r.status}).")
+                    raise AdapterError(r.status if r.status != 500 else 502, msg or f"Ollama returned error · Ollama answered with error {r.status}.")
                 try:
                     return json.loads(text) if text.strip() else {}
                 except ValueError:
@@ -368,7 +367,7 @@ class OllamaAdapter(Adapter):
             if found:
                 return found
             self.refresh()                                   # not in what was remembered: look again before saying it isn't there
-        raise AdapterError(404, f"Ollama doesn't have '{model}' installed yet. Download it first.")
+        raise AdapterError(404, f"Model not installed · Ollama doesn't have `{model}` installed yet. Download it first.")
 
     async def load(self, model: str, wait: bool = False) -> None:
         m = await self._need_model(model)
@@ -382,7 +381,7 @@ class OllamaAdapter(Adapter):
                 self._pinned.add(m["id"])
                 self.error = ""
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, AdapterError) as e:
-                self.error = getattr(e, "message", "") or f"Ollama couldn't load {m['id']}. That device might not have enough graphics memory."
+                self.error = getattr(e, "message", "") or f"Couldn't load model · Ollama couldn't load `{m['id']}`. That device may not have enough graphics memory."
                 raise
             finally:
                 self.loading.discard(m["id"])
@@ -407,7 +406,7 @@ class OllamaAdapter(Adapter):
     async def download(self, model: str) -> Download:
         model = (model or "").strip()
         if not model:
-            raise AdapterError(400, "Please choose a model (for example: gemma3:12b).")
+            raise AdapterError(400, "Model name needed · Choose a model first, like `gemma3:12b`.")
         model = check_model_name(model)
         live = self.downloads.get(model)
         if live and live.state == "running":
@@ -421,7 +420,7 @@ class OllamaAdapter(Adapter):
                 async with self._session(total=None) as s:
                     async with s.post(self.base + "/api/pull", json={"model": model, "stream": True}) as r:
                         if r.status >= 400:
-                            raise AdapterError(r.status, f"Ollama failed to download '{model}' ({r.status}).")
+                            raise AdapterError(r.status, f"Download failed · Ollama couldn't download `{model}` (error {r.status}).")
                         async for raw in r.content:
                             line = raw.decode("utf-8", "ignore").strip()
                             if not line:
@@ -444,7 +443,7 @@ class OllamaAdapter(Adapter):
             except AdapterError as e:
                 d.state, d.error = "error", e.message
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
-                d.state, d.error = "error", f"Download failed: {e}"
+                d.state, d.error = "error", f"Download failed · {e}"
             self.changed()
         d.task = self._bg(pull(), f"downloading {model}")
         self.changed()
@@ -461,7 +460,7 @@ class OllamaAdapter(Adapter):
         if (await self._probe_live())["running"]:
             return
         if not self._exe:
-            raise AdapterError(404, "Ollama isn't installed on the Courier device.")
+            raise AdapterError(404, "Ollama not installed · Ollama isn't installed on the Courier device.")
         kw = {"creationflags": 0x08000000 | 0x00000008} if os.name == "nt" else {"start_new_session": True}
         self._spawn([self._exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
         for _ in range(40):
@@ -471,7 +470,7 @@ class OllamaAdapter(Adapter):
                 self.refresh()
                 self.changed()
                 return
-        self.error = "Ollama failed to launch. Try starting it again from the Other devices tab."
+        self.error = "Ollama didn't launch · Try starting Ollama again from the **Other devices** tab."
         raise AdapterError(502, self.error)
 
     async def stop(self) -> None:
@@ -531,7 +530,7 @@ class OllamaAdapter(Adapter):
 # LM Studio
 # --------------------------------------------------------------------------------------------
 LMSTUDIO_PORT = 1234
-LMS_NOT_FOUND = ("LM Studio isn't fully set up. In LM Studio on that device, open Settings, click \"Install CLI\", and try again.")
+LMS_NOT_FOUND = ("LM Studio setup needed · Open **Settings** in LM Studio on that device, click **Install CLI**, and try again.")
 
 
 def lms_search_dirs() -> list[Path]:
@@ -575,6 +574,18 @@ def parse_lms_json(text: str) -> list[dict]:
     return [d for d in data if isinstance(d, dict)]
 
 
+LMS_PORT_BLOCKED = "Port blocked by Windows · Windows won't let LM Studio use port `{port}`. Pick another port in LM Studio, then press **Start**."
+
+
+def lmstudio_port_words(message: str, base: str) -> str:
+    """LM Studio's own "listen EACCES: permission denied 127.0.0.1:1234" (or "address already in use") as one plain sentence naming the port; "" for any other answer."""
+    low = (message or "").lower()
+    if "eacces" not in low and "address already in use" not in low and "eaddrinuse" not in low:
+        return ""
+    m = re.search(r"(?:\d{1,3}\.){3}\d{1,3}:(\d{2,5})", message or "") or re.search(r":(\d{2,5})\s*$", (base or "").rstrip("/"))
+    return LMS_PORT_BLOCKED.format(port=m.group(1) if m else "1234")
+
+
 class LmStudioAdapter(Adapter):
     id, name = "lmstudio", "LM Studio"
     capabilities = {"load": True, "unload": True, "delete": False, "download": True, "download_progress": True, "stop": True,
@@ -606,13 +617,13 @@ class LmStudioAdapter(Adapter):
             out, err = await asyncio.wait_for(proc.communicate(), timeout)
         except asyncio.TimeoutError:
             proc.kill()
-            raise AdapterError(504, "LM Studio took too long to respond.")
+            raise AdapterError(504, "LM Studio didn't reply · LM Studio took too long to respond.")
         return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
     async def _lms(self, args: list[str], timeout: float = 60) -> str:
         rc, out, err = await self._runner(args, timeout)
         if rc != 0:
-            raise AdapterError(502, (err.strip() or out.strip() or "LM Studio's command-line tool reported an error.").splitlines()[-1])
+            raise AdapterError(502, (err.strip() or out.strip() or "LM Studio tool error · LM Studio's command-line tool reported an error.").splitlines()[-1])
         return out
 
     # ---- what's there --------------------------------------------------------------------------------
@@ -676,7 +687,7 @@ class LmStudioAdapter(Adapter):
                 rows.append({"modelKey": m.get("id"), "displayName": m.get("id"), "type": m.get("type"),
                              "vision": m.get("type") == "vlm", "_loaded": m.get("state") == "loaded"})
         if not rows:
-            raise AdapterError(502, "LM Studio didn't list its models.")      # not remembered as "no models" (retried shortly)
+            raise AdapterError(502, "No models listed · LM Studio didn't return a list of models.")      # not remembered as "no models" (retried shortly)
         return rows
 
     async def _loaded(self) -> dict[str, dict]:
@@ -723,7 +734,7 @@ class LmStudioAdapter(Adapter):
             self.refresh()                                   # not in what was remembered: look again before saying it isn't there
             m = self.find_model(model, await self.models())
         if not m:
-            raise AdapterError(404, f"LM Studio doesn't have '{model}'. Download it first.")
+            raise AdapterError(404, f"Model not installed · LM Studio doesn't have `{model}`. Download it first.")
         return m
 
     async def load(self, model: str, wait: bool = False) -> None:
@@ -764,12 +775,12 @@ class LmStudioAdapter(Adapter):
         """LM Studio's command-line tool has no delete, and a model's `path` in `lms ls --json` is its key, not a file on disk (checked
         against the real LM Studio: the key `google/gemma-4-12b-qat` lives in `lmstudio-community/gemma-4-12B-it-QAT-GGUF`), so there is
         no safe way to find the right file. Better to say so than to guess at someone's model files."""
-        raise AdapterError(400, "LM Studio doesn't let other programs delete models. Delete it in LM Studio on that device.")
+        raise AdapterError(400, "Delete in LM Studio · LM Studio doesn't let other apps delete models. Remove it inside LM Studio on that device.")
 
     async def download(self, model: str) -> Download:
         model = (model or "").strip()
         if not model:
-            raise AdapterError(400, "Please choose a model (for example: qwen/qwen3-4b).")
+            raise AdapterError(400, "Model name needed · Choose a model first, like `qwen/qwen3-4b`.")
         model = check_model_name(model)
         if not self.cli:
             raise AdapterError(404, LMS_NOT_FOUND)
@@ -811,7 +822,7 @@ class LmStudioAdapter(Adapter):
                 d.state = "done"
                 d.done, d.total, d.progress_known = d.total or 1, d.total or 1, d.progress_known
             else:
-                d.state, d.error = "error", tail or "LM Studio failed to download that model."
+                d.state, d.error = "error", tail or f"Download didn't finish · LM Studio couldn't download `{model}`."
         d.task = self._bg(get(), f"downloading {model}")
         self.changed()
         return d
@@ -827,7 +838,14 @@ class LmStudioAdapter(Adapter):
         if await self._server_up():
             return
         was_open = await asyncio.to_thread(self._app_open)
-        await self._lms(["server", "start"], 60)
+        try:
+            await self._lms(["server", "start"], 60)
+        except AdapterError as e:
+            plain = lmstudio_port_words(e.message, self.base)
+            if plain:
+                self.error = plain
+                raise AdapterError(e.status, plain)
+            raise
         for _ in range(20):
             if await self._server_up():
                 self.error = ""
@@ -837,7 +855,7 @@ class LmStudioAdapter(Adapter):
                 self.changed()
                 return
             await asyncio.sleep(0.5)
-        self.error = "LM Studio's local server failed to start."
+        self.error = "LM Studio server failed · LM Studio's local server didn't start."
         raise AdapterError(502, self.error)
 
     async def stop(self) -> None:
@@ -961,6 +979,7 @@ class LlamaCppAdapter(Adapter):
         folder = self.local.folder
         mine = bool(folder and (folder / "engine").is_dir())          # the program MultiProxy downloaded (what an uninstall removes), not one the player already had
         engine["removable"], engine["diskBytes"] = mine, (self._size.get(folder / "engine") if mine else 0)
+        engine["usedBy"] = self.local.engine_used_by()                  # what else runs on it (the decision model): the page refuses Uninstall up front
         notes = []
         if not exe:
             notes.append("MultiProxy's model engine (llama.cpp) downloads the first time you load a model.")
@@ -1028,7 +1047,7 @@ class LlamaCppAdapter(Adapter):
     def _need_known(self, model: str):
         m = self.local.find(model)
         if not m:
-            raise AdapterError(404, f"'{model}' hasn't been downloaded on that device yet.")
+            raise AdapterError(404, f"Model not downloaded · `{model}` hasn't been downloaded on that device yet.")
         return m
 
     async def load(self, model: str, wait: bool = False) -> None:
@@ -1039,7 +1058,7 @@ class LlamaCppAdapter(Adapter):
         else:
             self._bg(self._after_ready(s), f"loading {m.id}")
         if s.state == "failed":
-            raise AdapterError(502, s.message or "The model failed to start.")
+            raise AdapterError(502, s.message or "Model didn't start · The model failed to start.")
 
     async def _after_ready(self, s) -> None:
         await s.ready.wait()
@@ -1079,7 +1098,7 @@ class LlamaCppAdapter(Adapter):
     async def engine_update(self, build: str = "") -> None:
         """Update to the newest numbered build (or the exact `build` the main device asked for), only when the main device's player pressed Update. Busy answers a plain line and does nothing."""
         if self._engine_busy():
-            raise AdapterError(409, "llama.cpp is busy on that device right now. Try again in a moment.")
+            raise AdapterError(409, "Engine busy right now · llama.cpp is busy on that device. Try again in a moment.")
         try:
             await self.local.update_engine(build)
         except local_models.LocalModelError as e:
@@ -1089,10 +1108,10 @@ class LlamaCppAdapter(Adapter):
     async def engine_use(self, kind: str) -> None:
         """Switch to another version (a faster one, or back to the works-on-anything one). Only the versions this device's card is offered."""
         if self._engine_busy():
-            raise AdapterError(409, "llama.cpp is busy on that device right now. Try again in a moment.")
+            raise AdapterError(409, "Engine busy right now · llama.cpp is busy on that device. Try again in a moment.")
         offered = {o["kind"] for o in local_models.engine_options(await self.local.gpu())}
         if kind not in offered:
-            raise AdapterError(400, "That version isn't offered for this device's graphics card.")
+            raise AdapterError(400, "Version unavailable for card · That version isn't offered for this device's graphics card.")
         try:
             self.local.download_engine(kind)
         except local_models.LocalModelError as e:
@@ -1104,7 +1123,7 @@ class LlamaCppAdapter(Adapter):
         answers a plain line and does nothing. Returns the bytes freed."""
         if self.inflight > 0 or self.loading or self.working() or any(j.state == "running" for j in self.local.jobs.values()) \
                 or any(s.state == "starting" for s in self.local.servers.values()):
-            raise AdapterError(409, "llama.cpp is busy on that device right now. Try again in a moment.")
+            raise AdapterError(409, "Engine busy right now · llama.cpp is busy on that device. Try again in a moment.")
         try:
             freed = await self.local.uninstall_engine(protected)
         except program_uninstall.UninstallError as e:
@@ -1116,7 +1135,7 @@ class LlamaCppAdapter(Adapter):
     async def download(self, model: str) -> Download:
         spec = local_models.CATALOG_BY_ID.get((model or "").strip())
         if not spec:
-            raise AdapterError(404, f"'{model}' isn't in MultiProxy's model list.")
+            raise AdapterError(404, f"Model not in list · `{model}` isn't in MultiProxy's model list.")
         live = self.downloads.get(spec["id"])
         if live and live.state == "running":
             return live
@@ -1146,7 +1165,7 @@ class LlamaCppAdapter(Adapter):
                     self.changed()
                     bad = next((j for j in live_jobs if j.state in ("error", "cancelled")), None)
                     if bad:
-                        raise AdapterError(502, bad.error or "The download was cancelled.")
+                        raise AdapterError(502, bad.error or "Download cancelled · The download was cancelled.")
                     if all(j.state == "done" for j in live_jobs):
                         break
                     await asyncio.sleep(0.5)

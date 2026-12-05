@@ -119,8 +119,8 @@ class TestOrderWithoutTheLocalModel:
 
 
 class TestARefusalPassesTheDecisionOn:
-    @pytest.mark.parametrize("status,why", [(401, "your key may not be right"), (402, "your balance may be empty"), (404, "it can't find the decision model"),
-                                            (429, "it is too busy right now")])
+    @pytest.mark.parametrize("status,why", [(401, "Key not accepted · Nano-GPT said no (your key may not be right)."), (402, "No Nano-GPT balance · Nano-GPT said no (your balance may be empty)."),
+                                            (404, "Model not found · Nano-GPT couldn't find the decision model."), (429, "Nano-GPT is busy · Nano-GPT is too busy right now.")])
     def test_another_ai_answers_and_the_line_says_so(self, proxy_module, test_client, nano, monkeypatch, status, why):
         not_installed(proxy_module, monkeypatch)
         nano.status, nano.body = status, {"error": "nope"}
@@ -128,14 +128,14 @@ class TestARefusalPassesTheDecisionOn:
         with patch.object(proxy_module, "deepseek_api_key", "k"), patch.object(proxy_module, "call_deepseek_direct", ds):
             r = ask(test_client)
         assert r.status_code == 200 and ds.await_count == 1
-        line = f"Nano-GPT said no ({why}). Another AI answered instead."
+        line = f"{why} Another AI answered instead."
         assert proxy_module.decision_handles.nano_line == line
         assert test_client.get("/config/decisions/status").json()["nanoLine"] == line
 
     def test_an_unexpected_failure_has_a_plain_line_too(self):
         import multiproxy as m
-        assert m.nano_decision_line(500, True) == "Nano-GPT didn't answer. Another AI answered instead."
-        assert m.nano_decision_line(402, False) == "Nano-GPT said no (your balance may be empty). No other AI was ready to answer."
+        assert m.nano_decision_line(500, True) == "Can't reach Nano-GPT · Nano-GPT didn't answer. Another AI answered instead."
+        assert m.nano_decision_line(402, False) == "No Nano-GPT balance · Nano-GPT said no (your balance may be empty). No other AI was ready to answer."
 
     def test_the_stand_in_is_never_nano_gpts_own_chat_model_after_nano_gpt_said_no(self, proxy_module, test_client, nano, monkeypatch):
         not_installed(proxy_module, monkeypatch)
@@ -146,7 +146,7 @@ class TestARefusalPassesTheDecisionOn:
         with patch.object(proxy_module, "call_nano_direct", nano_chat):
             r = ask(test_client)
         nano_chat.assert_not_called()
-        assert r.status_code == 402 and r.json()["error"]["message"] == "Nano-GPT said no (your balance may be empty). No other AI was ready to answer."
+        assert r.status_code == 402 and r.json()["error"]["message"] == "No Nano-GPT balance · Nano-GPT said no (your balance may be empty). No other AI was ready to answer."
 
     def test_an_answer_without_answers_counts_as_a_miss(self, proxy_module, test_client, nano, monkeypatch):
         not_installed(proxy_module, monkeypatch)
@@ -154,7 +154,7 @@ class TestARefusalPassesTheDecisionOn:
         ds = deepseek()
         with patch.object(proxy_module, "deepseek_api_key", "k"), patch.object(proxy_module, "call_deepseek_direct", ds):
             assert ask(test_client).status_code == 200
-        assert ds.await_count == 1 and proxy_module.decision_handles.nano_line.startswith("Nano-GPT didn't answer.")
+        assert ds.await_count == 1 and proxy_module.decision_handles.nano_line.startswith("Can't reach Nano-GPT · Nano-GPT didn't answer.")
 
     def test_a_later_answer_clears_the_line(self, proxy_module, test_client, nano, monkeypatch):
         not_installed(proxy_module, monkeypatch)
@@ -242,7 +242,7 @@ class TestWithTheLocalModel:
         nano.status, nano.body = 402, {"error": "x"}
         r = ask(test_client)
         assert r.status_code == 200 and r.json()["answers"] == LOCAL_ANSWER["answers"] and stub.calls == 1
-        assert proxy_module.decision_handles.nano_line == "Nano-GPT said no (your balance may be empty). Another AI answered instead."
+        assert proxy_module.decision_handles.nano_line == "No Nano-GPT balance · Nano-GPT said no (your balance may be empty). Another AI answered instead."
         assert proxy_module.decision_handles.last_answer["by"] == "local" and proxy_module.decision_handles.last_answer["miss"] == "nano"
 
     def test_when_everything_before_it_fails_and_it_says_no_too_the_stand_in_answers(self, proxy_module, test_client, local, nano):
@@ -250,7 +250,7 @@ class TestWithTheLocalModel:
         nano.status, nano.body = 429, {"error": "x"}
         with patch.object(proxy_module, "deepseek_api_key", "k"), patch.object(proxy_module, "call_deepseek_direct", deepseek()):
             r = ask(test_client)
-        assert r.status_code == 200 and proxy_module.decision_handles.nano_line == "Nano-GPT said no (it is too busy right now). Another AI answered instead."
+        assert r.status_code == 200 and proxy_module.decision_handles.nano_line == "Nano-GPT is busy · Nano-GPT is too busy right now. Another AI answered instead."
 
 
 class TestTheSetting:
@@ -286,4 +286,4 @@ def test_the_overview_names_nano_gpt_as_the_decision_backup(proxy_module, monkey
     order = h.order(None, False, True)
     after = [x for x in order if x != "local"]
     assert after[0] == "nano"
-    assert overview._service_line("decisions", {"fallback": "Nano-GPT"}) == "Nano-GPT answers decisions until it comes back."
+    assert overview._service_line("decisions", {"fallback": "Nano-GPT"}) == "Backup covering decisions · `Nano-GPT` is answering decisions until it comes back."

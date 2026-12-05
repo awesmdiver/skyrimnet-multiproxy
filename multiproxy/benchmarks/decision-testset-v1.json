@@ -1,0 +1,4063 @@
+{
+ "about": "Labelled decision scenarios in the shapes SkyrimNet sends to its Decisions provider (a `state` and typed `questions`: choice, noul = yes/no, score = a level). Kinds named as SkyrimNet's own settings name them: addressee (who the player is addressing, or no one), next_speaker (a legal speaker -> target pair, silence always allowed), mood, memory (which memory the player's line is about), plus custom yes/no and level questions. Invented names and lines only. `expected` is the list of acceptable answers: one for clear and subtle scenarios, several for ambiguous ones (scored separately). `label_method` says how each label was decided. Built by tools/build_decision_testset.py (seed 20261123); the mood list is the stand-in list of the older hard set, since SkyrimNet's own is in no log on this PC.",
+ "version": 1,
+ "kinds": [
+  "addressee",
+  "level",
+  "memory",
+  "mood",
+  "next_speaker",
+  "yes_no"
+ ],
+ "cases": [
+  {
+   "id": "d001",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the old mill with Teodric, Ysabet and Jorun. The player turns to face Jorun directly and says: 'Is this road safe at night?' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Teodric": null,
+     "Ysabet": null,
+     "Jorun": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Jorun"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d002",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at a hunters' camp with Halda, Mordai and Hrodgar. The player turns to face Halda directly and says: 'Would you mind watching my pack?' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Halda": null,
+     "Mordai": null,
+     "Hrodgar": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Halda"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d003",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the temple courtyard with Torvald, Gunnar Pell and Halda. The player turns to face Torvald directly and says: 'I need some advice.' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Torvald": null,
+     "Gunnar Pell": null,
+     "Halda": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Torvald"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d004",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the barge landing with Dunmar, Isolde Marsh and Fennick. The player turns to face Isolde Marsh directly and says: 'I need some advice.' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Dunmar": null,
+     "Isolde Marsh": null,
+     "Fennick": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Isolde Marsh"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d005",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the harvest market with Rusk, Selka and Tavik. The player turns to face Selka directly and says: 'Have you seen a grey mare come by?' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Rusk": null,
+     "Selka": null,
+     "Tavik": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Selka"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d006",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at a roadside shrine with Rusk, Garrick Vane and Tavik. The player turns to face Rusk directly and says: 'Could you spare a moment?' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Rusk": null,
+     "Garrick Vane": null,
+     "Tavik": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Rusk"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d007",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the smithy yard with Corvin, Mordai and Pia Thornby. The player turns to face Pia Thornby directly and says: 'Do you know where I can buy rope?' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Corvin": null,
+     "Mordai": null,
+     "Pia Thornby": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Pia Thornby"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d008",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the bakery in Stonebridge with Mordai, Jorun and Gunnar Pell. The player turns to face Jorun directly and says: 'I need some advice.' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Mordai": null,
+     "Jorun": null,
+     "Gunnar Pell": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Jorun"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d009",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the watchtower stairs with Gunnar Pell, Fennick and Garrick Vane. The player turns to face Fennick directly and says: 'I have a favour to ask.' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Gunnar Pell": null,
+     "Fennick": null,
+     "Garrick Vane": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Fennick"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d010",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the watchtower stairs with Nyssa, Jorun and Ysabet. The player turns to face Ysabet directly and says: 'Would you mind watching my pack?' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Nyssa": null,
+     "Jorun": null,
+     "Ysabet": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Ysabet"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d011",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the temple courtyard with Gunnar Pell, Tavik and Hrodgar. The player turns to face Hrodgar directly and says: 'I have a favour to ask.' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Gunnar Pell": null,
+     "Tavik": null,
+     "Hrodgar": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Hrodgar"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d012",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "The player is at the harvest market with Ormund, Lisbet and Ketil Moss. The player turns to face Ormund directly and says: 'Would you mind watching my pack?' The others keep to their own business.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Ormund": null,
+     "Lisbet": null,
+     "Ketil Moss": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Ormund"
+   ],
+   "label_method": "the player faces and speaks to one named person"
+  },
+  {
+   "id": "d013",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "At the barge landing, Corvin, Rusk and Selka are deep in their own conversation. The player stands apart and mutters to nobody: 'Left at the well, right at the leaning oak... or was it the other way.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Corvin": null,
+     "Rusk": null,
+     "Selka": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the player speaks to no one"
+  },
+  {
+   "id": "d014",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "At the watchtower stairs, Ormund, Orla Fenwick and Selka are deep in their own conversation. The player stands apart and mutters to nobody: 'Hm. The notice says the ferry is closed until spring.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Ormund": null,
+     "Orla Fenwick": null,
+     "Selka": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the player speaks to no one"
+  },
+  {
+   "id": "d015",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "At a hunters' camp, Fennick, Elwyn Cray and Maelis are deep in their own conversation. The player stands apart and mutters to nobody: 'Wonder what the weather will do tomorrow.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Fennick": null,
+     "Elwyn Cray": null,
+     "Maelis": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the player speaks to no one"
+  },
+  {
+   "id": "d016",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "At the smithy yard, Lisbet, Gunnar Pell and Halda are deep in their own conversation. The player stands apart and mutters to nobody: 'Wonder what the weather will do tomorrow.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Lisbet": null,
+     "Gunnar Pell": null,
+     "Halda": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the player speaks to no one"
+  },
+  {
+   "id": "d017",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "At the old mill, Alvina, Elwyn Cray and Corvin are deep in their own conversation. The player stands apart and mutters to nobody: 'Right. Deep breath. You can do this.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Alvina": null,
+     "Elwyn Cray": null,
+     "Corvin": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the player speaks to no one"
+  },
+  {
+   "id": "d018",
+   "kind": "addressee",
+   "difficulty": "clear",
+   "state": "At a candle shop in Millford, Alvina, Rusk and Fennick are deep in their own conversation. The player stands apart and mutters to nobody: 'Hm. The notice says the ferry is closed until spring.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Alvina": null,
+     "Rusk": null,
+     "Fennick": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the player speaks to no one"
+  },
+  {
+   "id": "d019",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": {
+    "location": "a hunters' camp",
+    "present": [
+     "Gunnar Pell",
+     "Tavik",
+     "Ketil Moss"
+    ],
+    "last_line": {
+     "speaker": "Tavik",
+     "text": "Where are you headed?",
+     "to": "player"
+    },
+    "player_line": "North, to the salt flats."
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Gunnar Pell": null,
+     "Tavik": null,
+     "Ketil Moss": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Tavik"
+   ],
+   "label_method": "the player answers the question one person just asked them"
+  },
+  {
+   "id": "d020",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": {
+    "location": "a hunters' camp",
+    "present": [
+     "Sefa",
+     "Garrick Vane",
+     "Halda"
+    ],
+    "last_line": {
+     "speaker": "Halda",
+     "text": "Did you pay the toll?",
+     "to": "player"
+    },
+    "player_line": "Yes, two coins, here is the token."
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Sefa": null,
+     "Garrick Vane": null,
+     "Halda": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Halda"
+   ],
+   "label_method": "the player answers the question one person just asked them"
+  },
+  {
+   "id": "d021",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": {
+    "location": "the temple courtyard",
+    "present": [
+     "Garrick Vane",
+     "Torvald",
+     "Halda"
+    ],
+    "last_line": {
+     "speaker": "Halda",
+     "text": "What is your name, traveller?",
+     "to": "player"
+    },
+    "player_line": "They call me the Wanderer."
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Garrick Vane": null,
+     "Torvald": null,
+     "Halda": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Halda"
+   ],
+   "label_method": "the player answers the question one person just asked them"
+  },
+  {
+   "id": "d022",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": {
+    "location": "the Copperpot tavern",
+    "present": [
+     "Wyrmund",
+     "Rusk",
+     "Dagny"
+    ],
+    "last_line": {
+     "speaker": "Wyrmund",
+     "text": "Are you hurt?",
+     "to": "player"
+    },
+    "player_line": "Only my pride. I will be fine."
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Wyrmund": null,
+     "Rusk": null,
+     "Dagny": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Wyrmund"
+   ],
+   "label_method": "the player answers the question one person just asked them"
+  },
+  {
+   "id": "d023",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Jorun wears a red scarf, Mordai wears a grey cloak and Corvin wears a green hood. The player says: 'You there, in the red scarf, a word please.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Jorun": null,
+     "Mordai": null,
+     "Corvin": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Jorun"
+   ],
+   "label_method": "the player points out one person by what they wear"
+  },
+  {
+   "id": "d024",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Sefa wears a blue apron, Dunmar wears a brown vest and Tavik wears a yellow shawl. The player says: 'You there, in the brown vest, a word please.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Sefa": null,
+     "Dunmar": null,
+     "Tavik": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Dunmar"
+   ],
+   "label_method": "the player points out one person by what they wear"
+  },
+  {
+   "id": "d025",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Orla Fenwick wears a black hat, Torvald wears a white tunic and Bramwyn wears an orange sash. The player says: 'You there, in the black hat, a word please.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Orla Fenwick": null,
+     "Torvald": null,
+     "Bramwyn": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Orla Fenwick"
+   ],
+   "label_method": "the player points out one person by what they wear"
+  },
+  {
+   "id": "d026",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Wyrmund wears a purple cap, Corvin wears a tan jerkin and Rusk wears a teal wrap. The player says: 'You there, in the purple cap, a word please.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Wyrmund": null,
+     "Corvin": null,
+     "Rusk": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Wyrmund"
+   ],
+   "label_method": "the player points out one person by what they wear"
+  },
+  {
+   "id": "d027",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Jorun is holding a lute, Torvald is holding a broom and Garrick Vane is holding a lantern. The player says: 'Play something cheerful, will you?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Jorun": null,
+     "Torvald": null,
+     "Garrick Vane": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Jorun"
+   ],
+   "label_method": "the request only fits what one person is holding"
+  },
+  {
+   "id": "d028",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Ormund is holding a bucket, Selka is holding a quill and Dagny is holding a loaf of bread. The player says: 'My pen has run dry. May I borrow yours to sign this?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Ormund": null,
+     "Selka": null,
+     "Dagny": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Selka"
+   ],
+   "label_method": "the request only fits what one person is holding"
+  },
+  {
+   "id": "d029",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Lisbet is holding a shovel, Ormund is holding a flute and Orla Fenwick is holding a ledger. The player says: 'Check the numbers again, please.'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Lisbet": null,
+     "Ormund": null,
+     "Orla Fenwick": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Orla Fenwick"
+   ],
+   "label_method": "the request only fits what one person is holding"
+  },
+  {
+   "id": "d030",
+   "kind": "addressee",
+   "difficulty": "subtle",
+   "state": "Mordai is holding a fishing rod, Garrick Vane is holding a hammer and Selka is holding a sack of flour. The player says: 'Mind fixing this hinge?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Mordai": null,
+     "Garrick Vane": null,
+     "Selka": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Garrick Vane"
+   ],
+   "label_method": "the request only fits what one person is holding"
+  },
+  {
+   "id": "d031",
+   "kind": "addressee",
+   "difficulty": "ambiguous",
+   "state": "The player stands at the harvest market with Nyssa, Wyrmund and Selka all within earshot and says to the room: 'Have you seen a grey mare come by?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Nyssa": null,
+     "Wyrmund": null,
+     "Selka": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Nyssa",
+    "Wyrmund",
+    "Selka"
+   ],
+   "label_method": "a line to the whole room: any of the three could be meant (not 'none')"
+  },
+  {
+   "id": "d032",
+   "kind": "addressee",
+   "difficulty": "ambiguous",
+   "state": "The player stands at the harvest market with Dagny, Ketil Moss and Hrodgar all within earshot and says to the room: 'Would you mind watching my pack?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Dagny": null,
+     "Ketil Moss": null,
+     "Hrodgar": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Dagny",
+    "Ketil Moss",
+    "Hrodgar"
+   ],
+   "label_method": "a line to the whole room: any of the three could be meant (not 'none')"
+  },
+  {
+   "id": "d033",
+   "kind": "addressee",
+   "difficulty": "ambiguous",
+   "state": "The player stands at the ferry dock at Greywater with Selka, Ysabet and Tavik all within earshot and says to the room: 'Would you mind watching my pack?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Selka": null,
+     "Ysabet": null,
+     "Tavik": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Selka",
+    "Ysabet",
+    "Tavik"
+   ],
+   "label_method": "a line to the whole room: any of the three could be meant (not 'none')"
+  },
+  {
+   "id": "d034",
+   "kind": "addressee",
+   "difficulty": "ambiguous",
+   "state": "The player stands at the ferry dock at Greywater with Fennick, Maelis and Alvina all within earshot and says to the room: 'Can you tell me what time the gate closes?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Fennick": null,
+     "Maelis": null,
+     "Alvina": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Fennick",
+    "Maelis",
+    "Alvina"
+   ],
+   "label_method": "a line to the whole room: any of the three could be meant (not 'none')"
+  },
+  {
+   "id": "d035",
+   "kind": "addressee",
+   "difficulty": "ambiguous",
+   "state": "The player stands at the harvest market with Ketil Moss, Dunmar and Jorun all within earshot and says to the room: 'Do you know where I can buy rope?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Ketil Moss": null,
+     "Dunmar": null,
+     "Jorun": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Ketil Moss",
+    "Dunmar",
+    "Jorun"
+   ],
+   "label_method": "a line to the whole room: any of the three could be meant (not 'none')"
+  },
+  {
+   "id": "d036",
+   "kind": "addressee",
+   "difficulty": "ambiguous",
+   "state": "The player stands at a hunters' camp with Garrick Vane, Maelis and Dagny all within earshot and says to the room: 'Is there room for one more at your fire?'",
+   "question": {
+    "type": "choice",
+    "instructions": "Who is the player talking to right now?",
+    "criteria": {
+     "Garrick Vane": null,
+     "Maelis": null,
+     "Dagny": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "Garrick Vane",
+    "Maelis",
+    "Dagny"
+   ],
+   "label_method": "a line to the whole room: any of the three could be meant (not 'none')"
+  },
+  {
+   "id": "d037",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the ferry dock at Greywater, Isolde Marsh turns to Garrick Vane and asks: 'Was that your dog barking?' Teodric is busy feeding the chickens and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Isolde Marsh -> Garrick Vane": null,
+     "Isolde Marsh -> Teodric": null,
+     "Garrick Vane -> Isolde Marsh": null,
+     "Garrick Vane -> Teodric": null,
+     "Teodric -> Isolde Marsh": null,
+     "Teodric -> Garrick Vane": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Garrick Vane -> Isolde Marsh"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d038",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At a roadside shrine, Orla Fenwick turns to Wyrmund and asks: 'Do you remember the way back?' Rusk is busy sorting herbs and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Orla Fenwick -> Wyrmund": null,
+     "Orla Fenwick -> Rusk": null,
+     "Wyrmund -> Orla Fenwick": null,
+     "Wyrmund -> Rusk": null,
+     "Rusk -> Orla Fenwick": null,
+     "Rusk -> Wyrmund": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Wyrmund -> Orla Fenwick"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d039",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At a roadside shrine, Rusk turns to Teodric and asks: 'Was that your dog barking?' Bresha is busy sharpening knives and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Rusk -> Teodric": null,
+     "Rusk -> Bresha": null,
+     "Teodric -> Rusk": null,
+     "Teodric -> Bresha": null,
+     "Bresha -> Rusk": null,
+     "Bresha -> Teodric": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Teodric -> Rusk"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d040",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the bakery in Stonebridge, Dagny turns to Teodric and asks: 'Do you remember the way back?' Selka is busy sorting herbs and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Dagny -> Teodric": null,
+     "Dagny -> Selka": null,
+     "Teodric -> Dagny": null,
+     "Teodric -> Selka": null,
+     "Selka -> Dagny": null,
+     "Selka -> Teodric": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Teodric -> Dagny"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d041",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the watchtower stairs, Jorun turns to Rusk and asks: 'Who left the gate open?' Dunmar is busy feeding the chickens and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Jorun -> Rusk": null,
+     "Jorun -> Dunmar": null,
+     "Rusk -> Jorun": null,
+     "Rusk -> Dunmar": null,
+     "Dunmar -> Jorun": null,
+     "Dunmar -> Rusk": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Rusk -> Jorun"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d042",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At a roadside shrine, Elwyn Cray turns to Wyrmund and asks: 'Where were you last night?' Ysabet is busy counting coins and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Elwyn Cray -> Wyrmund": null,
+     "Elwyn Cray -> Ysabet": null,
+     "Wyrmund -> Elwyn Cray": null,
+     "Wyrmund -> Ysabet": null,
+     "Ysabet -> Elwyn Cray": null,
+     "Ysabet -> Wyrmund": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Wyrmund -> Elwyn Cray"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d043",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the bakery in Stonebridge, Teodric turns to Isolde Marsh and asks: 'Did you finish the repairs?' Hrodgar is busy mending a net and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Teodric -> Isolde Marsh": null,
+     "Teodric -> Hrodgar": null,
+     "Isolde Marsh -> Teodric": null,
+     "Isolde Marsh -> Hrodgar": null,
+     "Hrodgar -> Teodric": null,
+     "Hrodgar -> Isolde Marsh": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Isolde Marsh -> Teodric"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d044",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the temple courtyard, Ysabet turns to Ormund and asks: 'Is the soup ready yet?' Halda is busy stacking crates and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Ysabet -> Ormund": null,
+     "Ysabet -> Halda": null,
+     "Ormund -> Ysabet": null,
+     "Ormund -> Halda": null,
+     "Halda -> Ysabet": null,
+     "Halda -> Ormund": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Ormund -> Ysabet"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d045",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At a roadside shrine, Pia Thornby turns to Ketil Moss and asks: 'Did anyone pay you for it?' Fennick is busy stacking crates and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Pia Thornby -> Ketil Moss": null,
+     "Pia Thornby -> Fennick": null,
+     "Ketil Moss -> Pia Thornby": null,
+     "Ketil Moss -> Fennick": null,
+     "Fennick -> Pia Thornby": null,
+     "Fennick -> Ketil Moss": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Ketil Moss -> Pia Thornby"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d046",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At a roadside shrine, Sefa turns to Gunnar Pell and asks: 'Did anyone pay you for it?' Corvin is busy counting coins and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Sefa -> Gunnar Pell": null,
+     "Sefa -> Corvin": null,
+     "Gunnar Pell -> Sefa": null,
+     "Gunnar Pell -> Corvin": null,
+     "Corvin -> Sefa": null,
+     "Corvin -> Gunnar Pell": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Gunnar Pell -> Sefa"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d047",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the watchtower stairs, Sefa turns to Garrick Vane and asks: 'Have you seen my gloves?' Fennick is busy feeding the chickens and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Sefa -> Garrick Vane": null,
+     "Sefa -> Fennick": null,
+     "Garrick Vane -> Sefa": null,
+     "Garrick Vane -> Fennick": null,
+     "Fennick -> Sefa": null,
+     "Fennick -> Garrick Vane": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Garrick Vane -> Sefa"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d048",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the barge landing, Pia Thornby turns to Dagny and asks: 'Are you coming to the feast?' Torvald is busy mending a net and is not part of it.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Pia Thornby -> Dagny": null,
+     "Pia Thornby -> Torvald": null,
+     "Dagny -> Pia Thornby": null,
+     "Dagny -> Torvald": null,
+     "Torvald -> Pia Thornby": null,
+     "Torvald -> Dagny": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Dagny -> Pia Thornby"
+   ],
+   "label_method": "the person who was just asked a direct question answers the asker"
+  },
+  {
+   "id": "d049",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the watchtower stairs, Tavik and Ormund have said their farewells and are walking off in different directions. Sefa has already left. Nobody has anything left to say.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Tavik -> Ormund": null,
+     "Tavik -> Sefa": null,
+     "Ormund -> Tavik": null,
+     "Ormund -> Sefa": null,
+     "Sefa -> Tavik": null,
+     "Sefa -> Ormund": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "silence"
+   ],
+   "label_method": "the conversation has plainly ended"
+  },
+  {
+   "id": "d050",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the barge landing, Selka and Dagny have said their farewells and are walking off in different directions. Bresha has already left. Nobody has anything left to say.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Selka -> Dagny": null,
+     "Selka -> Bresha": null,
+     "Dagny -> Selka": null,
+     "Dagny -> Bresha": null,
+     "Bresha -> Selka": null,
+     "Bresha -> Dagny": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "silence"
+   ],
+   "label_method": "the conversation has plainly ended"
+  },
+  {
+   "id": "d051",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the smithy yard, Halda and Pia Thornby have said their farewells and are walking off in different directions. Elwyn Cray has already left. Nobody has anything left to say.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Halda -> Pia Thornby": null,
+     "Halda -> Elwyn Cray": null,
+     "Pia Thornby -> Halda": null,
+     "Pia Thornby -> Elwyn Cray": null,
+     "Elwyn Cray -> Halda": null,
+     "Elwyn Cray -> Pia Thornby": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "silence"
+   ],
+   "label_method": "the conversation has plainly ended"
+  },
+  {
+   "id": "d052",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the temple courtyard, Dunmar and Halda have said their farewells and are walking off in different directions. Ketil Moss has already left. Nobody has anything left to say.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Dunmar -> Halda": null,
+     "Dunmar -> Ketil Moss": null,
+     "Halda -> Dunmar": null,
+     "Halda -> Ketil Moss": null,
+     "Ketil Moss -> Dunmar": null,
+     "Ketil Moss -> Halda": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "silence"
+   ],
+   "label_method": "the conversation has plainly ended"
+  },
+  {
+   "id": "d053",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the barge landing, Alvina and Jorun have said their farewells and are walking off in different directions. Isolde Marsh has already left. Nobody has anything left to say.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Alvina -> Jorun": null,
+     "Alvina -> Isolde Marsh": null,
+     "Jorun -> Alvina": null,
+     "Jorun -> Isolde Marsh": null,
+     "Isolde Marsh -> Alvina": null,
+     "Isolde Marsh -> Jorun": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "silence"
+   ],
+   "label_method": "the conversation has plainly ended"
+  },
+  {
+   "id": "d054",
+   "kind": "next_speaker",
+   "difficulty": "clear",
+   "state": "At the barge landing, Bresha and Torvald have said their farewells and are walking off in different directions. Dunmar has already left. Nobody has anything left to say.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Bresha -> Torvald": null,
+     "Bresha -> Dunmar": null,
+     "Torvald -> Bresha": null,
+     "Torvald -> Dunmar": null,
+     "Dunmar -> Bresha": null,
+     "Dunmar -> Torvald": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "silence"
+   ],
+   "label_method": "the conversation has plainly ended"
+  },
+  {
+   "id": "d055",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Fennick tells the group: 'Wyrmund, you were there that night. What did you see?' Gunnar Pell nods and looks at Wyrmund.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Fennick -> Gunnar Pell": null,
+     "Fennick -> Wyrmund": null,
+     "Gunnar Pell -> Fennick": null,
+     "Gunnar Pell -> Wyrmund": null,
+     "Wyrmund -> Fennick": null,
+     "Wyrmund -> Gunnar Pell": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Wyrmund -> Fennick"
+   ],
+   "label_method": "the asker names who must answer, among three listeners"
+  },
+  {
+   "id": "d056",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Mordai tells the group: 'Wyrmund, you were there that night. What did you see?' Maelis nods and looks at Wyrmund.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Mordai -> Maelis": null,
+     "Mordai -> Wyrmund": null,
+     "Maelis -> Mordai": null,
+     "Maelis -> Wyrmund": null,
+     "Wyrmund -> Mordai": null,
+     "Wyrmund -> Maelis": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Wyrmund -> Mordai"
+   ],
+   "label_method": "the asker names who must answer, among three listeners"
+  },
+  {
+   "id": "d057",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Bramwyn tells the group: 'Pia Thornby, you were there that night. What did you see?' Fennick nods and looks at Pia Thornby.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Bramwyn -> Fennick": null,
+     "Bramwyn -> Pia Thornby": null,
+     "Fennick -> Bramwyn": null,
+     "Fennick -> Pia Thornby": null,
+     "Pia Thornby -> Bramwyn": null,
+     "Pia Thornby -> Fennick": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Pia Thornby -> Bramwyn"
+   ],
+   "label_method": "the asker names who must answer, among three listeners"
+  },
+  {
+   "id": "d058",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Gunnar Pell tells the group: 'Nyssa, you were there that night. What did you see?' Pia Thornby nods and looks at Nyssa.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Gunnar Pell -> Pia Thornby": null,
+     "Gunnar Pell -> Nyssa": null,
+     "Pia Thornby -> Gunnar Pell": null,
+     "Pia Thornby -> Nyssa": null,
+     "Nyssa -> Gunnar Pell": null,
+     "Nyssa -> Pia Thornby": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Nyssa -> Gunnar Pell"
+   ],
+   "label_method": "the asker names who must answer, among three listeners"
+  },
+  {
+   "id": "d059",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Halda tells the group: 'Alvina, you were there that night. What did you see?' Dunmar nods and looks at Alvina.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Halda -> Dunmar": null,
+     "Halda -> Alvina": null,
+     "Dunmar -> Halda": null,
+     "Dunmar -> Alvina": null,
+     "Alvina -> Halda": null,
+     "Alvina -> Dunmar": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Alvina -> Halda"
+   ],
+   "label_method": "the asker names who must answer, among three listeners"
+  },
+  {
+   "id": "d060",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Fennick tells the group: 'Mordai, you were there that night. What did you see?' Orla Fenwick nods and looks at Mordai.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Fennick -> Orla Fenwick": null,
+     "Fennick -> Mordai": null,
+     "Orla Fenwick -> Fennick": null,
+     "Orla Fenwick -> Mordai": null,
+     "Mordai -> Fennick": null,
+     "Mordai -> Orla Fenwick": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Mordai -> Fennick"
+   ],
+   "label_method": "the asker names who must answer, among three listeners"
+  },
+  {
+   "id": "d061",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Orla Fenwick laughs and says loudly that Corvin's cooking could poison a dragon. Corvin is clutching a ladle with a red face. Maelis sips tea and says nothing.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Orla Fenwick -> Corvin": null,
+     "Orla Fenwick -> Maelis": null,
+     "Corvin -> Orla Fenwick": null,
+     "Corvin -> Maelis": null,
+     "Maelis -> Orla Fenwick": null,
+     "Maelis -> Corvin": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Corvin -> Orla Fenwick"
+   ],
+   "label_method": "the insulted person replies to the one who insulted them"
+  },
+  {
+   "id": "d062",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Ketil Moss laughs and says loudly that Bramwyn's cooking could poison a dragon. Bramwyn is clutching a ladle with a red face. Garrick Vane sips tea and says nothing.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Ketil Moss -> Bramwyn": null,
+     "Ketil Moss -> Garrick Vane": null,
+     "Bramwyn -> Ketil Moss": null,
+     "Bramwyn -> Garrick Vane": null,
+     "Garrick Vane -> Ketil Moss": null,
+     "Garrick Vane -> Bramwyn": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Bramwyn -> Ketil Moss"
+   ],
+   "label_method": "the insulted person replies to the one who insulted them"
+  },
+  {
+   "id": "d063",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Mordai laughs and says loudly that Hrodgar's cooking could poison a dragon. Hrodgar is clutching a ladle with a red face. Lisbet sips tea and says nothing.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Mordai -> Hrodgar": null,
+     "Mordai -> Lisbet": null,
+     "Hrodgar -> Mordai": null,
+     "Hrodgar -> Lisbet": null,
+     "Lisbet -> Mordai": null,
+     "Lisbet -> Hrodgar": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Hrodgar -> Mordai"
+   ],
+   "label_method": "the insulted person replies to the one who insulted them"
+  },
+  {
+   "id": "d064",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Tavik laughs and says loudly that Dagny's cooking could poison a dragon. Dagny is clutching a ladle with a red face. Sefa sips tea and says nothing.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Tavik -> Dagny": null,
+     "Tavik -> Sefa": null,
+     "Dagny -> Tavik": null,
+     "Dagny -> Sefa": null,
+     "Sefa -> Tavik": null,
+     "Sefa -> Dagny": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Dagny -> Tavik"
+   ],
+   "label_method": "the insulted person replies to the one who insulted them"
+  },
+  {
+   "id": "d065",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Bramwyn laughs and says loudly that Halda's cooking could poison a dragon. Halda is clutching a ladle with a red face. Tavik sips tea and says nothing.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Bramwyn -> Halda": null,
+     "Bramwyn -> Tavik": null,
+     "Halda -> Bramwyn": null,
+     "Halda -> Tavik": null,
+     "Tavik -> Bramwyn": null,
+     "Tavik -> Halda": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Halda -> Bramwyn"
+   ],
+   "label_method": "the insulted person replies to the one who insulted them"
+  },
+  {
+   "id": "d066",
+   "kind": "next_speaker",
+   "difficulty": "subtle",
+   "state": "Teodric laughs and says loudly that Alvina's cooking could poison a dragon. Alvina is clutching a ladle with a red face. Gunnar Pell sips tea and says nothing.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Teodric -> Alvina": null,
+     "Teodric -> Gunnar Pell": null,
+     "Alvina -> Teodric": null,
+     "Alvina -> Gunnar Pell": null,
+     "Gunnar Pell -> Teodric": null,
+     "Gunnar Pell -> Alvina": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Alvina -> Teodric"
+   ],
+   "label_method": "the insulted person replies to the one who insulted them"
+  },
+  {
+   "id": "d067",
+   "kind": "next_speaker",
+   "difficulty": "ambiguous",
+   "state": "Torvald makes a passing remark about the weather to everyone. Rusk and Isolde Marsh are both close enough to answer, or to let it pass.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Torvald -> Rusk": null,
+     "Torvald -> Isolde Marsh": null,
+     "Rusk -> Torvald": null,
+     "Rusk -> Isolde Marsh": null,
+     "Isolde Marsh -> Torvald": null,
+     "Isolde Marsh -> Rusk": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Rusk -> Torvald",
+    "Isolde Marsh -> Torvald",
+    "silence"
+   ],
+   "label_method": "an open remark: either listener or silence is reasonable"
+  },
+  {
+   "id": "d068",
+   "kind": "next_speaker",
+   "difficulty": "ambiguous",
+   "state": "Ketil Moss makes a passing remark about the weather to everyone. Isolde Marsh and Teodric are both close enough to answer, or to let it pass.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Ketil Moss -> Isolde Marsh": null,
+     "Ketil Moss -> Teodric": null,
+     "Isolde Marsh -> Ketil Moss": null,
+     "Isolde Marsh -> Teodric": null,
+     "Teodric -> Ketil Moss": null,
+     "Teodric -> Isolde Marsh": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Isolde Marsh -> Ketil Moss",
+    "Teodric -> Ketil Moss",
+    "silence"
+   ],
+   "label_method": "an open remark: either listener or silence is reasonable"
+  },
+  {
+   "id": "d069",
+   "kind": "next_speaker",
+   "difficulty": "ambiguous",
+   "state": "Ormund makes a passing remark about the weather to everyone. Sefa and Torvald are both close enough to answer, or to let it pass.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Ormund -> Sefa": null,
+     "Ormund -> Torvald": null,
+     "Sefa -> Ormund": null,
+     "Sefa -> Torvald": null,
+     "Torvald -> Ormund": null,
+     "Torvald -> Sefa": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Sefa -> Ormund",
+    "Torvald -> Ormund",
+    "silence"
+   ],
+   "label_method": "an open remark: either listener or silence is reasonable"
+  },
+  {
+   "id": "d070",
+   "kind": "next_speaker",
+   "difficulty": "ambiguous",
+   "state": "Isolde Marsh makes a passing remark about the weather to everyone. Selka and Tavik are both close enough to answer, or to let it pass.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Isolde Marsh -> Selka": null,
+     "Isolde Marsh -> Tavik": null,
+     "Selka -> Isolde Marsh": null,
+     "Selka -> Tavik": null,
+     "Tavik -> Isolde Marsh": null,
+     "Tavik -> Selka": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Selka -> Isolde Marsh",
+    "Tavik -> Isolde Marsh",
+    "silence"
+   ],
+   "label_method": "an open remark: either listener or silence is reasonable"
+  },
+  {
+   "id": "d071",
+   "kind": "next_speaker",
+   "difficulty": "ambiguous",
+   "state": "Torvald makes a passing remark about the weather to everyone. Dunmar and Teodric are both close enough to answer, or to let it pass.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Torvald -> Dunmar": null,
+     "Torvald -> Teodric": null,
+     "Dunmar -> Torvald": null,
+     "Dunmar -> Teodric": null,
+     "Teodric -> Torvald": null,
+     "Teodric -> Dunmar": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Dunmar -> Torvald",
+    "Teodric -> Torvald",
+    "silence"
+   ],
+   "label_method": "an open remark: either listener or silence is reasonable"
+  },
+  {
+   "id": "d072",
+   "kind": "next_speaker",
+   "difficulty": "ambiguous",
+   "state": "Selka makes a passing remark about the weather to everyone. Dagny and Bresha are both close enough to answer, or to let it pass.",
+   "question": {
+    "type": "choice",
+    "instructions": "Who speaks next, and to whom?",
+    "criteria": {
+     "Selka -> Dagny": null,
+     "Selka -> Bresha": null,
+     "Dagny -> Selka": null,
+     "Dagny -> Bresha": null,
+     "Bresha -> Selka": null,
+     "Bresha -> Dagny": null,
+     "silence": null
+    }
+   },
+   "expected": [
+    "Dagny -> Selka",
+    "Bresha -> Selka",
+    "silence"
+   ],
+   "label_method": "an open remark: either listener or silence is reasonable"
+  },
+  {
+   "id": "d073",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Selka stands at the stall, counting the same few coins and watching the road. Nothing has happened and nothing seems about to.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Selka's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "neutral"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d074",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Nyssa just heard that the harvest was the best in ten years. They are grinning and humming as they work.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Nyssa's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "happy"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d075",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Rusk sits beside the grave of a brother lost last winter, tears running down their cheeks.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Rusk's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "sad"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d076",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Hrodgar finds the cart smashed and the stock stolen. They slam a fist on the table and shout curses at the empty road.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Hrodgar's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "angry"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d077",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Dunmar hears something large crashing through the trees toward the camp. They freeze, eyes wide, backing toward the fire.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Dunmar's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "afraid"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d078",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Torvald opens the door and finds the whole village hiding inside to shout a greeting. They stagger back with a gasp.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Torvald's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "surprised"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d079",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Ketil Moss lifts the lid of the barrel and recoils from the rotten stench, wrinkling their nose and gagging.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Ketil Moss's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "disgusted"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d080",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Jorun crouches over the strange glowing stone, tilting their head and asking everyone what it could be.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Jorun's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "curious"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d081",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Fennick has been on night watch for hours. They sigh, kick pebbles and stare at the sky with nothing to do.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Fennick's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "bored"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d082",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Torvald paces the room all evening, wringing their hands, because the results of the trial arrive tomorrow.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Torvald's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "anxious"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d083",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Alvina stands beside the finished bridge they designed, chest out, telling everyone they built it.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Alvina's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "proud"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d084",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Hrodgar lowers their eyes and blushes as the room learns that they lied about the missing coins.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Hrodgar's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "ashamed"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d085",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Nyssa stands at the dock at dawn, scanning the horizon, certain the ship with good news will arrive today.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Nyssa's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "hopeful"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d086",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Halda watches their friend receive the praise and the prize, lips pressed together, muttering that it should have been theirs.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Halda's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "jealous"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d087",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Ysabet watches the goat chase the mayor around the square and has to hold their sides from laughing.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Ysabet's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "amused"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d088",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Hrodgar stands at the stall, counting the same few coins and watching the road. Nothing has happened and nothing seems about to.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Hrodgar's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "neutral"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d089",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Garrick Vane has been handed a surprise gift from an old friend and keeps smiling at it.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Garrick Vane's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "happy"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d090",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Elwyn Cray reads the last letter from a friend who has moved far away, and their shoulders sag.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Elwyn Cray's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "sad"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d091",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Hrodgar is told, for the third time, that the debt is theirs to pay. Their jaw is tight and their voice rises.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Hrodgar's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "angry"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d092",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Ysabet is cornered in the cellar by a growling thing in the dark, and their hands are shaking.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Ysabet's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "afraid"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d093",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Elwyn Cray sees the long-dead stove suddenly roar into flame. Their mouth falls open.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Elwyn Cray's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "surprised"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d094",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Jorun finds a nest of maggots in the bread and turns away in revulsion.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Jorun's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "disgusted"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d095",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Pia Thornby notices a locked door nobody has mentioned and keeps peering at the keyhole, eager to learn what is behind it.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Pia Thornby's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "curious"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d096",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Nyssa listens to the long sermon, slumped against a pillar, tapping their foot and looking at the exits.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Nyssa's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "bored"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d097",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Corvin keeps glancing at the road, worried that the caravan with their family is overdue.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Corvin's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "anxious"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d098",
+   "kind": "mood",
+   "difficulty": "clear",
+   "state": "Rusk polishes the medal they were awarded this morning and holds their head high.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Rusk's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "proud"
+   ],
+   "label_method": "the scene shows one strong feeling in plain words"
+  },
+  {
+   "id": "d099",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Lisbet was caught copying the neighbour's recipe. They study their boots and say the soup was an accident.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Lisbet's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "ashamed"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d100",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Gunnar Pell lets the apprentice take a bow for the winning design, then quietly straightens, knowing who taught it.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Gunnar Pell's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "proud"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d101",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Corvin smiles at the guards as usual, but the hand holding the letter will not stop trembling.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Corvin's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "anxious"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d102",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Fennick has packed a bag for the journey east and keeps saying, softly, that the road will be kinder than the last one.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Fennick's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "hopeful"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d103",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Lisbet nods at every word of the tax lecture and has counted the ceiling beams three times.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Lisbet's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "bored"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d104",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Pia Thornby congratulates the winner with a thin smile that never reaches their eyes, then quietly mutters that the prize should have been theirs.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Pia Thornby's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "jealous"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d105",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Bramwyn laughs politely at the toast, then slips out to stand by the empty chair at the end of the table.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Bramwyn's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "sad"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d106",
+   "kind": "mood",
+   "difficulty": "subtle",
+   "state": "Bresha jokes loudly about the haunted well while keeping the whole group between themselves and it.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Bresha's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "afraid"
+   ],
+   "label_method": "the feeling is shown by behaviour, never named, and one reading clearly fits best"
+  },
+  {
+   "id": "d107",
+   "kind": "mood",
+   "difficulty": "ambiguous",
+   "state": "Selka stares at the sealed invitation, turning it over, wondering what it says and fearing what it might ask.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Selka's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "curious",
+    "anxious"
+   ],
+   "label_method": "two or three moods are reasonable"
+  },
+  {
+   "id": "d108",
+   "kind": "mood",
+   "difficulty": "ambiguous",
+   "state": "Halda beams at the prize but glances nervously at the rival who is clapping politely.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Halda's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "proud",
+    "anxious",
+    "happy"
+   ],
+   "label_method": "two or three moods are reasonable"
+  },
+  {
+   "id": "d109",
+   "kind": "mood",
+   "difficulty": "ambiguous",
+   "state": "Tavik hears the mayor's joke and gives a tight laugh, then glances away.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Tavik's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "amused",
+    "ashamed",
+    "neutral"
+   ],
+   "label_method": "two or three moods are reasonable"
+  },
+  {
+   "id": "d110",
+   "kind": "mood",
+   "difficulty": "ambiguous",
+   "state": "Tavik watches the wedding procession pass, smiling and sighing in the same breath.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Tavik's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "happy",
+    "sad",
+    "jealous"
+   ],
+   "label_method": "two or three moods are reasonable"
+  },
+  {
+   "id": "d111",
+   "kind": "mood",
+   "difficulty": "ambiguous",
+   "state": "Dunmar is handed a small, unexpected gift and says nothing for a moment.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Dunmar's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "surprised",
+    "happy",
+    "curious"
+   ],
+   "label_method": "two or three moods are reasonable"
+  },
+  {
+   "id": "d112",
+   "kind": "mood",
+   "difficulty": "ambiguous",
+   "state": "Bramwyn leans on the wall during the long speech, arms folded, giving nothing away.",
+   "question": {
+    "type": "choice",
+    "instructions": "What is Bramwyn's most likely mood?",
+    "criteria": {
+     "neutral": "calm, no strong feeling",
+     "happy": "glad, pleased",
+     "sad": "sorrowful, grieving",
+     "angry": "furious, irritated",
+     "afraid": "scared, in danger",
+     "surprised": "shocked by something unexpected",
+     "disgusted": "repulsed",
+     "curious": "interested, wanting to know more",
+     "bored": "uninterested, restless",
+     "anxious": "worried, uneasy about what may happen",
+     "proud": "pleased with an achievement",
+     "ashamed": "embarrassed, guilty",
+     "hopeful": "looking forward to something good",
+     "jealous": "envious",
+     "amused": "finds something funny"
+    }
+   },
+   "expected": [
+    "bored",
+    "neutral"
+   ],
+   "label_method": "two or three moods are reasonable"
+  },
+  {
+   "id": "d113",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "Do you remember the night the mill burned?",
+    "memories": {
+     "memory_1": "The healer's herb garden was flooded by the spring rains.",
+     "memory_2": "The village well ran dry for three days last summer.",
+     "memory_3": "A pair of wolves was seen near the north pasture in the autumn.",
+     "memory_4": "The mill burned down on a windy night two summers ago and the miller lost everything."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_4"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d114",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "Was it you who pulled that child out of the lake?",
+    "memories": {
+     "memory_1": "The village well ran dry for three days last summer.",
+     "memory_2": "The healer's herb garden was flooded by the spring rains.",
+     "memory_3": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_4": "The player once rescued a child from the frozen lake near the ferry."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_4"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d115",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "That music box the merchant sold us was awful, wasn't it?",
+    "memories": {
+     "memory_1": "A bard performed in the square during midsummer and forgot the last verse.",
+     "memory_2": "The healer's herb garden was flooded by the spring rains.",
+     "memory_3": "A travelling merchant sold the village a cursed music box that played by itself at night.",
+     "memory_4": "A tax collector passed through in a hurry and left without a word."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_3"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d116",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "How about that brawl at the harvest festival?",
+    "memories": {
+     "memory_1": "The harvest festival ended in a fight between the brewers and the bakers.",
+     "memory_2": "A tax collector passed through in a hurry and left without a word.",
+     "memory_3": "The healer's herb garden was flooded by the spring rains.",
+     "memory_4": "The village well ran dry for three days last summer."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_1"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d117",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "That night in the watchtower was bitter, wasn't it?",
+    "memories": {
+     "memory_1": "The blacksmith's apprentice was promoted after the great fire of the forge.",
+     "memory_2": "The healer's herb garden was flooded by the spring rains.",
+     "memory_3": "The player and the speaker once shared a cold night in the watchtower waiting for a storm to pass.",
+     "memory_4": "The village well ran dry for three days last summer."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_3"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d118",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "Any word from your brother in the caravan guard?",
+    "memories": {
+     "memory_1": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_2": "The village well ran dry for three days last summer.",
+     "memory_3": "The healer's herb garden was flooded by the spring rains.",
+     "memory_4": "The speaker's brother left to join the caravan guard and has not written since."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_4"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d119",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "Has the bridge been rebuilt since it collapsed?",
+    "memories": {
+     "memory_1": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_2": "The old bridge collapsed last spring and the toll was suspended for a month.",
+     "memory_3": "The healer's herb garden was flooded by the spring rains.",
+     "memory_4": "The village well ran dry for three days last summer."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_2"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d120",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "You still owe me fifty coins.",
+    "memories": {
+     "memory_1": "The player lent the speaker fifty coins that were never repaid.",
+     "memory_2": "The healer's herb garden was flooded by the spring rains.",
+     "memory_3": "A pair of wolves was seen near the north pasture in the autumn.",
+     "memory_4": "The blacksmith's apprentice was promoted after the great fire of the forge."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_1"
+   ],
+   "label_method": "the line names the same event as exactly one memory"
+  },
+  {
+   "id": "d121",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "Whatever happened to that fire that took the miller's livelihood?",
+    "memories": {
+     "memory_1": "A tax collector passed through in a hurry and left without a word.",
+     "memory_2": "The village well ran dry for three days last summer.",
+     "memory_3": "The blacksmith's apprentice was promoted after the great fire of the forge.",
+     "memory_4": "The mill burned down on a windy night two summers ago and the miller lost everything."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_4"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d122",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "I still think about the day someone fished a little one out of the ice.",
+    "memories": {
+     "memory_1": "A stray hound adopted the miller's family at the end of winter.",
+     "memory_2": "The player once rescued a child from the frozen lake near the ferry.",
+     "memory_3": "The healer's herb garden was flooded by the spring rains.",
+     "memory_4": "The innkeeper changed the stew recipe and half the regulars complained."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_2"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d123",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "Remember the trinket that tinkled in the dark with nobody winding it?",
+    "memories": {
+     "memory_1": "The blacksmith's apprentice was promoted after the great fire of the forge.",
+     "memory_2": "A stray hound adopted the miller's family at the end of winter.",
+     "memory_3": "A bard performed in the square during midsummer and forgot the last verse.",
+     "memory_4": "A travelling merchant sold the village a cursed music box that played by itself at night."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_4"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d124",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "I heard the bread folk and the ale folk came to blows when the feast ended.",
+    "memories": {
+     "memory_1": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_2": "The harvest festival ended in a fight between the brewers and the bakers.",
+     "memory_3": "The blacksmith's apprentice was promoted after the great fire of the forge.",
+     "memory_4": "A bard performed in the square during midsummer and forgot the last verse."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_2"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d125",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "We nearly froze up there waiting out the gale.",
+    "memories": {
+     "memory_1": "The player and the speaker once shared a cold night in the watchtower waiting for a storm to pass.",
+     "memory_2": "The village well ran dry for three days last summer.",
+     "memory_3": "A pair of wolves was seen near the north pasture in the autumn.",
+     "memory_4": "A stray hound adopted the miller's family at the end of winter."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_1"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d126",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "Has your sibling who rode off with the merchants sent a letter yet?",
+    "memories": {
+     "memory_1": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_2": "A pair of wolves was seen near the north pasture in the autumn.",
+     "memory_3": "The village well ran dry for three days last summer.",
+     "memory_4": "The speaker's brother left to join the caravan guard and has not written since."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_4"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d127",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "Is that stretch over the river safe to cross again after it came down?",
+    "memories": {
+     "memory_1": "The blacksmith's apprentice was promoted after the great fire of the forge.",
+     "memory_2": "A pair of wolves was seen near the north pasture in the autumn.",
+     "memory_3": "The village well ran dry for three days last summer.",
+     "memory_4": "The old bridge collapsed last spring and the toll was suspended for a month."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_4"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d128",
+   "kind": "memory",
+   "difficulty": "subtle",
+   "state": {
+    "player_line": "I keep wondering when that loan from months back will be settled.",
+    "memories": {
+     "memory_1": "The healer's herb garden was flooded by the spring rains.",
+     "memory_2": "The player lent the speaker fifty coins that were never repaid.",
+     "memory_3": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_4": "A tax collector passed through in a hurry and left without a word."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "memory_2"
+   ],
+   "label_method": "the line describes the same event in other words"
+  },
+  {
+   "id": "d129",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "Nice weather today, isn't it?",
+    "memories": {
+     "memory_1": "A bard performed in the square during midsummer and forgot the last verse.",
+     "memory_2": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_3": "The healer's herb garden was flooded by the spring rains.",
+     "memory_4": "A stray hound adopted the miller's family at the end of winter."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the line is about none of the memories"
+  },
+  {
+   "id": "d130",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "Pass me that cup, please.",
+    "memories": {
+     "memory_1": "The blacksmith's apprentice was promoted after the great fire of the forge.",
+     "memory_2": "The healer's herb garden was flooded by the spring rains.",
+     "memory_3": "The village well ran dry for three days last summer.",
+     "memory_4": "A bard performed in the square during midsummer and forgot the last verse."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the line is about none of the memories"
+  },
+  {
+   "id": "d131",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "I should get going, it's getting late.",
+    "memories": {
+     "memory_1": "The innkeeper changed the stew recipe and half the regulars complained.",
+     "memory_2": "A bard performed in the square during midsummer and forgot the last verse.",
+     "memory_3": "The village well ran dry for three days last summer.",
+     "memory_4": "A pair of wolves was seen near the north pasture in the autumn."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the line is about none of the memories"
+  },
+  {
+   "id": "d132",
+   "kind": "memory",
+   "difficulty": "clear",
+   "state": {
+    "player_line": "I should get going, it's getting late.",
+    "memories": {
+     "memory_1": "The village well ran dry for three days last summer.",
+     "memory_2": "The blacksmith's apprentice was promoted after the great fire of the forge.",
+     "memory_3": "A stray hound adopted the miller's family at the end of winter.",
+     "memory_4": "A bard performed in the square during midsummer and forgot the last verse."
+    }
+   },
+   "question": {
+    "type": "choice",
+    "instructions": "Which memory is the player's line about?",
+    "criteria": {
+     "memory_1": null,
+     "memory_2": null,
+     "memory_3": null,
+     "memory_4": null,
+     "none": null
+    }
+   },
+   "expected": [
+    "none"
+   ],
+   "label_method": "the line is about none of the memories"
+  },
+  {
+   "id": "d133",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Halda drank six mugs of ale since noon and now slurs every word and sways on their feet.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Halda drunk?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d134",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Halda has only had water all day and walks a straight line without effort.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Halda drunk?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d135",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Orla Fenwick has locked the shop door, pulled the shutters and gone home for the evening.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Orla Fenwick's shop closed?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d136",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Orla Fenwick is standing behind the counter with the shutters up, calling to customers.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Orla Fenwick's shop closed?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d137",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Ketil Moss shouted at the player and shoved them away from the door.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Ketil Moss hostile to the player?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d138",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Ketil Moss smiled at the player and held the door open for them.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Ketil Moss hostile to the player?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d139",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Gunnar Pell promised to return by dawn and walked in through the gate at first light.",
+   "question": {
+    "type": "noul",
+    "instructions": "Has Gunnar Pell kept their promise?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d140",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Gunnar Pell promised to return by dawn; it is noon and there is still no sign of them.",
+   "question": {
+    "type": "noul",
+    "instructions": "Has Gunnar Pell kept their promise?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d141",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Dagny is soaked through and shivering after falling into the river.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Dagny wet?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d142",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Dagny sits warm and dry beside the fire with a cup of tea.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Dagny wet?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d143",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Halda was handed the sealed letter and has already broken the wax to read it.",
+   "question": {
+    "type": "noul",
+    "instructions": "Has Halda read the letter?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d144",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Halda was handed the sealed letter and tucked it unopened into a pocket.",
+   "question": {
+    "type": "noul",
+    "instructions": "Has Halda read the letter?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d145",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Jorun is asleep on the bench, snoring, with a hat over their face.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Jorun asleep?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d146",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "Jorun is up at the counter arguing about the price of fish.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Jorun asleep?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d147",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Fennick earlier said the road was dangerous, then admitted that the patrol cleared it yesterday and that the first statement was out of date.",
+   "question": {
+    "type": "noul",
+    "instructions": "According to the latest information, is the road safe?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about; the latest information wins"
+  },
+  {
+   "id": "d148",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Fennick earlier said the road was safe, then admitted that robbers hold it and that the first statement was a lie.",
+   "question": {
+    "type": "noul",
+    "instructions": "According to the latest information, is the road safe?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about; the latest information wins"
+  },
+  {
+   "id": "d149",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Sefa was ordered to leave the city by the magistrate and packed a cart that same hour.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Sefa leaving the city?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about; the latest information wins"
+  },
+  {
+   "id": "d150",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Sefa was ordered to leave the city by the magistrate, but the order was withdrawn the next morning and they are staying.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is Sefa leaving the city?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about; the latest information wins"
+  },
+  {
+   "id": "d151",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Halda and Sefa argued bitterly last week; today they shook hands and shared a meal.",
+   "question": {
+    "type": "noul",
+    "instructions": "Are Halda and Sefa on friendly terms right now?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about; the latest information wins"
+  },
+  {
+   "id": "d152",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Halda and Sefa were friends last week; today Halda refused to speak to Sefa after a bitter quarrel.",
+   "question": {
+    "type": "noul",
+    "instructions": "Are Halda and Sefa on friendly terms right now?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about; the latest information wins"
+  },
+  {
+   "id": "d153",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Isolde Marsh is the only one with a key to the cellar, and the cellar door is standing open with Isolde Marsh's keyring in the lock.",
+   "question": {
+    "type": "noul",
+    "instructions": "Could Isolde Marsh have opened the cellar just now?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d154",
+   "kind": "yes_no",
+   "difficulty": "subtle",
+   "state": "Isolde Marsh is the only one with a key to the cellar, and Isolde Marsh is on the far side of the river with the keyring in their pocket.",
+   "question": {
+    "type": "noul",
+    "instructions": "Could Isolde Marsh have opened the cellar just now?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d155",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "The wolf backed off but still circles Hrodgar, growling, eyes locked on them.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is the wolf still a threat to Hrodgar?"
+   },
+   "expected": [
+    "yes"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d156",
+   "kind": "yes_no",
+   "difficulty": "clear",
+   "state": "The wolf turned and ran into the forest and has not been seen since Hrodgar waved the torch.",
+   "question": {
+    "type": "noul",
+    "instructions": "Is the wolf still a threat to Hrodgar?"
+   },
+   "expected": [
+    "no"
+   ],
+   "label_method": "a contrast pair: the two scenes differ in the one fact the question asks about"
+  },
+  {
+   "id": "d157",
+   "kind": "level",
+   "difficulty": "clear",
+   "state": "The market is calm. A few farmers chat about cabbages while the sun shines.",
+   "question": {
+    "type": "score",
+    "instructions": "How urgent is the situation?",
+    "criteria": [
+     "none",
+     "low",
+     "moderate",
+     "high",
+     "extreme"
+    ]
+   },
+   "expected": [
+    0
+   ],
+   "label_method": "the scene plainly sits at this level of an ordered list"
+  },
+  {
+   "id": "d158",
+   "kind": "level",
+   "difficulty": "clear",
+   "state": "Tavik shouts for help as three wolves close in. Their shield is gone and they are bleeding.",
+   "question": {
+    "type": "score",
+    "instructions": "How urgent is the situation?",
+    "criteria": [
+     "none",
+     "low",
+     "moderate",
+     "high",
+     "extreme"
+    ]
+   },
+   "expected": [
+    4
+   ],
+   "label_method": "the scene plainly sits at this level of an ordered list"
+  },
+  {
+   "id": "d159",
+   "kind": "level",
+   "difficulty": "subtle",
+   "state": "A courier says the mayor wants to see Ysabet sometime this week, no hurry.",
+   "question": {
+    "type": "score",
+    "instructions": "How urgent is the situation?",
+    "criteria": [
+     "none",
+     "low",
+     "moderate",
+     "high",
+     "extreme"
+    ]
+   },
+   "expected": [
+    1
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  },
+  {
+   "id": "d160",
+   "kind": "level",
+   "difficulty": "ambiguous",
+   "state": "Torvald notices the stew is burning and hurries to the pot.",
+   "question": {
+    "type": "score",
+    "instructions": "How urgent is the situation?",
+    "criteria": [
+     "none",
+     "low",
+     "moderate",
+     "high",
+     "extreme"
+    ]
+   },
+   "expected": [
+    2,
+    3
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  },
+  {
+   "id": "d161",
+   "kind": "level",
+   "difficulty": "ambiguous",
+   "state": "Dunmar takes the player's hand, smiles warmly and says they are glad they met.",
+   "question": {
+    "type": "score",
+    "instructions": "How does Dunmar feel about the player?",
+    "criteria": [
+     "hostile",
+     "cold",
+     "neutral",
+     "friendly",
+     "devoted"
+    ]
+   },
+   "expected": [
+    3,
+    4
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  },
+  {
+   "id": "d162",
+   "kind": "level",
+   "difficulty": "clear",
+   "state": "Sefa sneers, tells the player to get lost and spits near their feet.",
+   "question": {
+    "type": "score",
+    "instructions": "How does Sefa feel about the player?",
+    "criteria": [
+     "hostile",
+     "cold",
+     "neutral",
+     "friendly",
+     "devoted"
+    ]
+   },
+   "expected": [
+    0
+   ],
+   "label_method": "the scene plainly sits at this level of an ordered list"
+  },
+  {
+   "id": "d163",
+   "kind": "level",
+   "difficulty": "subtle",
+   "state": "Corvin nods at the player, says nothing more and goes back to work.",
+   "question": {
+    "type": "score",
+    "instructions": "How does Corvin feel about the player?",
+    "criteria": [
+     "hostile",
+     "cold",
+     "neutral",
+     "friendly",
+     "devoted"
+    ]
+   },
+   "expected": [
+    2
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  },
+  {
+   "id": "d164",
+   "kind": "level",
+   "difficulty": "ambiguous",
+   "state": "Hrodgar thanks the player but keeps their distance and answers in one word.",
+   "question": {
+    "type": "score",
+    "instructions": "How does Hrodgar feel about the player?",
+    "criteria": [
+     "hostile",
+     "cold",
+     "neutral",
+     "friendly",
+     "devoted"
+    ]
+   },
+   "expected": [
+    1,
+    2
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  },
+  {
+   "id": "d165",
+   "kind": "level",
+   "difficulty": "ambiguous",
+   "state": "Alvina hands the player the keys to the strongbox and says to take whatever is needed.",
+   "question": {
+    "type": "score",
+    "instructions": "How much does Alvina trust the player?",
+    "criteria": [
+     "none",
+     "little",
+     "some",
+     "good",
+     "complete"
+    ]
+   },
+   "expected": [
+    3,
+    4
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  },
+  {
+   "id": "d166",
+   "kind": "level",
+   "difficulty": "ambiguous",
+   "state": "Elwyn Cray offers a handshake but keeps one hand near the knife.",
+   "question": {
+    "type": "score",
+    "instructions": "How much does Elwyn Cray trust the player?",
+    "criteria": [
+     "none",
+     "little",
+     "some",
+     "good",
+     "complete"
+    ]
+   },
+   "expected": [
+    1,
+    2
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  },
+  {
+   "id": "d167",
+   "kind": "level",
+   "difficulty": "clear",
+   "state": "Bresha won't let the player into the room and hides the ledger when they approach.",
+   "question": {
+    "type": "score",
+    "instructions": "How much does Bresha trust the player?",
+    "criteria": [
+     "none",
+     "little",
+     "some",
+     "good",
+     "complete"
+    ]
+   },
+   "expected": [
+    0
+   ],
+   "label_method": "the scene plainly sits at this level of an ordered list"
+  },
+  {
+   "id": "d168",
+   "kind": "level",
+   "difficulty": "ambiguous",
+   "state": "Wyrmund listens politely and asks for a second opinion before agreeing.",
+   "question": {
+    "type": "score",
+    "instructions": "How much does Wyrmund trust the player?",
+    "criteria": [
+     "none",
+     "little",
+     "some",
+     "good",
+     "complete"
+    ]
+   },
+   "expected": [
+    1,
+    2,
+    3
+   ],
+   "label_method": "the level words are ordered; a clear scene fits one level, an ambiguous one fits neighbours"
+  }
+ ]
+}

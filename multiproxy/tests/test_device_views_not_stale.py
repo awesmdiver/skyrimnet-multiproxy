@@ -1,5 +1,5 @@
 """The Overview (and the Routing view's list of reachable AIs) keep a short shared answer. A device that was just paired again must not stay
-"Needs the new pairing code" there (2026-10-22): a change to a device drops those answers, and an old answer is never handed out stale."""
+"Needs pairing code" there (2026-10-22): a change to a device drops those answers, and an old answer is never handed out stale."""
 import asyncio
 
 import pytest
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.asyncio
 def _row(overview: dict) -> str:
     """The word the Overview shows for the paired device 's2'."""
     text = repr(overview)
-    return "Needs the new pairing code" if "Needs the new pairing code" in text else ("Offline" if "'Offline'" in text else "other")
+    return "Needs pairing code" if "Needs pairing code" in text else ("Offline" if "'Offline'" in text else "other")
 
 
 class TestOverviewAfterANewCode:
@@ -23,22 +23,22 @@ class TestOverviewAfterANewCode:
         rem = await _pair(env, client, proxy_module)
         await _code_changed(env, rem)
         first = (await client.get("/stats/overview")).json()
-        assert _row(first) == "Needs the new pairing code"            # (this also fills the shared answer)
+        assert _row(first) == "Needs pairing code"            # (this also fills the shared answer)
         ok = await client.post("/config/other-pcs/courier/set-code", json={"id": "s2", "code": env.courier.settings.code})
         assert ok.status_code == 200
         after = (await client.get("/stats/overview")).json()
-        assert _row(after) == "other" and "Needs the new pairing code" not in repr(after)
+        assert _row(after) == "other" and "Needs pairing code" not in repr(after)
         await proxy_module.remote_svc.stop_polling()
 
     async def test_a_wrong_code_changes_nothing_and_unpairing_is_seen_at_once(self, env, client, proxy_module, allow_hosts):
         rem = await _pair(env, client, proxy_module)
         await _code_changed(env, rem)
-        assert _row((await client.get("/stats/overview")).json()) == "Needs the new pairing code"
+        assert _row((await client.get("/stats/overview")).json()) == "Needs pairing code"
         assert (await client.post("/config/other-pcs/courier/set-code", json={"id": "s2", "code": "ZZZ-ZZZ"})).status_code == 403
-        assert _row((await client.get("/stats/overview")).json()) == "Needs the new pairing code"
+        assert _row((await client.get("/stats/overview")).json()) == "Needs pairing code"
         await client.post("/config/other-pcs/servers/remove", json={"id": "s2"})
         assert "s2" not in repr((await client.get("/stats/overview")).json().get("devices", ""))
-        assert "Needs the new pairing code" not in repr((await client.get("/stats/overview")).json())
+        assert "Needs pairing code" not in repr((await client.get("/stats/overview")).json())
         await proxy_module.remote_svc.stop_polling()
 
     async def test_the_other_devices_tab_reads_the_same_state(self, env, client, proxy_module, allow_hosts):

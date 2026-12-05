@@ -16,7 +16,7 @@ from tests.voice_helpers import good_hardware, make_engine
 
 # Gemini's wording, used as written (spec: "From the Gemini design review"). Every string must be in the page exactly like this.
 WORDING = [
-    "Give your NPCs a voice that runs on your local PC or another device. Choose Higgs, Qwen3-TTS, Chatterbox, or Breeze.",
+    "Give your NPCs a voice that runs on your local PC or another device. Choose Higgs, Qwen3-TTS, VoxCPM2, MOSS-TTS Nano, or Breeze.",
     "Start here",
     "<b>Setup</b>: Choose a voice and which device will run it, tick the license box, and click Next: Download.",
     "<b>Download</b>: Wait for the big voice file to save to your main device (you can leave this page).",
@@ -28,7 +28,7 @@ WORDING = [
     "The voice, where it runs, and the license",
     "Saved on this device",
     "Send it to the PC where it runs",
-    "On this PC, it shares your graphics card with Skyrim and any local AI models. Using another PC keeps all that memory free for the game.",
+    "Shares your graphics card · On this PC, voice shares your card with Skyrim and local models. Another PC keeps memory free.",
     "I have read and agree to the <a class=\"lm-link\"", "' license</a>.",
     "Read it",
     "You only need to agree once per voice, and it covers every PC you install ' + esc(mrow.label) + ' on.",
@@ -37,20 +37,20 @@ WORDING = [
     "Copying from this device to ",
     "Installing on ",
     "MultiProxy keeps downloads on this PC so it can send them to your other devices.",
-    "Checksum verification failed for ",
-    "The downloaded file doesn\\'t match the official release and might be damaged.",
+    "Download failed safety check · `",
+    "` doesn't match the official release and may be damaged.",
     "Download it again",
     "is set up to run ' + esc(i.modelName) + '.",
     "esc(i.modelName) + ' is set up on this device.",
     "'Set <b>TTS Engine</b> to <b>Higgs</b>, then open the <b>Higgs</b> tab.',",
     "'Set <b>TTS Engine</b> to <b>OpenAI-Compatible</b>, then open the <b>OpenAI-Compatible</b> tab.',",
-    "Ready.",
+    "How to connect SkyrimNet",
     "In SkyrimNet, open <b>Voice</b> &gt; <b>Text-to-Speech</b>.",
     "was switched on for you in Settings.",
-    " graphics card may be too small. Voice lines might be slow and the game may stutter.",
-    "text = vcRich(i.detail || (i.modelName + ' stopped.'));",
+    " graphics card may be too small—lines may be slower and Skyrim may stutter.",
+    "text = vcRunLine(i.detail || ('Voice stopped · `' + i.modelName + '` stopped running.'), true);",
     "Open folder",
-    "has an older MultiProxy Courier. Update it (use the newest MultiProxy Courier download) and come back.",
+    "` runs an older MultiProxy Courier. Update it using the newest download, then come back.",
     "Voice log on ",
     "Reading details…",
     "Nothing to show yet.",
@@ -111,7 +111,7 @@ async def rig(tmp_path, monkeypatch):
 class TestRoutes:
     async def test_the_overview_has_what_the_screen_needs(self, rig):
         d = (await rig.client.get("/config/voice/overview")).json()
-        assert d["address"] == "http://127.0.0.1:8123"           # MultiProxy's own address: no separate voice port
+        assert d["address"] == "http://127.0.0.1:8123/voice"     # MultiProxy's own address plus /voice (the one shown voice address); no separate voice port
         assert d["thisPc"]["licenseOk"] is False and d["thisEngine"]["state"] == "not_installed"
         assert d["licenseUrl"].startswith("https://") and d["modelBytes"] == rig.engine.model.size
         assert d["pcs"] == [] and d["location"] == "this" and d["tagsSwitchedOn"] is False

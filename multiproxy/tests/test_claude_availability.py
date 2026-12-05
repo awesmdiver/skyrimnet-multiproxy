@@ -11,6 +11,27 @@ import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from conftest import hide_real_ai_programs
+
+
+def test_a_scratch_copy_finds_none_of_the_four_real_ai_programs(proxy_module, tmp_path, monkeypatch, caplog):
+    """Security re-check 2026-12-03 (Noted N5): the suite's start-up still found the real Grok, which its installer also puts
+    in ~/.grok/bin, outside PATH. A Grok placed there must still be "not found", like Claude, Codex and Antigravity."""
+    home = tmp_path / "home"
+    (home / ".grok" / "bin").mkdir(parents=True)
+    for exe in ("grok.exe", "grok"):
+        (home / ".grok" / "bin" / exe).write_bytes(b"")
+    for var in ("USERPROFILE", "HOME"):
+        monkeypatch.setenv(var, str(home))
+    with caplog.at_level(logging.INFO):
+        fresh = _import_proxy_fresh(proxy_module.__file__, lambda name, *a, **k: None)
+        log = caplog.text
+    assert fresh.CLAUDE_PATH is None
+    for words in ("Claude CLI not found", "Codex CLI not found", "Antigravity CLI not found", "Grok CLI not found"):
+        assert words in log, words
+    assert "Using Grok CLI" not in log
+    with hide_real_ai_programs(lambda name, *a, **k: None):
+        assert fresh._grok_path() is None and fresh._grok_default_exe() is None
 
 
 def _import_proxy_fresh(file_path, which_side_effect):
@@ -23,7 +44,7 @@ def _import_proxy_fresh(file_path, which_side_effect):
     import poll_cache                       # (the shared lookup remembers answers and also reads Windows' saved PATH: start it clean, and with no saved PATH)
     poll_cache.forget_which()
     try:
-        with patch("shutil.which", side_effect=which_side_effect), patch.object(poll_cache, "_saved_path_reader", lambda: ""):
+        with hide_real_ai_programs(which_side_effect), patch.object(poll_cache, "_saved_path_reader", lambda: ""):
             spec.loader.exec_module(module)
     finally:
         poll_cache.forget_which()
@@ -107,7 +128,7 @@ def test_claude_non_streaming_request_returns_clean_error_when_unavailable(test_
     message = resp.json()["error"]["message"]
     assert "Claude isn't available right now" in message
     assert "organization has disabled" in message
-    assert "different provider" in message.lower()
+    assert "another provider" in message.lower()
 
 
 def test_claude_streaming_request_returns_clean_error_when_unavailable(test_client, proxy_module, monkeypatch):
@@ -254,7 +275,7 @@ class TestStreamingSurvivesAuthAndUnexpectedFailures:
         # Actionable, not a bare internal-error message -- a login the player can go fix.
         assert "Claude isn't available right now" in message
         assert "organization has disabled" in message
-        assert "different provider" in message.lower()
+        assert "another provider" in message.lower()
         assert "[Claude Error]" not in resp.text
 
     def test_unexpected_non_auth_exception_gets_a_clean_generic_error(self, test_client, proxy_module, monkeypatch):

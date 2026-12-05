@@ -225,7 +225,7 @@ class TestInstall:
         monkeypatch.setattr(cc.ClaudeHost, "_run_version", lambda self, exe: asyncio.sleep(0, result=""))
         job = world.host.start_install()
         await job.task
-        assert job.state == "error" and job.error.startswith("Claude was downloaded but") and "printed nothing" in job.error and not world.host.exe.exists()
+        assert job.state == "error" and job.error.startswith("Claude may be blocked · Downloaded on `<PC>` but won't start.") and "Antivirus" in job.error and not world.host.exe.exists()
 
     async def test_a_site_that_cannot_be_reached_gives_the_download_line(self, world):
         h = world.make(world.tmp / "other")
@@ -648,7 +648,7 @@ class TestNoLeak:
         seen.append(await courier.call("GET", "/courier/v1/log"))
         seen.append(await courier.call("POST", "/courier/v1/claude/signout"))
         leak_scan(world, *seen, "\n".join(x.getMessage() for x in caplog.records))
-        logfile = courier.courier.settings.path.parent / "courier.log"
+        logfile = courier.courier.settings.path.parent / "logs" / "courier.log"
         if logfile.exists():
             assert GOOD not in logfile.read_text(errors="replace")
 
@@ -749,7 +749,7 @@ class TestRowScript:
         import claude_ui
         js = claude_ui.CLAUDE_JS
         for text in ("Not installed", "Needs sign-in", "Ready", "Install", "Sign in", "Test", "Sign out", "Update", "Subscription", "Save", "Cancel",
-                     "</b>, open a terminal.</li>", "Run this command:", "<code>claude setup-token</code>", "Copy the code, paste it here, and press <b>Save</b>.",
+                     "</b>, open a terminal.", "Run this command:", "<code>claude setup-token</code>", "Copy the code, paste it here, and press <b>Save</b>.",
                      "Paste the code from the terminal", "Checking the sign-in code"):
             assert text in js, text
 
@@ -768,7 +768,7 @@ class TestRowScript:
     async def test_there_is_no_new_kind_of_ui(self):
         import claude_ui
         js = claude_ui.CLAUDE_JS
-        for used in ("op-prog", "vc-warn", "op-steps", "op-dl", "lm-bar", "lm-muted", "op-grow"):
+        for used in ("op-prog", "vc-warn", "mpSteps(", "op-dl", "lm-bar", "lm-muted", "op-grow"):
             assert used in js
         assert "<style" not in js and "innerHTML =" not in js.replace("opRender", "")
 
@@ -800,40 +800,40 @@ class TestAProgramThatWillNotStart:
         run_instead(monkeypatch, cc, "import sys; sys.stderr.write('./copilot: error while loading shared libraries: libstdc++.so.6: cannot open shared object file: No such file or directory\\n'); sys.exit(127)")
         chk = await cc.check_start(tmp_path / "x", {})
         line = cc.explain_start_failure("Copilot", tmp_path, chk, plat)
-        assert line == ("Copilot can't start on <PC>: a system library is missing (libstdc++.so.6). On Debian or Ubuntu: `sudo apt install libstdc++6`. "
-                        "On Fedora: `sudo dnf install libstdc++`. On Arch: `sudo pacman -S gcc-libs`. Then press Install again.")
+        assert line == ("Missing system library · Copilot on `<PC>` needs `libstdc++.so.6`. Debian/Ubuntu: `sudo apt install libstdc++6`; "
+                        "Fedora: `sudo dnf install libstdc++`; Arch: `sudo pacman -S gcc-libs`. Then press **Install**.")
         assert "ntivirus" not in line
 
     async def test_an_unknown_library_is_named_without_a_command(self, tmp_path):
         chk = cc.StartCheck(returncode=127, output="x: error while loading shared libraries: libfoo.so.9: cannot open shared object file")
-        assert cc.explain_start_failure("Copilot", tmp_path, chk, "linux") == "Copilot can't start on <PC>: a system library is missing (libfoo.so.9). Then press Install again."
+        assert cc.explain_start_failure("Copilot", tmp_path, chk, "linux") == "Missing system library · Copilot on `<PC>` needs `libfoo.so.9`. Then press **Install**."
 
     async def test_a_system_that_is_too_old_says_so(self, tmp_path):
         chk = cc.StartCheck(returncode=1, output="./copilot: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by ./copilot)")
         line = cc.explain_start_failure("Copilot", tmp_path, chk, "linux")
-        assert line == "Copilot needs a newer Linux than <PC> has (its system libraries are too old). Update the system, then press Install again." and "ntivirus" not in line
+        assert line == "Linux version too old · Copilot needs newer system libraries than `<PC>` has. Update Linux, then press **Install**." and "ntivirus" not in line
 
     async def test_a_download_for_another_kind_of_computer_says_so(self, tmp_path):
         for chk in (cc.StartCheck(output="bash: ./copilot: cannot execute binary file: Exec format error"), cc.StartCheck(error=OSError(8, "Exec format error"))):
-            assert cc.explain_start_failure("Copilot", tmp_path, chk, "linux") == "This download of Copilot is built for a different kind of computer than <PC>. Press Install again, or ask for help with this one."
+            assert cc.explain_start_failure("Copilot", tmp_path, chk, "linux") == "Wrong computer build · This Copilot download is for another computer type than `<PC>`. Press **Install** again or ask for help."
 
     async def test_a_folder_that_forbids_running_programs_says_so(self, tmp_path):
         line = cc.explain_start_failure("Copilot", tmp_path, cc.StartCheck(error=PermissionError(13, "Permission denied")), "linux")
-        assert line == "Copilot isn't allowed to run from its folder on <PC>. The folder might be set to block programs."
+        assert line == "Folder blocks programs · Copilot isn't allowed to run from its folder on `<PC>`."
 
     async def test_the_programs_own_error_is_shown_even_on_windows_and_antivirus_is_not_named(self, tmp_path):
         chk = cc.StartCheck(returncode=139, output="Segmentation fault (core dumped)")
         for plat in ("win32", "linux"):
             line = cc.explain_start_failure("Copilot", tmp_path, chk, plat)
-            assert line == "Copilot was downloaded but won't start on <PC>: Segmentation fault (core dumped)" and "ntivirus" not in line
+            assert line == "Copilot won't start · Downloaded on `<PC>`, but won't start: Segmentation fault (core dumped)" and "ntivirus" not in line
 
     async def test_a_program_that_prints_nothing_gets_the_antivirus_advice_on_windows_only(self, tmp_path):
         chk = cc.StartCheck(returncode=1, output="")
         win = cc.explain_start_failure("Copilot", tmp_path, chk, "win32")
-        assert win == f"Copilot was downloaded but won't start on <PC>, and printed nothing. Antivirus software might have blocked it. Allow the folder `{tmp_path}`, then press Install again."
+        assert win == f"Copilot may be blocked · Downloaded on `<PC>` but won't start. Antivirus may block it—allow `{tmp_path}`, then press **Install**."
         for plat in ("linux", "darwin"):
             line = cc.explain_start_failure("Copilot", tmp_path, chk, plat)
-            assert line == "Copilot was downloaded but didn't start on <PC>, and printed nothing (exit code 1). The Courier's log has more." and "ntivirus" not in line
+            assert line == "Copilot didn't start · Downloaded on `<PC>` but exited with code `1`. Check Courier's log for more." and "ntivirus" not in line
 
     async def test_a_program_that_never_answers_says_it_was_slow_on_every_system(self, tmp_path, monkeypatch):
         monkeypatch.setattr(cc, "VERSION_TIMEOUT", 0.5)
@@ -841,7 +841,7 @@ class TestAProgramThatWillNotStart:
         chk = await cc.check_start(tmp_path / "x", {})
         assert chk.timed_out
         for plat in ("win32", "linux"):
-            assert cc.explain_start_failure("Copilot", tmp_path, chk, plat) == "Copilot didn't start within 0 seconds on <PC>. Try again: the first start of a new program can be slow." or "didn't start within" in cc.explain_start_failure("Copilot", tmp_path, chk, plat)
+            assert cc.explain_start_failure("Copilot", tmp_path, chk, plat) == "Copilot timed out starting · Copilot didn't start in time on `<PC>`. Try again—a new program's first start can take longer." or "didn't start in time" in cc.explain_start_failure("Copilot", tmp_path, chk, plat)
 
     async def test_a_download_that_cannot_start_is_not_kept_and_the_row_and_log_say_why(self, world, monkeypatch):
         host = world.host
@@ -852,5 +852,5 @@ class TestAProgramThatWillNotStart:
         monkeypatch.setattr(type(host), "_run_version", broken)
         job = host.start_install()
         await job.task
-        assert job.state == "error" and "a system library is missing (libstdc++.so.6)" in job.error and "ntivirus" not in job.error and not host.exe.exists()
+        assert job.state == "error" and "Missing system library · Claude on `<PC>` needs `libstdc++.so.6`" in job.error and "ntivirus" not in job.error and not host.exe.exists()
         assert any("Claude didn't start when checked (exit code 127" in l and "libstdc++.so.6" in l for l in world.cap.lines)

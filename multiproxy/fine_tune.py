@@ -11,6 +11,7 @@ import os
 import re
 import threading
 from typing import Any, Callable, Optional
+import readable_json
 
 # name, plain name, kind, lowest, highest. "thinking" is on/off. max_tokens is the Longest reply.
 FIELDS = (
@@ -136,7 +137,7 @@ class LastSent:
                 if self._by.get(k) != sent:
                     self._by[k] = dict(sent)
                     changed = True
-            snapshot = json.dumps(self._by, indent=1, sort_keys=True) if changed and self.path else None
+            snapshot = readable_json.text(self._by, sort_keys=True) if changed and self.path else None
         if snapshot:
             try:
                 tmp = self.path + ".tmp"

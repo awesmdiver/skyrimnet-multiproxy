@@ -35,7 +35,7 @@ import benchmarks_runner as brun
 import benchmarks_sampler as bsm
 import benchmarks_store as bs
 import benchmarks_testset as tset
-import safe_paths
+import readable_json
 
 COMMUNITY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchmarks", "community-models.json")
 SETUP_FILE = "setup.json"
@@ -43,18 +43,18 @@ MAX_SETUP_BYTES = 20000
 GGUF_TYPES = [("Model files", "*.gguf")]
 ADVANCED_DEFAULTS = {"ctx": None, "layers": None, "flashAttn": None, "batch": None, "threads": None, "temperature": 0.0, "cacheType": None}
 
-DL_NOTHING = "Pick a model to download."
-DL_BUSY = "Models are already being downloaded."
-DL_FAILED_NONE = "None of the ticked models could be downloaded, so the benchmark didn't start."
+DL_NOTHING = "Model needed · Pick a model to download."
+DL_BUSY = "Download in progress · Models are already being downloaded."
+DL_FAILED_NONE = "Benchmark didn't start · None of the ticked models could be downloaded."
 DL_CANCELLED = "Cancelled."
 DL_PAUSED = "Paused."
-NO_SUCH = "There is no benchmark run with that ID."
-NOT_GGUF = "A benchmark can only use a .gguf model file that exists on this device."
-NO_FILE_FOR_RUN = "The model file for that test isn't on this device anymore."
-ALREADY_THERE = "That model is already on the Models tab."
-NOTHING_TO_ADD = "Only local files you add can be put on the Models tab from here."
-NO_WINDOW = "MultiProxy couldn't open the save window."
-BAD_FORMAT = "The export format must be CSV or JSON."
+NO_SUCH = "Benchmark not found · There's no benchmark run with that ID."
+NOT_GGUF = "Local .gguf file required · Benchmarks can only use a `.gguf` model file saved on this device."
+NO_FILE_FOR_RUN = "Model file missing · The model file for that test isn't on this device anymore."
+ALREADY_THERE = "That model is already in the Models tab."
+NOTHING_TO_ADD = "Local files only · Only local files you add can be put in the **Models** tab from here."
+NO_WINDOW = "Couldn't open save window · MultiProxy couldn't open the save window."
+BAD_FORMAT = "Invalid export format · The export format must be `CSV` or `JSON`."
 
 
 def load_community(path: str = COMMUNITY_PATH, catalog_ids: Optional[set] = None) -> list:
@@ -83,7 +83,7 @@ def read_setup(base) -> dict:
 
 def write_setup(base, data: dict) -> None:
     Path(base).mkdir(parents=True, exist_ok=True)
-    safe_paths.write_private_json(Path(base) / SETUP_FILE, data)
+    readable_json.write_private(Path(base) / SETUP_FILE, data)
 
 
 def _gguf_ok(path: str) -> bool:
@@ -275,6 +275,8 @@ def plan_of(manifest: dict, path: str) -> dict:
             "temperature": r.get("temperature"), "sustained": r.get("sustained"), "sustained_s": r.get("sustained_s"), "request_timeout_s": r.get("request_timeout_s"),
             "cooldown": r.get("cooldown"), "cooldown_c": r.get("cooldown_c"), "cooldown_max_s": r.get("cooldown_max_s"), "heat_stop": r.get("heat_stop"), "skyrim": skyrim,
             "warmup": r.get("warmup_requests"), "ceiling_c": r.get("ceiling_c")}
+    if manifest.get("test_set_version") == "v2":
+        body["test_set"] = "v2"                                                  # (a repeat of a v2 run is a v2 run)
     return {k: v for k, v in body.items() if v is not None}
 
 
@@ -397,7 +399,7 @@ class DownloadQueue:
                     self.paused, self.message = True, DL_PAUSED
                     return
                 else:
-                    self.failed[mid] = job.error or "The download didn't finish."
+                    self.failed[mid] = job.error or "Download didn't finish · The download didn't finish."
             self.current = None
             if self.body is None:
                 return
@@ -420,6 +422,21 @@ class DownloadQueue:
             return f"model:{mid}" in self.local._paused_marks()
         except Exception:
             return False
+
+
+def last_run_minutes(runs: list) -> dict:
+    """How long the player's own latest finished run took, in whole minutes (at least 1), by device: {"this": 7, "<courier id>": 12}. A run is one model, so this is "minutes per model".
+    Only finished runs with both a start and an end count; nothing is promised for a device that has never finished one (the page then says so in words, never a number)."""
+    out: dict = {}
+    for r in sorted((x for x in runs if isinstance(x, dict)), key=lambda x: x.get("started_epoch_s") or 0, reverse=True):
+        a, b = r.get("started_epoch_s"), r.get("ended_epoch_s")
+        if r.get("status") != bc.RUN_COMPLETED or not isinstance(a, (int, float)) or not isinstance(b, (int, float)) or b <= a:
+            continue
+        dev = r.get("device") or {}
+        key = "this" if dev.get("kind") != "courier" else str(dev.get("id") or "")
+        if key and key not in out:
+            out[key] = max(1, round((b - a) / 60.0))
+    return out
 
 
 def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wall: Callable[[], float] = time.time, cards_fn: Optional[Callable[[], list]] = None,
@@ -495,7 +512,7 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
     @app.get("/config/benchmarks/card-usage")
     async def card_usage(request: Request, fresh: str = ""):
         if has_body(request):
-            return err(400, "That request doesn't take a body.")
+            return err(400, "Request body not allowed · That request doesn't take a body.")
         return await read_usage(fresh == "1")
 
     async def fit_inputs(levels, prompts, overrides, background) -> dict:
@@ -520,7 +537,7 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
     async def fit_state(request: Request, mode: str = "closed", gb: str = "", levels: str = "", prompts: str = "", bg: str = "stop", ov: str = ""):
         """The fit dots again for the choices the person just made: the Skyrim choice, the levels, the prompt lengths, what runs next to the test (the page asks when one changes)."""
         if has_body(request):
-            return err(400, "That request doesn't take a body.")
+            return err(400, "Request body not allowed · That request doesn't take a body.")
         snap = await local_svc.snapshot()
         community = load_community(community_path, {c["id"] for c in snap.get("catalog", [])})
         saved = await asyncio.to_thread(read_setup, base)
@@ -562,7 +579,7 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
     @app.get("/config/benchmarks/tab")
     async def tab_state(request: Request):
         if has_body(request):
-            return err(400, "That request doesn't take a body.")
+            return err(400, "Request body not allowed · That request doesn't take a body.")
         snap = await local_svc.snapshot()
         community = load_community(community_path, {c["id"] for c in snap.get("catalog", [])})
         saved = await asyncio.to_thread(read_setup, base)
@@ -578,7 +595,7 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
         apply_fit(rows, await card_of(), s.get("skyrim") if s.get("skyrim") in ("history", "typed", "closed") else "history", s.get("typed"), peak if has_game() else None, **kw)
         need = pending_download(rows)
         await asyncio.to_thread(add_facts, rows, local_svc, [c for c in (s.get("prompts") or []) if c in tset.CLASSES] or list(tset.CLASSES))
-        return {"models": rows, "pending": need, "queue": queue.state(), "skyrim": {"peakMb": int(peak) if peak else None, "peakDay": day, "hasGame": bool(has_game()), "running": bool(game_running())},
+        return {"lastRunMinutes": last_run_minutes(await asyncio.to_thread(bs.list_runs, base, wall())), "models": rows, "pending": need, "queue": queue.state(), "skyrim": {"peakMb": int(peak) if peak else None, "peakDay": day, "hasGame": bool(has_game()), "running": bool(game_running())},
                 "gpus": {"cards": [c.to_json() for c in real], "shown": len(real) > 1, "total": len(cards), "firstCardMb": real[0].memory_mb if real else None},
                 "setup": saved["setup"], "defaults": {"levels": [1, 4, 8], "requestsPerLevel": 25, "maxRequestsPerLevel": 100, "prompts": list(bc.PROMPT_CLASSES), "advanced": ADVANCED_DEFAULTS,
                                                           "coolDownC": 55, "coolDown": True, "heatStop": True},
@@ -589,7 +606,7 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
         data = await body_of(request)
         raw = json.dumps(data)
         if len(raw) > MAX_SETUP_BYTES:
-            return err(400, "That setup is too big.")
+            return err(400, "Setup too large · That setup is too big.")
         saved = await asyncio.to_thread(read_setup, base)
         if isinstance(data.get("ticked"), list):
             saved["ticked"] = [t for t in data["ticked"] if isinstance(t, str)][:200]
@@ -665,13 +682,13 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
     @app.get("/config/benchmarks/downloads")
     async def downloads_state(request: Request):
         if has_body(request):
-            return err(400, "That request doesn't take a body.")
+            return err(400, "Request body not allowed · That request doesn't take a body.")
         return queue.state()
 
     @app.get("/config/benchmarks/results")
     async def results_route(request: Request):
         if has_body(request):
-            return err(400, "That request doesn't take a body.")
+            return err(400, "Request body not allowed · That request doesn't take a body.")
         return {"runs": await asyncio.to_thread(lambda: with_local_programs(base, results(base, wall())))}
 
     def valid(run_id: str) -> bool:
@@ -680,7 +697,7 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
     @app.get("/config/benchmarks/runs/{run_id}/detail")
     async def detail_route(run_id: str, request: Request):
         if has_body(request):
-            return err(400, "That request doesn't take a body.")
+            return err(400, "Request body not allowed · That request doesn't take a body.")
         if not valid(run_id):
             return err(404, NO_SUCH)
         try:
@@ -693,7 +710,7 @@ def setup(app, base: Path, local_svc, load_cfg: Callable[[], dict], service, wal
     @app.get("/config/benchmarks/runs/{run_id}/plan")
     async def plan_route(run_id: str, request: Request):
         if has_body(request):
-            return err(400, "That request doesn't take a body.")
+            return err(400, "Request body not allowed · That request doesn't take a body.")
         if not valid(run_id):
             return err(404, NO_SUCH)
         try:

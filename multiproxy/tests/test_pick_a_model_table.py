@@ -13,7 +13,7 @@ JS = local_models_ui.LOCAL_MODELS_JS
 def _page(tail: str):
     pre = JS[JS.index("function jsq"):JS.index("// MultiProxy's own question pop-up")]
     words = JS[JS.index("const LM_REMOVE_WORDS"):JS.index("// The one Remove question")]
-    parts = [pre, JS[JS.index("function lmStatus"):JS.index("function lmDlBlock")], JS[JS.index("function lmIcons"):JS.index("const LM_RUN")],
+    parts = [pre, JS[JS.index("function lmStatus"):JS.index("function lmDlBlock")], JS[JS.index("function lmFitWords"):JS.index("const LM_RUN")],
              JS[JS.index("const LM_TABLE_WORDS"):JS.index("function lmRender()")]]
     src = HARNESS + ESC + "\nlet lmRoom = null;\n" + words + "\n" + "\n".join(parts) + "\n" + tail          # (lmModelRow reads the page-level lmRoom, the tight-memory warning added in #335; the extracted functions don't include it)
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -48,6 +48,7 @@ def _rows():
 @needs_node
 def test_every_state_has_the_same_columns_in_the_same_order_and_two_lines():
     for k, h in _rows().items():
+        h = h.replace('class="mp-wl bad lm-meta"', 'class="lm-meta mp-wl bad"')          # (a failed download's line 2 is the red warning line, in the same place)
         order = [h.index(x) for x in ('class="lm-name"', 'class="lm-meta', 'class="lm-tsize"', 'class="lm-tst"', 'class="lm-tslots"')]
         assert order == sorted(order), k
         assert h.count('class="lm-tslot"') == 2, k

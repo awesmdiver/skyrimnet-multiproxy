@@ -10,7 +10,7 @@ def status(ago_s, running=False):
 
 
 def test_a_request_half_a_minute_ago_is_connected():
-    assert status(30) == {"connected": True, "line": "Connected"}
+    assert status(30) == {"connected": True, "line": "Connected in-game"}
 
 
 def test_five_minutes_with_no_mod_notice_is_grey_and_says_when():
@@ -41,11 +41,3 @@ def test_the_windows_are_named_constants():
     assert overview.SKYRIMNET_TALKING_S == 120 and overview.SKYRIMNET_GAME_RUNNING_S == 600
 
 
-def test_the_check_button_is_on_the_status_line_before_the_speeds_link():
-    js = overview_ui.JS
-    fn = js[js.index("function ovSkyrimNet"):js.index("// Check everything:")]
-    assert fn.index("ovCheckButton()") < fn.index("ovSpeedsLink()"), "the button sits just before the link"
-    assert "if (!s && !link) return ''" not in fn, "the line is always drawn, since the button lives on it"
-    assert "ovCheckButton()" not in js[js.index("function ovCheckBox"):js.index("async function ovCheckRun")], "no button on its own row any more"
-    css = overview_ui.CSS
-    assert "flex-wrap:wrap" in css.split(".ov-top {")[1].split("}")[0], "on a narrow window the button wraps under the status"

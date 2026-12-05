@@ -74,8 +74,8 @@ def test_courier_build_13_reports_the_capability_and_the_build_is_13():
 def test_the_mismatch_message_names_the_build_and_where_to_press_the_button():
     import local_engine_sync
     m = local_engine_sync.mismatch_message("b11361", "b11946")
-    assert m == ("This device runs engine b11361, but your main device sent settings made for b11946. "
-                 "On the main device, open Other devices and press Update engine for this device, then try again.")
+    assert m == ("Engine version mismatch · Device has `b11361`, settings need `b11946`. "
+                 "Open **Other devices** on your main device and press **Update engine**.")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node isn't installed")
@@ -91,12 +91,12 @@ def test_the_engine_row_line_for_each_kind_of_device_and_the_failure_line():
     out = subprocess.run([shutil.which("node"), "-e", src], capture_output=True, timeout=30)
     assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
     button, courier_first, plain, failed, nothing = json.loads(out.stdout.decode("utf-8"))
-    assert "Newer engine available: b11946" in button and ">Update engine<" in button and "updateEngine" in button
+    assert "Engine update available · Newer engine b11946 is available." in button and ">Update engine<" in button and "updateEngine" in button
     assert ">Update the Courier first<" in courier_first and "ucStart('MSI')" in courier_first and "updateEngine" not in courier_first
-    assert "Update the Courier on that device first." in plain and "<button" not in plain
-    assert "That device could not update to b11946. Update the Courier on it first." in failed
+    assert "Update Courier first" in plain and "Update Courier on that device first." in plain and "<button" not in plain
+    assert "Update Courier first" in failed and "b11946" in failed and "yet. Update Courier on that device first." in failed
     got = json.loads(subprocess.run([shutil.which("node"), "-e", src.replace("engineFail: { build: 'b11946', why: 'old' }", "engineFail: { build: 'b11946', why: 'get' }")], capture_output=True, timeout=30).stdout.decode("utf-8"))
-    assert "That device could not get b11946. Try again, or check its internet." in got[3] and ">Update engine<" in got[3]
+    assert "Couldn't download engine" in got[3] and "b11946" in got[3] and "Try again, or check its internet connection." in got[3] and ">Update engine<" in got[3]
     assert nothing == ""
 
 

@@ -14,9 +14,9 @@ class TestTable:
         assert m.model.url == f"https://huggingface.co/ggml-org/lev-GGUF/resolve/{REV}/lev-Q4_K_M.gguf"
         assert m.model.size == 3011777440 and m.model.sha256 == "3f61b27c00a098dbc79ed099cca3985cbe0b63d17ac7fedebf2dca1d84f7f3a8"
 
-    def test_the_default_is_still_kev_4b_and_there_are_three_choices_in_order(self):
+    def test_the_default_is_still_kev_4b_and_the_first_three_choices_are_in_order(self):
         assert de.DEFAULT_MODEL == "kev-4b"
-        assert list(de.MODELS) == ["kev-4b", "laya", "lev"]
+        assert list(de.MODELS)[:3] == ["kev-4b", "laya", "lev"]      # d3-nano and d1-3B follow (tests/test_decision_new_models.py)
 
     def test_it_needs_no_special_flags_and_is_a_little_lighter_on_the_card_than_kev(self):
         m = de.MODELS["lev"]

@@ -16,10 +16,11 @@ ENGINE_FLOOR_MB = 2048            # the engine alone needs about this much to st
 
 # Every word this feature shows. One place for the design side's wording pass.
 WORDS = {
-    "model": "Only about {gb} GB of graphics memory is free{next_to}, which is too little for {name}. Use a cloud provider or another device, or download anyway.",
-    "engine": "Only about {gb} GB of graphics memory is free{next_to}, which is too little to run a local model. Use a cloud provider or another device, or download anyway.",
+    "model": "Not enough graphics memory · About {gb} GB free{next_to}—too little for `{name}`. Use cloud, another device, or download anyway.",
+    "engine": "Not enough graphics memory · About {gb} GB free{next_to}—too little for a local model. Use cloud, another device, or download anyway.",
     "nextTo": " next to Skyrim",
 }                                  # (the two buttons, "Cancel" and "Download anyway", are LM_ROOM_WORDS in local_models_ui.py)
+# Each line is "Lead-in · details" with `values` as code chips (Gemini's words, 2026-12-04); local_models_ui.py lmRoomLine draws it with steps_ui.py's mpWarn.
 
 
 def _gb(mb: float) -> str:

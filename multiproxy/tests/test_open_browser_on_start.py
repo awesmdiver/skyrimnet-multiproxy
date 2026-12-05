@@ -7,6 +7,7 @@ touching the real multiproxy.ini, and always run the real `lifespan()` context m
 approach test_claude_availability.py's test_lifespan_survives_failing_auth_capture already uses)
 with a mocked webbrowser.open so a real browser window can never actually pop during `pytest`.
 """
+import threading
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -27,11 +28,15 @@ async def test_opens_the_dashboard_when_flag_is_on(proxy_module, monkeypatch):
     monkeypatch.setattr(proxy_module.auth, "ensure_ready", AsyncMock(return_value=None))
     monkeypatch.setattr(proxy_module, "OPEN_BROWSER_ON_START", True)
 
-    with patch("webbrowser.open") as mock_open:
+    with patch("dashboard_open.open_when_ready") as mock_open, patch("webbrowser.open") as direct:
         async with proxy_module.lifespan(proxy_module.app):
             pass
+        for t in threading.enumerate():
+            if t.name == "open-dashboard":
+                t.join(5)
 
-    mock_open.assert_called_once_with("http://127.0.0.1:8000")
+    direct.assert_not_called()                                           # never straight away: the server is not listening yet at this point
+    mock_open.assert_called_once_with("http://127.0.0.1:8000/")          # a thread waits for the address to answer, then opens it
 
 
 @pytest.mark.asyncio

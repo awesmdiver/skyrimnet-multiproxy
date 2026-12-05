@@ -12,7 +12,7 @@ umask 077        # anything this starts (the server, the tray app) writes files 
 SETTINGS="${COURIER_SETTINGS_DIR:-}"
 if [ -z "$SETTINGS" ] && [ -f "$DIR/settings-location.txt" ]; then SETTINGS="$(tr -d '"\r\n' < "$DIR/settings-location.txt")"; fi
 [ -n "$SETTINGS" ] || SETTINGS="$DIR"
-LOG="$SETTINGS/courier.log"
+LOG="$SETTINGS/logs/courier.log"          # (courier.py writes it in a logs folder since 2026-11-22, #614: courier_log_path)
 PIDFILE="$SETTINGS/courier.pid"
 RUN_ARGS=(run --no-tray --no-ready-window --config-dir "$SETTINGS")
 [ -n "${COURIER_DISCOVERY_PORT:-}" ] && RUN_ARGS+=(--discovery-port "$COURIER_DISCOVERY_PORT")

@@ -63,9 +63,9 @@ class FolderSource:
     async def fetch(self, spec: FileSpec, dest: Path, on_bytes: Callable[[int], None]) -> None:
         src = self.folder / spec.name
         if not src.is_file():
-            raise LocalModelError(404, f"{spec.name} isn't in {self.folder}.")
+            raise LocalModelError(404, f"File not found · `{spec.name}` isn't in `{self.folder}`.")
         if src.stat().st_size != spec.size:
-            raise LocalModelError(502, f"{spec.name} in {self.folder} is the wrong size.")
+            raise LocalModelError(502, f"File size mismatch · `{spec.name}` in `{self.folder}` is the wrong size.")
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.with_name(dest.name + ".part")
         await asyncio.to_thread(shutil.copyfile, src, part)
@@ -73,7 +73,7 @@ class FolderSource:
         digest = (await asyncio.to_thread(_hash_existing, part)).hexdigest()
         if digest != spec.sha256:
             part.unlink(missing_ok=True)
-            raise LocalModelError(502, f"{spec.name} didn't pass its safety check because the file is damaged. Press Install to try again.")
+            raise LocalModelError(502, f"Download failed safety check · `{spec.name}` is damaged. Press **Install** to try again.")
         os.replace(part, dest)
 
 

@@ -34,13 +34,13 @@ DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 DOWNLOAD_HOSTS = ("https://github.com/openai/codex/releases/download/",)
 
 # The words on the card (quoted in the handoff for the design side's Gemini pass).
-LINE_SIGNED_IN_NO_PROGRAM = "You are signed in to Codex, but the program isn't installed on this PC. Press Install."
-LINE_NOT_INSTALLED = "Codex isn't installed. Press Install."
-LINE_DOWNLOAD = "Couldn't download Codex. Check your connection and press Install to try again."
-LINE_CHECK = "The Codex download failed its safety check. Press Install to try again."
-LINE_NO_BUILD = "Codex cannot be installed from here on this computer. See Help to install it yourself."
-LINE_WONT_START = "Codex is installed but will not start on this PC. See Help."
-LINE_BUSY = "Codex is running right now. Close it, then press Install again."
+LINE_SIGNED_IN_NO_PROGRAM = "Codex not installed · You're signed in, but Codex isn't installed on this PC. Press Install."
+LINE_NOT_INSTALLED = "Codex not installed · Codex isn't installed yet. Press Install."
+LINE_DOWNLOAD = "Codex download failed · Check your connection and press Install to try again."
+LINE_CHECK = "Download failed safety check · The Codex download didn't pass its safety check. Press Install to try again."
+LINE_NO_BUILD = "Manual install needed · Codex can't be installed from here on this PC. See Help to install it yourself."
+LINE_WONT_START = "Codex won't start · Codex is installed, but it won't start on this PC. See Help."
+LINE_BUSY = "Close Codex first · Codex is running right now. Close it, then press Install again."
 
 
 class CodexInstallError(Exception):

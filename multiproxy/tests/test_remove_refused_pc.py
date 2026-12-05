@@ -47,7 +47,7 @@ class TestTheClient:
         try:
             with pytest.raises(op.OtherPcsError) as e:
                 await courier_client(port).unpair()
-            assert e.value.status == 403 and "Wrong pairing code." in str(e.value.message)
+            assert e.value.status == 403 and str(e.value.message) == "Wrong pairing code"
         finally:
             await runner.cleanup()
 
@@ -67,7 +67,7 @@ class TestTheClient:
         try:
             with pytest.raises(op.OtherPcsError) as e:
                 await courier_client(port).fetch_report()
-            assert e.value.status == 500 and "(500)" in str(e.value.message)
+            assert e.value.status == 500 and "error 500" in str(e.value.message)
         finally:
             await runner.cleanup()
 

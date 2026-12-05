@@ -96,9 +96,14 @@ def test_slot_release_is_idempotent(proxy_module):
 # --- acquiring, limits and the 429 ---
 
 @pytest.mark.asyncio
-async def test_no_limit_means_no_slot(proxy_module):
-    assert await proxy_module._acquire_request_slot("openai", "rid") is None
-    assert await proxy_module._acquire_request_slot(None, "rid") is None
+async def test_no_limit_means_nothing_waits_and_what_runs_is_still_counted(proxy_module):
+    slots = [await proxy_module._acquire_request_slot("openai", f"rid{i}") for i in range(20)]
+    counts = proxy_module._service_counts()["openai"]
+    assert (counts["limit"], counts["running"], counts["waiting"]) == (0, 20, 0)
+    for s in slots:
+        s.release()
+    assert proxy_module._service_counts()["openai"]["running"] == 0
+    assert await proxy_module._acquire_request_slot(None, "rid") is None and await proxy_module._acquire_request_slot("local", "rid") is None, "no line for these"
     assert _snap(proxy_module) == {}
 
 
@@ -124,7 +129,7 @@ def test_default_limits_are_glm_six_and_the_rest_zero(proxy_module):
     limits, timeout = proxy_module._read_concurrency_ini(configparser.ConfigParser())
     assert limits["glm"] == 6
     free_allowances = {s.id: s.limit_default for s in proxy_module.key_sources.SOURCES}          # Mistral and Groq start at 2 (their free plans take few requests at once)
-    assert free_allowances == {"cloudflare": 0, "mistral": 2, "groq": 2}
+    assert free_allowances == {"cloudflare": 0, "mistral": 2, "groq": 2, "inworld": 4}
     assert all(limits[k] == v for k, v in free_allowances.items())
     assert all(v == 0 for k, v in limits.items() if k != "glm" and k not in free_allowances)
     assert timeout == 10.0   # short on purpose -- see the 429 test above

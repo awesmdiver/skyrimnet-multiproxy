@@ -114,7 +114,7 @@ def test_a_request_that_arrives_while_closing_gets_a_short_closing_answer():
     sent.clear()
     state["closing"] = True
     run(g({"type": "http"}, None, send))
-    assert sent[0]["status"] == 503 and (b"connection", b"close") in sent[0]["headers"] and json.loads(sent[1]["body"]) == {"detail": "MultiProxy is closing."}
+    assert sent[0]["status"] == 503 and (b"connection", b"close") in sent[0]["headers"] and json.loads(sent[1]["body"]) == {"detail": "MultiProxy closing"}
     sent.clear()
     run(g({"type": "lifespan"}, None, send))      # (not a request: passed through)
     assert sent == ["app"]

@@ -27,6 +27,7 @@ def keys(monkeypatch):
     monkeypatch.setattr(courier_keys, "NEXT", "")
     for m in (ib, blp._ib):
         monkeypatch.setattr(m, "current_courier_build", lambda: 7)       # the stand-in packages below are build 7
+        monkeypatch.setattr(m, "check_courier_files", lambda source: None)    # and hold made-up files: matching them to the code is tests/test_packed_files.py's job
 
 
 def test_a_package_of_another_build_is_refused_and_says_which(tmp_path, monkeypatch):

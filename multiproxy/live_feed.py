@@ -40,7 +40,7 @@ def _s(v: float) -> str:
     return f"{v:.1f} s"
 
 
-_WHY = {"too slow": "was too slow", "busy": "was busy", "empty reply": "gave an empty reply"}
+_WHY = {"too slow": "timed out", "busy": "was busy", "empty reply": "gave empty reply"}          # (Gemini, 2026-12-04)
 
 
 def _why(why: str) -> str:
@@ -81,7 +81,10 @@ def request_event(rec: Any) -> dict:
         handover = f"{first[0]} {_why(first[1])} → " if len(rec.skipped) == 1 else ", ".join(f"{a} {_why(w)}" for a, w in rec.skipped[:3]) + " → "
     failed = rec.outcome not in (None, "ok")
     if failed:
-        bits.append(f"failed ({rec.outcome})")
+        words = getattr(rec, "fail_words", None)
+        words = words.replace(" · ", ": ", 1).replace("`", "") if words else words          # (a reason is "Lead-in · details": this line's own parts are joined with " · ")
+        # the same words as Recent failures; a caller that stopped waiting is not called a failure
+        bits.append(words if words and getattr(rec, "caller_left", False) else f"Request failed: {words}" if words else f"Failed ({rec.outcome})")
     return {"k": "req", "id": rec.request_id, "t": time.strftime("%H:%M:%S"), "job": scrub(job), "jobKey": scrub(rec.job_key or "other"), "guess": bool(guessed),
             "handover": scrub(handover), "ai": scrub(ai), "answered": bool(handover) and not failed, "failed": failed, "detail": scrub(" · ".join(b for b in bits if b))}
 

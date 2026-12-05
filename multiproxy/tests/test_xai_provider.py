@@ -135,7 +135,7 @@ async def test_status_with_a_key_the_service_refuses_says_so_not_couldnt_reach(p
     monkeypatch.setattr(proxy_module, "xai_api_key", "wrong")
     with caplog.at_level("WARNING"):
         s = await proxy_module._xai_status(force=True)
-    assert s["state"] == "warn" and s["status"] == "xAI didn't accept this key. Make a new one at console.x.ai and paste it here."
+    assert s["state"] == "warn" and s["status"] == "Key not accepted · xAI didn't accept this key. Make a new one at console.x.ai and paste it here."
     assert "couldn't reach" not in s["status"]
     assert s["models"] == proxy_module.XAI_STATIC_FALLBACK_MODELS and s["any"] == "xai/MODEL" and s["testable"] is True
     log = " ".join(r.getMessage() for r in caplog.records)
@@ -157,7 +157,7 @@ async def test_a_service_that_cannot_be_reached_keeps_the_old_line(proxy_module,
     monkeypatch.setattr(proxy_module, "_xai_models_cache", {})
     with caplog.at_level("WARNING"):
         s = await proxy_module._xai_status(force=True)
-    assert s["state"] == "warn" and s["status"] == "Key saved, but couldn't reach the live model list"
+    assert s["state"] == "warn" and s["status"] == "Couldn't reach model list · Key saved, but MultiProxy couldn't reach the live model list."
     assert "xAI's model list: couldn't reach it" in " ".join(r.getMessage() for r in caplog.records)
 
 
@@ -188,7 +188,7 @@ async def test_any_other_error_keeps_the_old_line_and_is_logged(proxy_module, mo
             s = await proxy_module._xai_status(force=True)
     finally:
         await server.close()
-    assert s["status"] == "Key saved, but couldn't reach the live model list"
+    assert s["status"] == "Couldn't reach model list · Key saved, but MultiProxy couldn't reach the live model list."
     assert "(HTTP 503): overloaded" in " ".join(r.getMessage() for r in caplog.records)
 
 
@@ -196,7 +196,7 @@ def test_a_key_that_does_not_start_with_xai_gets_a_gentle_check_before_it_is_sav
     html = test_client.get("/").text
     assert '"keyPrefix": "xai-"' in html
     assert "function keyLooksWrong(p, key)" in html and "if (!confirmed && keyLooksWrong(p, key)) { askSaveAnyway(id); return; }" in html
-    assert "This doesn't look like ${p.keyKindName} (they start with ${p.keyPrefix}). Save anyway?" in html
+    assert 'mpWarn("Key format looks unusual · Doesn\'t look like " + p.keyKindName + " (they start with " + p.keyPrefix + "). Save anyway?")' in html
     assert "Save anyway</button>" in html and "Cancel</button>" in html and '<div id="keyCheck"></div>' in html
     assert '"keyKindName": "an xAI key"' in html
 

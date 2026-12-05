@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))          # (so a test that loads this file by path finds its sibling too)
 import courier_files  # noqa: E402
+import packed_files  # noqa: E402
 LINUX = ROOT / "linux"
 
 _spec = importlib.util.spec_from_file_location("installer_build", ROOT / "installer" / "build.py")
@@ -36,7 +37,7 @@ PRODUCTS = {
         "roots": ["multiproxy", "multiproxy_tray", "multiproxy_cli"],
         "version_file": "multiproxy.py", "version_re": r'^PROXY_VERSION\s*=\s*"([^"]+)"',
         # source (from the project root) -> name in the package
-        "data": {"docs/help/help-content.md": "docs/help/help-content.md", "multiproxy.ini.example": "multiproxy.ini.example", "config.example.json": "config.example.json", "settings_presets.json": "settings_presets.json", "benchmarks/community-models.json": "benchmarks/community-models.json", "benchmarks/testset-v1.json": "benchmarks/testset-v1.json",
+        "data": {"docs/help/help-content.md": "docs/help/help-content.md", "multiproxy.ini.example": "multiproxy.ini.example", "config.example.json": "config.example.json", "settings_presets.json": "settings_presets.json", "benchmarks/community-models.json": "benchmarks/community-models.json", "benchmarks/testset-v1.json": "benchmarks/testset-v1.json", "benchmarks/testset-v2.json": "benchmarks/testset-v2.json",
                  "LICENSE": "LICENSE-proxy.txt", "THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md", "requirements.txt": "requirements.txt",
                  "requirements-tray.txt": "requirements-tray.txt", "installer/icons/app-icon.png": "app-icon.png", **_ib.voice_sample_data(),
                  "linux/lib.sh": "lib.sh", "linux/install.sh": "install.sh", "linux/multiproxy": "multiproxy", "linux/README-multiproxy.txt": "README.txt"},
@@ -78,6 +79,7 @@ def _courier_update_entry() -> list:
         raise BuildError(f"The signed Courier update does not pass its own check ({e.code}); it was not added.")
     try:
         _ib.check_courier_build(manifest.get("build"))
+        _ib.check_courier_files(source)
     except _ib.BuildError as e:
         raise BuildError(str(e))
     return [(source, _ib.COURIER_UPDATE_NAME)]
@@ -86,6 +88,11 @@ def _courier_update_entry() -> list:
 def collect(name: str) -> list:
     """[(source path, name inside the package)], sorted, after the refusals."""
     product = PRODUCTS[name]
+    if name == "multiproxy":
+        try:
+            _ib.check_sample_clips()
+        except _ib.BuildError as e:
+            raise BuildError(str(e))
     # (the Courier's files come from the one shared list, courier/courier-files.json, not from following imports; the installer-only helper is not in a Linux package)
     mods = [f[:-3] for f in _ib.courier_files.program()] if name == "courier" else _ib.program_modules(product["roots"])
     entries = [(ROOT / f"{m}.py", f"{m}.py") for m in mods]
@@ -93,6 +100,8 @@ def collect(name: str) -> list:
     if name == "multiproxy":
         entries += _courier_update_entry()
     for path, dest in entries:
+        if packed_files.is_compiled(dest):
+            raise BuildError(f"Refusing to package {dest}: compiled Python files don't belong in a package.")
         if Path(dest).name in NEVER:
             raise BuildError(f"Refusing to package {dest}: it holds a player's own settings or secrets and must never be in a package.")
         if not path.is_file():
@@ -153,6 +162,13 @@ def build(name: str, out_dir: Path) -> Path:
     with open(out, "wb") as f:
         with gzip.GzipFile(filename="", mode="wb", fileobj=f, mtime=0) as gz:
             gz.write(raw.getvalue())
+    with tarfile.open(out) as t:
+        inside = [m.name for m in t.getmembers() if m.isfile()]
+    try:
+        packed_files.check_names(inside, [f"{folder}/{dest}" for _, dest in entries], f"The package {out.name}")
+    except packed_files.Refused as e:
+        out.unlink()
+        raise BuildError(str(e))
     return out
 
 

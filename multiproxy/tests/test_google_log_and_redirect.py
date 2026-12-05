@@ -102,4 +102,4 @@ def test_a_redirect_is_not_followed_and_the_key_goes_nowhere_else(proxy_module, 
 
 
 def test_the_card_line_for_a_redirect_is_the_plain_one(proxy_module):
-    assert proxy_module.google_decision_line(307) == "Google didn't answer."
+    assert proxy_module.google_decision_line(307) == "Can't reach Google · Google didn't answer."

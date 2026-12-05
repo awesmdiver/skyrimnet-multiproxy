@@ -39,8 +39,8 @@ function codexInstallHtml(p) {
   const j = c.job;
   const running = j && j.state === 'running';
   if (running) codexInstallWatch();       // (a page opened or reloaded while it runs keeps following it)
-  const warn = j && j.state === 'error' ? '<div class="vc-warn"><span class="op-dot warn"></span><span>' + esc(j.error) + '</span></div>' : '';
-  const line = (j && j.state === 'error') ? '' : '<div class="lm-muted" style="padding:0 0 6px 17px">' + esc(c.line) + '</div>';
+  const warn = j && j.state === 'error' ? mpWarn(j.error) : '';
+  const line = (j && j.state === 'error') || !c.line ? '' : mpWarn(c.line, { attrs: 'style="padding:0 0 6px 17px"' });
   const ctl = codexInstallInStart() ? null : codexInstallCtl(c);
   const tail = ctl ? '<span class="op-grow"></span>' + ctl.btn : '';
   return '<div class="op-prog"><span class="op-dot ' + (running ? 'warn' : 'none') + '"></span><b>Codex</b> <span class="lm-muted">' + (running ? 'Installing' : 'Not installed') + '</span>' + tail + '</div>' +
@@ -54,7 +54,7 @@ async function codexInstallStart() {
   try {
     const r = await fetch('/config/codex/install', { method: 'POST' });
     const body = await r.json();
-    if (!r.ok) { p.installCard = Object.assign({}, p.installCard, { show: true, job: { state: 'error', error: body.detail || "Couldn't start the install." } }); codexInstallRedraw(p); return; }
+    if (!r.ok) { p.installCard = Object.assign({}, p.installCard, { show: true, job: { state: 'error', error: body.detail || "Codex install failed · MultiProxy couldn't start the install." } }); codexInstallRedraw(p); return; }
     p.installCard = body;
   } catch (e) { p.installCard = Object.assign({}, p.installCard, { show: true, job: { state: 'error', error: e.message } }); codexInstallRedraw(p); return; }
   codexInstallRedraw(p);

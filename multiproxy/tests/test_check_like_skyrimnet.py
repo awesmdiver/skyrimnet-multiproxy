@@ -136,7 +136,7 @@ def test_a_key_problem_stops_the_check_at_once(test_client, proxy_module, monkey
     monkeypatch.setattr(proxy_module, "call_glm_direct", direct)
     one = check(test_client, proxy_module, "one")
     assert calls["n"] == 1                                            # no retry loop
-    assert one["stopped"] == "Your GLM key was not accepted."
+    assert one["stopped"] == "Provider returned error · Your GLM key was not accepted."
 
 
 def test_a_bad_request_is_refused(test_client):
@@ -193,8 +193,8 @@ def test_with_no_data_there_is_nothing_to_list(proxy_module, test_client):
 def test_the_card_is_on_the_quick_test_tab_with_its_words(test_client):
     h = test_client.get("/").text
     pane = h[h.index('<div id="paneQuick"'):h.index('<div id="paneSpeeds"')]
-    for needle in ('id="ckCard"', 'onclick="ckRun()"', 'onclick="ckRunDecision()"', "Check it</button>", "Check my decision model</button>",
+    for needle in ('id="ckProvider"', 'onclick="ckRun()"', 'onclick="ckRunDecision()"', "Check it</button>", "Check my decision model</button>",
                    "The sample prompts are built in. They are shaped like the game's, but they are not your game.", "From your own play (last 7 days)"):
         assert needle in pane, needle
-    assert "title: 'Check it like SkyrimNet', open: false" in h and "if (which === 'quick') ckOpened();" in h
+    assert "title: 'Check it like SkyrimNet'" in h and "if (which === 'quick') ckOpened();" in h
     assert "textContent" in h and "innerHTML = d." not in h

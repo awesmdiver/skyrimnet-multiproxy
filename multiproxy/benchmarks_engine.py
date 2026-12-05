@@ -186,7 +186,7 @@ class LlamaLauncher:
     async def start(self, model_path, slots: int, overrides: dict, log_path, run_id: str) -> LlamaHandle:
         exe = self.svc.engine_exe()
         if not exe:
-            raise EngineStartError("Benchmarks need the local engine (llama.cpp). Install it from the Local device tab.")
+            raise EngineStartError("Engine not installed · Benchmarks need the local engine (`llama.cpp`). Install it from the **Local device** tab.")
         kind = (self.svc._cfg().get("engine") or {}).get("kind", "")
         settings, override = self.settings_for(slots, overrides)
         port = local_models._free_port()
@@ -214,7 +214,7 @@ class LlamaLauncher:
             with open(log_path, "wb") as logf:
                 proc = await hidden_process.create_subprocess_exec(*cmd, stdout=logf, stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL, cwd=str(Path(exe).parent), **kwargs)
         except OSError as e:
-            raise EngineStartError(f"The model wouldn't start: {e.strerror or e}")
+            raise EngineStartError(f"Model didn't start · The model wouldn't start: {e.strerror or e}.")
         try:
             self.pid_file.write_text(json.dumps({"pid": proc.pid, "port": port, "run_id": run_id}), encoding="utf-8")
         except OSError:

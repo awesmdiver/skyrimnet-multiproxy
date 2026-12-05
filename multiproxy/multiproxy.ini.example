@@ -83,6 +83,8 @@ Continuum = 0
 Cloudflare = 0
 Mistral = 2
 Groq = 2
+; Inworld allows a few requests at once (5 on its free tier, more on its plans): it starts at 4. Raise it if your plan allows more. Chat and the Inworld voice each use it.
+Inworld = 4
 Ollama = 0
 LMStudio = 0
 

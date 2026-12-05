@@ -1,3 +1,8 @@
-aiohttp>=3.9.0
-pystray>=0.19.5
-Pillow>=10.0.0
+# Windows is pinned to the exact versions in the installer's bundled Python (installer/locks/multiproxy.lock.txt; scripts/make_runtime_lock.py moves them).
+# Other systems keep the loose minimums: they use the computer's own Python.
+aiohttp==3.14.5; sys_platform == "win32"
+aiohttp>=3.9.0; sys_platform != "win32"
+pystray==0.19.5; sys_platform == "win32"
+pystray>=0.19.5; sys_platform != "win32"
+Pillow==13.0.0; sys_platform == "win32"
+Pillow>=10.0.0; sys_platform != "win32"

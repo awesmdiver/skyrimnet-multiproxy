@@ -67,7 +67,7 @@ class TestOverview:
         data = test_client.get("/stats/overview").json()
         names = [m["name"] for m in data["machines"]]
         assert "MSI" in names and "msi" not in names
-        assert "MSI" in [a["name"] for a in data["attention"]] and "msi" not in [a["name"] for a in data["attention"]]
+        assert "msi" not in [a["name"] for a in data["attention"]]          # (an offline device nothing uses adds no line of its own: it is grey, 2026-12-01)
 
 
 class TestTheNameKeepsItsCase:

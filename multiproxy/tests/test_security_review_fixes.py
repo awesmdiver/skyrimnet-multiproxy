@@ -15,7 +15,7 @@ def test_the_courier_log_file_never_holds_the_pairing_code(tmp_path):
     log.info("Ready for your main device (pairing code KX7-42M). Found: none. Status: waiting.")
     for h in log.handlers:
         h.flush()
-    text = (tmp_path / "courier.log").read_text(encoding="utf-8")
+    text = courier.courier_log_path(tmp_path).read_text(encoding="utf-8")          # (the log lives in a logs folder now: courier_log_path names it)
     assert "KX7-42M" not in text and "Ready for your main device" in text
     log.handlers.clear()
 
@@ -58,5 +58,6 @@ def test_text_from_a_provider_cannot_close_the_script(proxy_module):
 def test_the_dashboard_escapes_quotes_and_model_text(proxy_module):
     html = TestClient(proxy_module.app).get("/").text
     assert "&quot;" in html.split("function _escapeHtml")[1][:300]
-    assert "<span class=\"mid\">${_escapeHtml(mid)}</span>" in html
-    assert "copyModel(this, '${jsq(mid)}')" in html
+    # (the model list names each row by its raw id now, and has no Copy button of its own: every place that id is written is still escaped)
+    assert "<span class=\"mid\">${_escapeHtml(rawId)}</span>" in html and 'data-model-id="${_escapeHtml(rawId)}"' in html
+    assert "${rawId}" not in html and "${mid}" not in html, "the Quick Test model list escapes the provider's model ids and names too (found by the 5.0.0 regression)"

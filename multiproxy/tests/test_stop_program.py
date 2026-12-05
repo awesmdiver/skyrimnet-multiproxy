@@ -57,7 +57,7 @@ class TestOllamaStop:
     async def test_when_it_cant_be_stopped_the_row_says_so_plainly(self, env):
         wire_kill(env, works=False)
         status, msg = await env.err("POST", "/courier/v1/programs/ollama/stop")
-        assert status == 409 and msg == "Ollama is running as something Courier isn't allowed to stop (a Windows service, or set to restart itself). Close it on that device."
+        assert status == 409 and msg == "Can't stop from here · Ollama runs as a Windows service or auto-restarts. Close it directly on that device."
         p = await report_of(env, "ollama")
         assert p["stop_note"] == msg and p["running"] is True
         wire_kill(env)
@@ -71,7 +71,7 @@ class TestOllamaStop:
         await env.call("POST", "/courier/v1/programs/ollama/stop")
         for model in ("ollama/gemma4:12b", "gemma4:12b"):
             status, msg = await env.err("POST", "/v1/chat/completions", {"model": model, "messages": [{"role": "user", "content": "hi"}]})
-            assert status == 503 and msg == "Ollama isn't answering right now.", (model, status, msg)
+            assert status == 503 and msg == "Can't reach Ollama · Ollama isn't answering right now.", (model, status, msg)
         assert spawned == [] and not any(c.get("keep_alive") == -1 for c in env.ollama.generate_calls), "nothing started it, nothing pinned a model"
 
 
@@ -90,7 +90,7 @@ class TestLmStudioStop:
         await env.call("POST", "/courier/v1/programs/lmstudio/stop")
         env.lms.cli_calls.clear()
         status, msg = await env.err("POST", "/v1/chat/completions", {"model": "lmstudio/mistral-small-3.2-24b", "messages": [{"role": "user", "content": "hi"}]})
-        assert status == 503 and msg == "LM Studio isn't answering right now."
+        assert status == 503 and msg == "Can't reach LM Studio · LM Studio isn't answering right now."
         assert not [c for c in env.lms.cli_calls if c[:2] == ["server", "start"]]
 
     async def test_the_app_is_closed_only_if_this_couriers_start_opened_it(self, env):
@@ -136,7 +136,7 @@ class TestMainPc:
         r = op.Remote(id="msi", kind="courier", name="msi", base="http://x", online=True)
         err = proxy_module.HTTPException(status_code=503, detail="Ollama isn't serving models right now.")
         out = proxy_module._remote_failed(r, err)
-        assert isinstance(out, proxy_module.RemoteUnavailable) and out.detail == "msi isn't serving models right now."
+        assert isinstance(out, proxy_module.RemoteUnavailable) and out.detail == "Not serving models · msi isn't serving models right now."
         assert r.online is True, "the device is up; its row says which program is stopped"
         other = proxy_module._remote_failed(r, proxy_module.HTTPException(status_code=503, detail="Something else"))
         assert not isinstance(other, proxy_module.RemoteUnavailable)

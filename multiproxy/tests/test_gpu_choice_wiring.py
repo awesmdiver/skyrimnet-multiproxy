@@ -109,7 +109,7 @@ class TestPure:
     def test_a_card_that_is_gone_says_so_in_plain_words(self):
         ch = {"decisions": {"id": "GPU-old", "name": "RTX 2070", "memoryGb": 8}}
         a = gw.build_block(FakeLocal(), FakeEngine(), FakeEngine(installed=False), ch, [BIG, SMALL])["ais"][-1]
-        assert a["note"] == "The graphics card you chose (RTX 2070) isn't in this device anymore, so Automatic is used."
+        assert a["note"] == "Graphics card unavailable · Chosen card (`RTX 2070`) isn't in this device anymore, so **Automatic** is used."
 
 
 @pytest.mark.asyncio
@@ -142,11 +142,11 @@ class TestThisPcRoutes:
 
     async def test_refusals_are_plain(self, rig):
         r = await rig.http.post("/config/gpu-choice", json={"pc": "this", "ai": "voice", "cardId": "GPU-aaaa"})
-        assert r.status_code == 404 and r.json()["detail"] == "That AI isn't installed on that device."
+        assert r.status_code == 404 and r.json()["detail"] == "AI not installed · That AI isn't installed on that device."
         r = await rig.http.post("/config/gpu-choice", json={"pc": "this", "ai": "decisions", "cardId": "GPU-nope"})
-        assert r.status_code == 404 and r.json()["detail"] == "That graphics card isn't in that device anymore."
+        assert r.status_code == 404 and r.json()["detail"] == "Graphics card not found · That graphics card isn't in that device anymore."
         r = await rig.http.post("/config/gpu-choice", json={"pc": "nobody", "ai": "decisions", "cardId": None})
-        assert r.status_code == 404 and r.json()["detail"] == "That device isn't set up for this."
+        assert r.status_code == 404 and r.json()["detail"] == "Device not set up · That device isn't set up for this."
 
 
 def courier_pc(client, online=True, cards=(BIG, SMALL), ais=None):
@@ -181,7 +181,7 @@ class TestCourierPcs:
         client = FakeClient({})
         rig.remotes.pcs = [courier_pc(client, online=False)]
         r = await rig.http.post("/config/gpu-choice", json={"pc": "den-pc", "ai": "decisions", "cardId": None})
-        assert r.status_code == 409 and r.json()["detail"] == "That device is offline right now, so you can't change its graphics card." and client.posts == []
+        assert r.status_code == 409 and r.json()["detail"] == "Device offline · That device is offline right now, so you can't change its graphics card." and client.posts == []
 
 
 class TestCardWords:

@@ -25,8 +25,13 @@ POLL_S = 5.0                                             # well inside the Couri
 LOST_AFTER_S = 20.0                                      # no answer for this long: tell the caller contact is lost (the Courier is set to stop at 60 s)
 
 # Said to the person (the page, a later step, words these).
-OLD_COURIER = "{pc} needs an update before it can run benchmarks."
-LOST_CONTACT = "Lost contact with {pc}. It is set to stop the test after 60 seconds without hearing from this PC."
+OLD_COURIER = "Courier needs update · `{pc}` needs an update before it can run benchmarks."
+LOST_CONTACT = "Can't reach {pc} · Lost contact with `{pc}`. It stops the test automatically if it doesn't hear from this PC."
+
+
+def details(message: str) -> str:
+    """The details of a line written "Lead-in · details" (for a line that quotes another one after its own lead-in)."""
+    return message.split(" · ", 1)[1] if " · " in message else message
 
 
 class RemoteError(Exception):
@@ -42,7 +47,7 @@ class OldCourier(RemoteError):
 
 
 class NoContact(RemoteError):
-    def __init__(self, message: str = "The Courier didn't answer."):
+    def __init__(self, message: str = "Can't reach Courier"):
         super().__init__(502, "no_contact", message)
 
 
@@ -102,7 +107,7 @@ class BenchmarkClient:
                     if r.status >= 400:
                         err = (data or {}).get("error") if isinstance(data, dict) else None
                         err = err if isinstance(err, dict) else {}
-                        raise RemoteError(r.status, str(err.get("code") or "error"), str(err.get("message") or f"The Courier answered with an error ({r.status})."), err.get("field"),
+                        raise RemoteError(r.status, str(err.get("code") or "error"), str(err.get("message") or f"Courier returned error · Courier answered with error `{r.status}`."), err.get("field"),
                                           {k: v for k, v in err.items() if k not in ("message", "type", "code", "field")})
                     self.last_contact = self.clock()
                     return data
@@ -180,7 +185,7 @@ class BenchmarkClient:
                             err = ((await r.json(content_type=None)) or {}).get("error") or {}
                         except Exception:
                             err = {}
-                        raise RemoteError(r.status, str(err.get("code") or "error"), str(err.get("message") or f"The Courier answered with an error ({r.status})."), err.get("field"))
+                        raise RemoteError(r.status, str(err.get("code") or "error"), str(err.get("message") or f"Courier returned error · Courier answered with error `{r.status}`."), err.get("field"))
                     mode = "ab" if (have and r.status == 206) else "wb"          # (a Courier that ignored the range sent the whole file again)
                     got, too_much = (have if mode == "ab" else 0), False
                     with open(dest, mode) as f:
@@ -192,7 +197,7 @@ class BenchmarkClient:
                             f.write(part)
                     if too_much:
                         dest.unlink(missing_ok=True)
-                        raise RemoteError(502, "too_big", "The Courier sent more of that file than it said it would, so it was stopped.")
+                        raise RemoteError(502, "too_big", "File size mismatch · Courier sent more of that file than expected, so the transfer stopped.")
             self.last_contact = self.clock()
         except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError) as e:               # (this PC's own disk trouble is an OSError and is not a lost connection)
             raise NoContact() from e
@@ -237,7 +242,7 @@ class JobSender:
                 if r.status >= 400:
                     err = (body or {}).get("error") if isinstance(body, dict) else None
                     err = err if isinstance(err, dict) else {}
-                    raise file_transfer.TransferError(r.status, str(err.get("message") or f"The Courier answered with an error ({r.status})."), offset=err.get("offset"))
+                    raise file_transfer.TransferError(r.status, str(err.get("message") or f"Courier returned error · Courier answered with error `{r.status}`."), offset=err.get("offset"))
                 self.c.last_contact = self.c.clock()
                 return body
 

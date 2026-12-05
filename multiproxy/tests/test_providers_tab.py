@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 import get_started_ui
+import layers_pop_ui
 import overview
 import overview_ui
 import settings_ui
@@ -45,20 +46,19 @@ def test_nothing_in_the_page_or_the_code_still_says_the_setup_tab(test_client):
 def test_the_error_messages_a_player_sees_in_skyrimnet_say_providers(test_client):
     import multiproxy
     src = Path(multiproxy.__file__).read_text(encoding="utf-8")
-    assert "key found. Add one on the Providers tab." in src and "Add a key on the Providers tab." in src
+    assert "key found. Add one in the Providers tab." in src and "Add a key in Providers." in src
 
 
 def test_the_description_and_the_empty_states_point_at_providers(test_client):
     h = test_client.get("/").text
     assert "Pick the AI services you want to use.<" in h or "Pick the AI services you want to use." in h
-    assert "No providers are ready yet. Go to the Providers tab to add one." in h
-    assert "No providers set up yet. Go to the Providers tab to add one first." in h
+    assert "No providers ready · No providers are set up yet. Go to the Providers tab to add one first." in h
     assert "If it did not open, go to the Providers tab and pick one provider." in h
 
 
 def test_the_help_pages_and_their_button_say_providers():
     import help_ui
-    assert "on the Providers tab</button>" in help_ui.HELP_JS and "open its Providers card." in help_ui.HELP_PANE_HTML
+    assert "' in the Providers tab'" in help_ui.HELP_JS and "open its **Providers** card." in (ROOT / "docs" / "help" / "help-content.md").read_text(encoding="utf-8")          # (the shared button reads: Open <page> in the Providers tab; the steps that say so are page text now)
     assert "helpGoSetup(id) { showMainTab('setup'); selectProvider(id); }" in help_ui.HELP_JS, "the jump still lands on the same tab"
 
 
@@ -68,7 +68,7 @@ def test_the_connection_card_is_gone_from_the_providers_pane_and_is_a_settings_s
     pane = h[h.index('<div id="paneSetup"'):h.index('<div id="paneLocal"')]
     assert "Connect to SkyrimNet" not in pane and 'id="addrChat"' not in pane and 'id="addrRows"' not in pane
     assert "Start here" in pane and "Choose a provider" in pane and 'id="panel"' in pane
-    assert '<h3 class="st-sec" id="st-skyrimnet">SkyrimNet connection</h3>' in settings_ui.JS
+    assert '<h3 class="st-sec" id="st-skyrimnet">SkyrimNet endpoints</h3>' in settings_ui.JS
 
 
 def test_the_section_has_the_address_with_copy_the_name_and_the_steps(proxy_module, test_client):
@@ -86,14 +86,15 @@ def test_the_version_warning_moved_with_it(proxy_module, test_client):
     with patch.object(proxy_module, "PLUGIN_VERSION", "2.5.0"), patch.object(proxy_module, "PROXY_VERSION", "3.0.0"):
         h = test_client.get("/").text
     t = h[h.index('<template id="stConnTemplate">'):h.index("</template>", h.index('<template id="stConnTemplate">'))]
-    assert 'class="version-mismatch"' in t and "MultiProxy and the Skyrim mod versions do not match. Please update both." in t
+    assert 'version-mismatch' in t and '<b class="mp-wl-lead">Mod version mismatch</b>' in t and "MultiProxy and the Skyrim mod versions don&#39;t match. Update both." in t
 
 
 def test_the_two_steps_are_worded_once_and_both_the_walk_through_and_settings_use_them():
     js = get_started_ui.JS
     assert "const SN_STEPS = [" in js and "  SN_STEPS[0],\n  SN_STEPS[1]," in js.replace("\r\n", "\n")
     assert "In SkyrimNet, go to <b>AI &gt; Providers</b> and press <b>+ Add Custom Provider</b>. Copy the Name and MultiProxy\\'s address, set <b>API Style</b> to Chat Completions, and leave the key blank." in js
-    assert "In SkyrimNet: go to <b>AI &gt; Models</b>. For each job, pick the new provider and paste the model name." in js
+    assert "In SkyrimNet, go to <b>AI &gt; Models</b>. For each task you want MultiProxy to manage, pick the new provider and type the task\\'s own name as the model name, like <code>multiproxy/dialogue</code>. Settings lists every name. Any other name stays SkyrimNet\\'s own choice." in js
+    assert "From then on, choose models in MultiProxy." in js and "Everything else answers any <code>multiproxy</code> or <code>multiproxy/task</code> request whose task has no choice of its own." in js
     assert js.count("go to <b>AI &gt; Providers</b> and press <b>+ Add Custom Provider</b>. Copy the Name") == 1
     assert "SN_STEPS" in settings_ui.JS
 
@@ -103,9 +104,11 @@ def test_settings_draws_the_template_and_the_steps():
     harness = """
 const tpl = { innerHTML: '<div class="st-conn"><span>http://127.0.0.1:8000/v1/chat/completions</span><button class="copy">Copy</button></div>' };
 const document = { getElementById: id => (id === 'stConnTemplate' ? tpl : null) };
+const esc = s => String(s);
 """ + "const SN_STEPS = ['one <b>AI &gt; Providers</b>', 'two <b>AI &gt; Models</b>'];\n"
-    fn = settings_ui.JS[settings_ui.JS.index("function stConnHtml()"):settings_ui.JS.index("function stNote(key)")]
-    src = harness + fn + "console.log(JSON.stringify(stConnHtml()));\n"
+    # (the steps sit in the "Manual SkyrimNet provider setup" fold since #711: drawn with the fold helpers, open while the mod is not detected)
+    fn = settings_ui.JS[settings_ui.JS.index("function stFoldToggle("):settings_ui.JS.index("function stNote(key)")]
+    src = harness + fn + "console.log(JSON.stringify(stConnHtml(false)));\n"
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(src)
     try:
@@ -113,7 +116,7 @@ const document = { getElementById: id => (id === 'stConnTemplate' ? tpl : null) 
     finally:
         os.unlink(f.name)
     html = json.loads(out.stdout.decode("utf-8"))
-    assert "/v1/chat/completions" in html and ">Copy</button>" in html and '<ol class="st-steps"><li>one <b>AI &gt; Providers</b></li><li>two <b>AI &gt; Models</b></li></ol>' in html
+    assert "/v1/chat/completions" in html and ">Copy</button>" in html and '<ol class="mp-steps"><li>one <b>AI &gt; Providers</b></li><li>two <b>AI &gt; Models</b></li></ol>' in html
 
 
 def test_an_address_selects_whole():
@@ -124,8 +127,8 @@ def test_an_address_selects_whole():
 # ---- the walk-through ---------------------------------------------------------------------------------------------------------------------------
 def test_the_walk_through_keeps_its_steps_and_its_jump_to_providers():
     js = get_started_ui.JS
-    assert "Last step: tell SkyrimNet" in js and "1. Add MultiProxy as a provider" in js and "2. Choose it for the jobs you want" in js
-    assert "Set one up on the Providers tab, then copy its model name from there." in js and "Open the Providers tab" in js
+    assert "Last step: tell SkyrimNet" in js and "1. Add MultiProxy as a provider" in js and "2. Choose it for the tasks you want" in js and "3. From then on, choose models in MultiProxy" in js
+    assert 'value="multiproxy/dialogue"' in js          # each task has its own model name; the walk-through shows Dialogue's
     assert "gsLeaveToSetup" in js and "showMainTab('setup')" in settings_ui.JS + js or True
 
 
@@ -142,7 +145,7 @@ def test_the_overview_row_says_connected_or_waiting_and_leaves_itself_out_when_n
 def test_the_row_opens_the_settings_section_and_a_provider_row_opens_providers():
     d = base(skyrimnet={"connected": False})
     src = (HARNESS + "const calls = []; function openSettings(s) { calls.push(['settings', s]); } function showMainTab(t) { calls.push(['tab', t]); } function selectProvider(p) { calls.push(['select', p]); }\n" + ESC + "\n" +
-           overview_ui.JS + "\nconst html = ovHtml(" + json.dumps(d) + ");\nconst m = html.match(/class=\"ov-sn\"(?: title=\"[^\"]*\")? onclick=\"ovGo\\((\\d+)\\)\"/); ovGo(+m[1]);\n"
+           layers_pop_ui.JS + "\n" + overview_ui.JS + "\nconst html = ovHtml(" + json.dumps(d) + ");\nconst m = html.match(/class=\"ov-sn\"(?: title=\"[^\"]*\")? onclick=\"ovGo\\((\\d+)\\)\"/); ovGo(+m[1]);\n"
            "const prov = ovJumps.findIndex(j => j.provider); ovGo(prov);\nconsole.log(JSON.stringify(calls));\n")
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(src)
@@ -152,12 +155,12 @@ def test_the_row_opens_the_settings_section_and_a_provider_row_opens_providers()
         os.unlink(f.name)
     assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
     calls = json.loads(out.stdout.decode("utf-8"))
-    assert calls[0] == ["settings", "skyrimnet"] and calls[1:] == [["tab", "setup"], ["select", calls[2][1]]]
+    assert calls == [["settings", "skyrimnet"]]
 
 
 def test_the_overview_data_carries_it():
     d = overview.build(**{**BASE_ARGS, "skyrimnet": {"connected": True}})
-    assert d["skyrimnet"] == {"connected": True, "line": ""}
+    assert d["skyrimnet"] == {"connected": True, "line": "", "preset": ""}
     assert overview.build(**BASE_ARGS)["skyrimnet"] is None
 
 
@@ -182,7 +185,7 @@ def test_a_request_from_the_dashboard_does_not_count_but_one_from_skyrimnet_does
 def test_the_route_reports_it(proxy_module, test_client):
     import asyncio
     proxy_module._outside_client.update(at=None, agent="")
-    assert asyncio.run(proxy_module._overview_payload())["skyrimnet"] == {"connected": False, "line": "Waiting for SkyrimNet"}
+    assert asyncio.run(proxy_module._overview_payload())["skyrimnet"] == {"connected": False, "line": "Waiting for SkyrimNet", "preset": ""}
     proxy_module._outside_client["at"] = __import__("time").time()      # now: "connected" means it asked in the last 2 minutes
     assert asyncio.run(proxy_module._overview_payload())["skyrimnet"]["connected"] is True
     assert "skyrimnet" in test_client.get("/stats/overview").json()
@@ -191,5 +194,5 @@ def test_the_route_reports_it(proxy_module, test_client):
 def test_the_help_pages_say_providers_and_settings():
     text = (ROOT / "docs" / "help" / "help-content.md").read_text(encoding="utf-8")
     assert "Setup tab" not in text and "Setup card" not in text
-    assert "(**MultiProxy's address**, in **Settings** under **SkyrimNet connection**)" in text
-    assert "Every model on the Providers tab has a handy" in text and "the provider's panel on the Providers tab" in text
+    assert "(find it in **Settings** under **SkyrimNet connection**, called **MultiProxy's address**)" in text
+    assert "Every model in the **Providers** tab has a **Copy model name** button" in text and "the provider's panel in the Providers tab" in text

@@ -146,7 +146,7 @@ class TestLocalModelsStart:
         svc = make(GONE)
         s = await _run(svc)
         assert s.state == "running" and "CUDA_VISIBLE_DEVICES" not in (rec.env or {}) and "--device" not in rec.cmd
-        assert svc.gpu_note == "The graphics card you chose (NVIDIA GeForce GTX 1080) isn't in this device anymore, so Automatic is used."
+        assert svc.gpu_note == "Graphics card unavailable · Chosen card (`NVIDIA GeForce GTX 1080`) isn't in this device anymore, so **Automatic** is used."
         assert svc.gpu_notes["tiny-model"] == svc.gpu_note
         snap = await svc.snapshot()
         assert snap["gpuNote"] == svc.gpu_note and snap["installed"][0]["gpuNote"] == svc.gpu_note and snap["installed"][0]["gpuCard"] is None
@@ -155,7 +155,7 @@ class TestLocalModelsStart:
         make, rec = make_svc
         svc = make(CHOOSE_3060, kind="cpu")
         await _run(svc)
-        assert "--device" not in rec.cmd and "can't use NVIDIA GeForce RTX 3060" in svc.gpu_note
+        assert "--device" not in rec.cmd and "can't use `NVIDIA GeForce RTX 3060`" in svc.gpu_note
 
     async def test_a_later_start_with_no_choice_clears_the_note(self, make_svc):
         make, rec = make_svc
@@ -256,7 +256,7 @@ class TestDecisionEngineStart:
         try:
             await engine.start()
             assert engine.state == "ready" and "CUDA_VISIBLE_DEVICES" not in (rec.env or {})
-            assert engine.status()["gpuNote"].startswith("The graphics card you chose (NVIDIA GeForce GTX 1080) isn't in this device anymore")
+            assert engine.status()["gpuNote"].startswith("Graphics card unavailable · Chosen card (`NVIDIA GeForce GTX 1080`) isn't in this device anymore")
             assert engine.status()["gpuCard"] is None
         finally:
             await engine.stop()
@@ -351,7 +351,7 @@ class TestVoiceStart:
         try:
             await engine.start()
             assert _config(engine)["device"] == 0 and engine.status()["gpuCard"] is None
-            assert engine.status()["gpuNote"] == "The software didn't list NVIDIA GeForce RTX 3060, so Automatic is used."
+            assert engine.status()["gpuNote"] == "Graphics card not listed · Software didn't list `NVIDIA GeForce RTX 3060`, so **Automatic** is used."
         finally:
             await engine.stop()
 
@@ -370,7 +370,7 @@ class TestVoiceStart:
         engine, rec = await _voice(tmp_path, monkeypatch, GONE)
         try:
             await engine.start()
-            assert engine.state == "ready" and rec.env is None and engine.status()["gpuNote"].startswith("The graphics card you chose (NVIDIA GeForce GTX 1080)")
+            assert engine.state == "ready" and rec.env is None and engine.status()["gpuNote"].startswith("Graphics card unavailable · Chosen card (`NVIDIA GeForce GTX 1080`)")
         finally:
             await engine.stop()
 

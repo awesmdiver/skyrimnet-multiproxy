@@ -74,6 +74,46 @@ for _reason, _flags in (
 _UNSAFE_PREFIXES = (("--cors", _UNSAFE_WAY_IN), ("--ssl", _UNSAFE_WAY_IN), ("--lora", _UNSAFE_MODEL), ("--control-vector", _UNSAFE_MODEL),
                     ("--spec-", _UNSAFE_MODEL), ("--draft", _UNSAFE_MODEL))
 
+# The warning line for each refused, unavailable or not understood flag (Gemini's words, 2026-12-04): "Lead-in · details", `values` as code chips. The pages draw it
+# with steps_ui.py's mpWarn; the save error lists the same lines. Keyed by the item's reason; {flag}, {value}, {fv} ("flag value") and {repl} are filled in.
+_LINE_REFUSED = {
+    _MANAGED_REASON: "Managed by MultiProxy · `{fv}` is set by MultiProxy itself.",
+    "The graphics card has its own choice in MultiProxy.": "Managed by MultiProxy · `{fv}` has its own graphics card choice in MultiProxy.",
+    "MultiProxy chooses how much the engine writes in its log.": "Managed by MultiProxy · `{fv}` is controlled by MultiProxy's own logging setting.",
+    _UNSAFE_WAY_IN: "Flag not allowed · `{flag}` would open a way into or out of this device.",
+    _UNSAFE_DOWNLOAD: "Flag not allowed · `{flag}` would download a model from the internet.",
+    _UNSAFE_MODEL: "Flag not allowed · `{flag}` would change which model runs.",
+    _UNSAFE_FILES: "Flag not allowed · `{flag}` would read or write files MultiProxy didn't choose.",
+    _UNSAFE_STOP: "Flag not allowed · `{flag}` could make the model stop answering.",
+}
+_LINE_UNAVAILABLE = "Flag name changed · `{flag}` isn't in this llama.cpp version—use `{repl}` instead."
+_LINE_INVALID = (                       # (a piece of the reason _setting_value gave -> the line)
+    ("is not a flag", "Flag not understood · `{flag}` isn't a flag, so llama-server would stop there."),
+    ("needs one value", "Flag needs a value · `{flag}` needs one value."),
+    ("is not on, off or auto", "Flag value not understood · `{flag}`: `{value}` isn't on, off, or auto."),
+    ("is not a number of layers", "Flag value not understood · `{flag}`: `{value}` isn't a layer count, auto, or all."),
+    ("is not a memory size", "Flag value not understood · `{flag}`: `{value}` isn't a memory size."),
+    ("whole trained size", "Flag value too large · `{flag}`: `0` uses the model's whole trained size, which can take many gigabytes."),
+    ("whole number from 1 up", "Flag value not understood · `{flag}` needs a whole number from 1 up."),
+    ("number of megabytes", "Flag value not understood · `{flag}` needs a number of megabytes."),
+    ("is not a cache type", "Flag value not understood · `{flag}`: `{value}` isn't a cache type the engine knows."),
+)
+_LINE_NOT_UNDERSTOOD = "Flag not understood · `{flag}` wasn't understood."
+
+
+def problem_line(kind: str, d: dict) -> str:
+    """The warning line for one item of ParseResult.refused / .unavailable / .invalid (`kind` is which)."""
+    reason = str(d.get("reason") or "")
+    fill = {"flag": d.get("flag", ""), "value": d.get("value", ""), "fv": f"{d.get('flag', '')} {d.get('value', '')}".strip(), "repl": d.get("replacement") or ""}
+    if kind == "refused":
+        tpl = _LINE_REFUSED.get(reason) or "Flag not allowed · `{fv}`: " + reason.replace("{", "{{").replace("}", "}}")
+    elif kind == "unavailable":
+        tpl = _LINE_UNAVAILABLE if fill["repl"] else "Flag name changed · `{flag}` isn't in this llama.cpp version."
+    else:
+        tpl = next((t for piece, t in _LINE_INVALID if piece in reason), _LINE_NOT_UNDERSTOOD)
+    return tpl.format(**fill)
+
+
 # Flags older guides still paste that the pinned build no longer has: flag -> (what to say, its replacement in this build or None).
 _UNAVAILABLE = {
     "--no-mmap": ("The engine now spells this differently.", "-lm none"),
@@ -157,9 +197,9 @@ class ParseResult:
     understood: list = field(default_factory=list)     # {flag, value, setting, label, becomes}
     extra: list = field(default_factory=list)          # tokens kept as extra flags, in order
     extra_items: list = field(default_factory=list)    # {flag, value, known, kind, tokens}
-    refused: list = field(default_factory=list)        # {flag, value, reason}
-    unavailable: list = field(default_factory=list)    # {flag, value, reason, replacement}
-    invalid: list = field(default_factory=list)        # {flag, value, reason}
+    refused: list = field(default_factory=list)        # {flag, value, reason, line}
+    unavailable: list = field(default_factory=list)    # {flag, value, reason, replacement, line}
+    invalid: list = field(default_factory=list)        # {flag, value, reason, line}   (line: the warning line the pages show, problem_line)
 
     def to_json(self) -> dict:
         return {"settings": self.settings, "understood": self.understood, "extra": self.extra, "extraItems": self.extra_items,
@@ -278,6 +318,9 @@ def parse_command_line(text_or_tokens, build_ok: bool = True) -> ParseResult:
                 res.extra += [it["flag"], it["value"]]
                 res.extra_items.append({"flag": it["flag"], "value": it["value"], "known": True, "kind": "cache-type", "tokens": [it["flag"], it["value"]]})
     res.understood = list(last_flag_of.values())
+    for kind in ("refused", "unavailable", "invalid"):
+        for d in getattr(res, kind):
+            d["line"] = problem_line(kind, d)
     return res
 
 

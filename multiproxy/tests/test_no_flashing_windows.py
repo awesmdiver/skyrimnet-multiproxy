@@ -171,7 +171,7 @@ def test_the_log_tail_is_capped_and_a_missing_file_is_just_empty(tmp_path):
 @pytest.mark.asyncio
 async def test_the_courier_route_needs_the_pairing_code_masks_and_caps(env):
     code = env.courier.settings.code
-    log_file = env.courier.settings.path.parent / "courier.log"
+    log_file = cr.courier_log_path(env.courier.settings.path.parent, create=True)
     log_file.write_text(f"first line\nReady (pairing code {code}).\nBearer abc123def456\n" + "\n".join(f"filler {i}" for i in range(900)) + "\n", encoding="utf-8")
     assert (await env.err("GET", "/courier/v1/log", headers={}))[0] in (401, 403)
     assert (await env.err("GET", "/courier/v1/log", headers={"Authorization": "Bearer ZZZ-999"}))[0] == 403
@@ -187,7 +187,7 @@ async def test_the_courier_route_needs_the_pairing_code_masks_and_caps(env):
 
 @pytest.mark.asyncio
 async def test_the_main_pcs_client_reads_it(env):
-    (env.courier.settings.path.parent / "courier.log").write_text("hello\nworld\n", encoding="utf-8")
+    cr.courier_log_path(env.courier.settings.path.parent, create=True).write_text("hello\nworld\n", encoding="utf-8")
     client = cc.CourierClient(f"127.0.0.1:{env.courier.settings.port}", env.courier.settings.code, allow_loopback=True)
     assert await client.log() == ["hello", "world"]
 
@@ -199,7 +199,7 @@ async def test_an_offline_pcs_log_says_so_plainly(proxy_module, monkeypatch):
     monkeypatch.setattr(proxy_module.remote_svc, "_courier", lambda rid: r)
     with pytest.raises(op.OtherPcsError) as e:
         await proxy_module.remote_svc.courier_log("msi")
-    assert e.value.message == "msi is offline, so its details can't be read right now."
+    assert e.value.message == "msi is offline · Details can't be read while `msi` is offline."
 
 
 @pytest.mark.asyncio
@@ -212,7 +212,7 @@ async def test_a_log_that_cant_be_fetched_also_says_offline_not_a_stack_trace(pr
     monkeypatch.setattr(proxy_module.remote_svc, "_courier", lambda rid: r)
     with pytest.raises(op.OtherPcsError) as e:
         await proxy_module.remote_svc.courier_log("msi")
-    assert e.value.message == "msi is offline, so its details can't be read right now."
+    assert e.value.message == "msi is offline · Details can't be read while `msi` is offline."
 
 
 @pytest.mark.asyncio
@@ -226,7 +226,7 @@ async def test_the_route_returns_lines_or_the_plain_error(proxy_module, test_cli
         raise op.OtherPcsError(502, op.log_offline_text(rid))
     monkeypatch.setattr(proxy_module.remote_svc, "courier_log", offline)
     r = test_client.get("/config/other-pcs/courier/log?id=msi")
-    assert r.status_code == 502 and r.json()["detail"] == "msi is offline, so its details can't be read right now."
+    assert r.status_code == 502 and r.json()["detail"] == "msi is offline · Details can't be read while `msi` is offline."
 
 
 # ---- problems show on the row without opening the log -----------------------------------------------------------------------

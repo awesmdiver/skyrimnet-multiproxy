@@ -48,6 +48,7 @@ DISCOVERY_ANSWER = "MULTIPROXY-HERE-1"
 CODE_HEADER = "X-MultiProxy-Code"
 POLL_SECONDS = 15.0
 RETRY_AFTER_SECONDS = 30.0        # a device that stopped answering is tried again no sooner than this (the backup answers meanwhile)
+FIRST_ANSWER_GRACE_SECONDS = 12.0        # a device that has never answered yet reads "Checking" (not "Offline") for this long after it was first asked
 POLL_TIMEOUT = 3.0
 PAIR_TIMEOUT = 6.0
 UNPAIR_LIMIT = 6.0                  # the longest a Remove click waits for the other device to be told it is unpaired
@@ -63,19 +64,24 @@ NEW_CODE_CONFIRM = {"question": "Make a new pairing code? Your main PC will need
 
 # The line for a Courier that can't be reached, and for one that answers with a redirect (a Courier never redirects: something else is answering at that address, and the
 # pairing code and the request must never be sent on to wherever it points).
-COULDNT_CONNECT = "Couldn't reach Courier on that device. Is it running, and allowed through the Windows firewall?"
+COULDNT_CONNECT = "Can't reach Courier · Make sure Courier is running on that device and allowed through the Windows firewall."
 
 # The Courier's "Unpair from <name>?" question (its tray asks it) and the line shown when Remove couldn't reach the Courier.
 UNPAIR_CONFIRM = {"title": "Unpair from {name}?", "question": "Your main PC will stop using this computer. You can pair it again later with a new code.",
                   "cancel": "Cancel", "confirm": "Unpair"}
-REMOVED_NOT_REACHED = "Removed. That device wasn't reachable, so it still thinks it's paired. Choose Unpair from its tray menu, or pair it again."
+REMOVED_NOT_REACHED = "Removed, still paired there · That device wasn't reachable. Choose **Unpair** from its tray menu, or pair it again."
 
 # What a device says when it answers but refuses our code (its code changed): the row then asks for the new one instead of "not answering".
-CODE_CHANGED_ERRORS = ("Wrong pairing code.", "That code doesn't match. Check the code shown on the other device.",
+WRONG_CODE = "Wrong pairing code"
+CODE_NO_MATCH = "Code doesn't match · Check the pairing code shown on the other device and try again."
+CODE_CHANGED = "Pairing code changed · That device generated a new pairing code. Enter it to reconnect."
+CODE_CHANGED_ERRORS = (WRONG_CODE, CODE_NO_MATCH, CODE_CHANGED,
+                       # (the same three in an older Courier's or MultiProxy's words)
+                       "Wrong pairing code.", "That code doesn't match. Check the code shown on the other device.",
                        "That device generated a new pairing code. Enter it to reconnect.")
-CODE_RATE_LIMITED = "That device is blocking this one for a minute because of too many wrong codes."
+CODE_RATE_LIMITED = "Too many wrong codes · That device is blocking this one for a moment because of too many wrong codes."
 
-PRIVATE_NETWORK_MESSAGE = "That address isn't on a private network or Tailscale link. Check the address and try again."
+PRIVATE_NETWORK_MESSAGE = "Address not on private network · Use an address on your home network or Tailscale link, then try again."
 
 
 class OtherPcsError(Exception):
@@ -115,9 +121,9 @@ _ULA_V6 = ipaddress.ip_network("fc00::/7")
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")        # also what ISPs use for carrier-grade NAT: listened on only on a real Tailscale adapter (see local_private_ips)
 
 # Other private networks the player lists (a VPN that uses another range). One list per program (the main device and a Courier each keep their own, saved in their own settings).
-BAD_NETWORK = "That doesn't look like a network. Write it like 10.8.0.0/16."
-WILDCARD_NETWORK = "That range would let any address in, so it can't be added."
-PUBLIC_NETWORK = "That range is on the public internet, so it can't be added. You can only add private ranges, like a VPN's addresses."
+BAD_NETWORK = "Network format looks wrong · Write the network range like `10.8.0.0/16`."
+WILDCARD_NETWORK = "Range too wide · That range would allow any address in, so it can't be added."
+PUBLIC_NETWORK = "Public range not allowed · Only private network ranges (like a VPN's addresses) can be added."
 _extra_nets: list = []
 
 
@@ -199,7 +205,7 @@ def resolve_host(host: str) -> list[str]:
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        raise OtherPcsError(400, f"Couldn't find {host}. Try its exact network address instead, like 192.168.1.50.")
+        raise OtherPcsError(400, f"Couldn't find {host} · Try its exact network address instead, like `192.168.1.50`.")
     return sorted({i[4][0] for i in infos})
 
 
@@ -211,7 +217,7 @@ def check_host_allowed(host: str, *, allow_loopback: bool) -> None:
         if cls == "private" or (cls == "loopback" and allow_loopback):
             continue
         if cls == "loopback":
-            raise OtherPcsError(400, "That address is this device. Add it on the Local device tab instead.")
+            raise OtherPcsError(400, "That's this device · Add this computer in the **Local device** tab instead.")
         raise OtherPcsError(400, PRIVATE_NETWORK_MESSAGE)
 
 
@@ -233,7 +239,7 @@ def parse_address(text: str, default_port: Optional[int]) -> Address:
     its parts. A port is required unless `default_port` is given."""
     raw = (text or "").strip()
     if not raw:
-        raise OtherPcsError(400, "Type the other device's network address, like 192.168.1.50.")
+        raise OtherPcsError(400, "Network address needed · Type the other device's network address, like `192.168.1.50`.")
     if "://" not in raw:
         raw = "http://" + raw
     try:
@@ -241,12 +247,12 @@ def parse_address(text: str, default_port: Optional[int]) -> Address:
         host = parts.hostname
         port = parts.port
     except ValueError:
-        raise OtherPcsError(400, "That address doesn't look right. Try 192.168.1.50.")
+        raise OtherPcsError(400, "Address doesn't look right · Try a network address like `192.168.1.50`.")
     if parts.scheme not in ("http", "https") or not host:
-        raise OtherPcsError(400, "That address doesn't look right. Try 192.168.1.50.")
+        raise OtherPcsError(400, "Address doesn't look right · Try a network address like `192.168.1.50`.")
     if port is None:
         if default_port is None:
-            raise OtherPcsError(400, "Add the exact address, like 192.168.1.60:8080.")
+            raise OtherPcsError(400, "Exact address needed · Include the port, like `192.168.1.60:8080`.")
         port = default_port
     path = parts.path.rstrip("/")
     return Address(parts.scheme, host, port, path)
@@ -354,9 +360,13 @@ class Remote:
     name_typed: bool = False        # the player typed this name: a report from that device doesn't replace it with the device's own
     announced: bool = False         # the online hooks have run for this coming-online (reset whenever the device is seen offline), so they run once per coming-online
     code_changed: bool = False      # it answers, but refuses our code: reachable, so the row asks for the new code instead of "not answering"
+    created_at: float = field(default_factory=time.time, repr=False)      # when this program first knew the device (the start of its first-answer grace)
+    ever_online: bool = field(default=False, repr=False)      # it has answered at least once since this program started
 
     def note_state(self) -> None:
         """Keep `code_changed` in step with the last check: set by a refused code, kept while that device rate-limits us, cleared by anything else."""
+        if self.online:
+            self.ever_online = True
         if self.online is False:
             self.announced = False
         if self.kind not in ("courier", "multiproxy") or self.online is not False:
@@ -365,6 +375,14 @@ class Remote:
             self.code_changed = True
         elif self.error != CODE_RATE_LIMITED:
             self.code_changed = False
+
+    def shown_online(self, now: Optional[float] = None) -> Optional[bool]:
+        """What the pages say: a device that has not answered yet is still being checked (None) for a few seconds, so a first failed try never
+        paints "Offline" a moment before the device answers. A refused code is a real answer, and a device that has answered before is shown as it is."""
+        if self.online is False and not self.ever_online and not self.code_changed:
+            if (time.time() if now is None else now) - self.created_at < FIRST_ANSWER_GRACE_SECONDS:
+                return None
+        return self.online
 
     @property
     def api_base(self) -> str:
@@ -421,6 +439,20 @@ def courier_build_of(report: Optional[dict]) -> Optional[int]:
         return int(((report or {}).get("courier") or {}).get("build"))
     except (TypeError, ValueError):
         return None
+
+
+DECISION_RUNNING = ("starting", "getting_ready", "ready")
+
+
+def engine_users_of(report: Optional[dict]) -> list:
+    """What else runs on a Courier device's model engine (llama.cpp) right now, from its report: the Courier's own answer when it gives one (`usedBy`), else the
+    decision model when it is running there (an older Courier: it runs on that same engine). The Uninstall of the engine is refused while this is not empty."""
+    rep = report or {}
+    eng = next((p.get("engine") or {} for p in rep.get("programs") or [] if isinstance(p, dict) and p.get("id") == "llamacpp"), {})
+    if isinstance(eng.get("usedBy"), list):
+        return [str(x) for x in eng["usedBy"] if x]
+    d = rep.get("decisions") or {}
+    return ["decision model"] if d.get("state") in DECISION_RUNNING else []
 
 
 def courier_is_older(report: Optional[dict]) -> bool:
@@ -508,7 +540,7 @@ def courier_voice_models(report: Optional[dict]) -> list:
 
 
 def log_offline_text(pc: str) -> str:
-    return f"{pc} is offline, so its details can't be read right now."
+    return f"{pc} is offline · Details can't be read while `{pc}` is offline."
 
 
 def problem_of(r: "Remote") -> Optional[dict]:
@@ -600,7 +632,7 @@ def image_hint(status: int, message: str) -> str:
     what to do about it in plain words."""
     low = (message or "").lower()
     if "image input is not supported" in low or "mmproj" in low:
-        return "That provider can't read pictures. Check its settings and try again."
+        return "Vision not supported · That provider can't read pictures. Check its settings and try again."          # Gemini's words (2026-12-04)
     return message
 
 
@@ -664,12 +696,12 @@ class RemoteServers:
     def _check_nickname(self, nickname: str) -> str:
         nick = slugify(nickname)
         if not nickname.strip():
-            raise OtherPcsError(400, "Give it a nickname.")
+            raise OtherPcsError(400, "Nickname needed · Give this device a nickname first.")
         why = self._reserved(nick)
         if why:
             raise OtherPcsError(400, why)
         if nick in self._remotes:
-            raise OtherPcsError(400, "You already have a device with that nickname. Pick a different one.")
+            raise OtherPcsError(400, "Nickname already used · You already have a device with that nickname. Pick a different one.")
         return nick
 
     async def add_multiproxy(self, address: str, code: str, nickname: str = "") -> Remote:
@@ -677,11 +709,11 @@ class RemoteServers:
         addr = parse_address(address, SHARE_PORT_DEFAULT)
         await asyncio.to_thread(check_host_allowed, addr.host, allow_loopback=False)
         if not normalize_code(code):
-            raise OtherPcsError(400, "Type the pairing code shown on the other device.")
+            raise OtherPcsError(400, "Pairing code needed · Type the pairing code shown on the other device.")
         probe = Remote(id="", kind="multiproxy", name="", base=addr.base, code=code)
         await self._poll(probe, timeout=PAIR_TIMEOUT)
         if probe.online is not True:
-            raise OtherPcsError(502 if "code" not in probe.error.lower() else 403, probe.error or "Couldn't reach that device.")
+            raise OtherPcsError(502 if "code" not in probe.error.lower() else 403, probe.error or "Can't reach device · MultiProxy couldn't reach that device.")
         shown = clean_text(nickname, 60) or clean_text(probe.name, 60) or addr.host           # what the device is called on screen: as typed, or as the device calls itself
         nick = self._check_nickname(shown)
         probe.id, probe.name, probe.name_typed = nick, shown, bool((nickname or "").strip())
@@ -696,14 +728,14 @@ class RemoteServers:
         addr = parse_address(address, None)
         await asyncio.to_thread(check_host_allowed, addr.host, allow_loopback=True)
         if ip_class(resolve_host(addr.host)[0]) == "loopback" and addr.port in self._forbidden_ports():
-            raise OtherPcsError(400, "MultiProxy is already using that address. Pick a different one.")
+            raise OtherPcsError(400, "Address already in use · MultiProxy is already using that address. Pick a different one.")
         if not nickname.strip():
             nickname = addr.host.replace(".", "-")
         nick = self._check_nickname(nickname)
         probe = Remote(id=nick, kind="openai", name=nickname.strip(), base=addr.base, key=key.strip(), name_typed=True)
         await self._poll(probe, timeout=PAIR_TIMEOUT)
         if probe.online is not True:
-            raise OtherPcsError(502, probe.error or "Couldn't reach that AI server.")
+            raise OtherPcsError(502, probe.error or "Can't reach AI server · MultiProxy couldn't reach that AI server.")
         self._remotes[nick] = probe
         self._persist()
         self.log.info(f"Added AI server '{probe.name}' ({addr.base})")
@@ -789,13 +821,19 @@ class RemoteServers:
                 except Exception:
                     self.log.exception("A hook for a Courier coming online failed")
 
+    def report_of(self, rid: str) -> dict:
+        """The last report of that device ({} when there is none or the device is gone)."""
+        self._load()
+        r = self._remotes.get((rid or "").lower())
+        return (r.report or {}) if r else {}
+
     def _courier(self, rid: str) -> Remote:
         self._load()
         r = self._remotes.get((rid or "").lower())
         if not r:
-            raise OtherPcsError(404, "That device was removed.")
+            raise OtherPcsError(404, "Device was removed · That device is no longer in your list.")
         if r.kind != "courier" or r.client is None:
-            raise OtherPcsError(400, f"{r.label} doesn't have MultiProxy Courier installed. Install it there first.")
+            raise OtherPcsError(400, f"Courier not installed · Install MultiProxy Courier on `{r.label}` first.")
         return r
 
     async def courier_action(self, rid: str, program: str, action: str, model: str = "") -> None:
@@ -901,17 +939,17 @@ class RemoteServers:
         self._load()
         r = self._remotes.get((rid or "").lower())
         if not r:
-            raise OtherPcsError(404, "That device was removed.")
+            raise OtherPcsError(404, "Device was removed · That device is no longer in your list.")
         if r.kind not in ("courier", "multiproxy"):
-            raise OtherPcsError(400, f"{r.label} doesn't use a pairing code.")
+            raise OtherPcsError(400, f"Pairing code not used · `{r.label}` doesn't use a pairing code.")
         if not normalize_code(code):
-            raise OtherPcsError(400, "Type the pairing code shown on the other device.")
+            raise OtherPcsError(400, "Pairing code needed · Type the pairing code shown on the other device.")
         probe = Remote(id="", kind=r.kind, name=r.name, base=r.base, code=code)
         await self._poll(probe, timeout=PAIR_TIMEOUT)
         if probe.online is not True:
             if probe.error in CODE_CHANGED_ERRORS:
-                raise OtherPcsError(403, "Wrong pairing code.")
-            raise OtherPcsError(502, probe.error or "Couldn't reach that device.")
+                raise OtherPcsError(403, WRONG_CODE)
+            raise OtherPcsError(502, probe.error or "Can't reach device · MultiProxy couldn't reach that device.")
         r.code = code
         self._persist()
         self.log.info(f"The pairing code for '{r.label}' was updated")
@@ -953,17 +991,17 @@ class RemoteServers:
                             r.online, r.error = False, COULDNT_CONNECT
                             return
                         if resp.status in (401, 403):
-                            r.online, r.error = False, "That code doesn't match. Check the code shown on the other device."
+                            r.online, r.error = False, CODE_NO_MATCH
                             return
                         if resp.status == 429:
                             r.online, r.error = False, CODE_RATE_LIMITED
                             return
                         if resp.status != 200:
-                            r.online, r.error = False, f"That device answered with an error ({resp.status})."
+                            r.online, r.error = False, f"Device returned error · That device answered with error `{resp.status}`."
                             return
                         data = await resp.json(content_type=None)
                     if data.get("product") != "multiproxy":
-                        r.online, r.error = False, "That isn't a MultiProxy model server."
+                        r.online, r.error = False, "Not a MultiProxy server · That address isn't a MultiProxy model server."
                         return
                     if not r.name_typed:
                         r.name = clean_text(data.get("name"), 60) or r.name
@@ -984,10 +1022,10 @@ class RemoteServers:
                             r.online, r.error = False, COULDNT_CONNECT
                             return
                         if resp.status in (401, 403):
-                            r.online, r.error = False, "That AI server wants a key. Add it and try again."
+                            r.online, r.error = False, "Key needed · That AI server requires a key. Add it and try again."
                             return
                         if resp.status != 200:
-                            r.online, r.error = False, f"That AI server answered with an error ({resp.status}). Is the address right?"
+                            r.online, r.error = False, f"AI server returned error · Answered with error {resp.status}. Check that the address is right."
                             return
                         data = await resp.json(content_type=None)
                     rows = data.get("data") if isinstance(data, dict) else None
@@ -1000,9 +1038,9 @@ class RemoteServers:
             r.online, r.error = True, ""
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
             r.online = False
-            r.error = ("Couldn't reach that device. Is MultiProxy running there with sharing turned on? "
-                       "Windows may also need to allow it through its firewall." if r.kind == "multiproxy"
-                       else "Couldn't reach that AI server. Is it running, and is the address right?")
+            r.error = ("Can't reach device · Check that MultiProxy is running there with sharing on, and allowed through the Windows firewall."
+                       if r.kind == "multiproxy"
+                       else "Can't reach AI server · Check that the server is running and the address is right.")
 
     async def _detect_program(self, session: aiohttp.ClientSession, r: Remote, rows) -> str:
         """Which program an AI server added by address is: Ollama, LM Studio and llama.cpp each answer a route of their own.

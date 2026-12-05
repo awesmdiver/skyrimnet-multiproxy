@@ -48,7 +48,9 @@ def test_every_settings_file_the_server_writes_goes_through_the_settings_folder(
     for name in ("multiproxy.ini", "prompt-captures", "multiproxy.log", "config.json", "speed_history.db", "local_models_pids.json"):
         lines = [l for l in src.splitlines() if f'"{name}"' in l and "os.path.join(" in l]
         assert lines, name
-        assert all("SETTINGS_DIR" in l for l in lines), (name, lines)
+        want = "LOGS_DIR" if name == "multiproxy.log" else "SETTINGS_DIR"        # the log sits in the `logs` folder, which is inside the settings folder
+        assert all(want in l for l in lines), (name, lines)
+    assert "LOGS_DIR = os.path.join(SETTINGS_DIR, settings_files.LOGS_DIRNAME)" in src
     assert "SETTINGS_DIR = settings_files.settings_dir(" in src
 
 
@@ -62,7 +64,7 @@ def test_the_tray_app_reads_and_writes_in_the_settings_folder_too(tmp_path, monk
     monkeypatch.delenv("MULTIPROXY_PORT", raising=False)
     assert mt.configured_port(prog) == 8123
     ctl = mt.Controller(prog)
-    assert ctl.settings_dir == sett and ctl.ini_path == str(sett / "multiproxy.ini") and ctl.host.log_path == sett / "multiproxy.log"
+    assert ctl.settings_dir == sett and ctl.ini_path == str(sett / "multiproxy.ini") and ctl.host.log_path == sett / "logs" / "multiproxy.log"
 
 
 # ---- the tray app can be asked to quit (the installer does, before an upgrade or an uninstall) -----------------------------------------------
@@ -262,6 +264,7 @@ def test_a_new_import_in_a_program_file_joins_the_list_by_itself(tmp_path):
 
 
 def test_staging_copies_exactly_the_program_and_refuses_anything_secret(tmp_path, monkeypatch):
+    monkeypatch.setattr(bd, "COURIER_UPDATE_SOURCE", tmp_path / "no-update.zip")          # (not whatever sits in this folder's dist)
     files = bd.stage_program("multiproxy", tmp_path / "stage")
     names = {Path(f).name for f in files}
     assert {"multiproxy.py", "multiproxy_tray.py", "help-content.md", "LICENSE-proxy.txt", "multiproxy.ini.example", "requirements-tray.txt"} <= names
@@ -273,7 +276,7 @@ def test_staging_copies_exactly_the_program_and_refuses_anything_secret(tmp_path
 
 
 def test_the_versions_are_read_from_the_programs_own_files():
-    assert re.fullmatch(r"\d+\.\d+\.\d+(-beta\.\d+|-benchmarks-test\d+|-breeze-test\d+)?", bd.read_version(bd.PRODUCTS["multiproxy"])) and bd.read_version(bd.PRODUCTS["courier"]) == "1.%d" % __import__("courier").COURIER_BUILD
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-beta\.\d+|-benchmarks-test\d+|-breeze-test\d+|-test\d+)?", bd.read_version(bd.PRODUCTS["multiproxy"])) and bd.read_version(bd.PRODUCTS["courier"]) == "1.%d" % __import__("courier").COURIER_BUILD
 
 
 def test_the_pinned_python_is_python_orgs_value_and_the_download_must_match(tmp_path, monkeypatch):
@@ -333,7 +336,7 @@ def test_the_multiproxy_installer_uses_the_mockups_words(words):
 def test_the_defaults_are_the_mockups():
     t = code_and_text("multiproxy.iss")
     assert re.search(r"ChkWindows\.Checked := True", t) and re.search(r"ChkStartMenu\.Checked := True", t) and re.search(r"ChkDesktop\.Checked := False", t)
-    assert "PrivilegesRequired=lowest" in t and "DisableDirPage=yes" in t and "Flags: postinstall shellexec skipifsilent" in t
+    assert "PrivilegesRequired=lowest" in t and "DisableDirPage=yes" in t and "Flags: postinstall runhidden skipifsilent" in t
 
 
 @pytest.mark.parametrize("name", ["multiproxy.iss", "courier.iss", "common.iss", "uninstall_page.iss"])

@@ -73,8 +73,14 @@ def _peak_temp_c(summary: Optional[dict]) -> Optional[float]:
 
 
 def _checks(summary: Optional[dict]) -> Optional[dict]:
-    checks = (summary or {}).get("checks") or []
+    checks = [c for c in (summary or {}).get("checks") or [] if not c.get("signal")]            # (the v2 behaviour checks are shown one by one, never added into this total)
     return {"passed": sum(c["passed"] for c in checks), "total": sum(c["total"] for c in checks)} if checks else None
+
+
+def _signals(summary: Optional[dict]) -> Optional[list]:
+    """The v2 behaviour checks of a run, each as the line the screen shows: `{"id", "title", "count", "total", "tip"}` (no ranking, no total)."""
+    out = [{"id": c["id"], "title": c["title"], "count": c.get("count"), "total": c["total"], "tip": c.get("tip") or ""} for c in (summary or {}).get("checks") or [] if c.get("signal")]
+    return out or None
 
 
 def _sustained(v: dict) -> dict:
@@ -132,7 +138,7 @@ def result_row(manifest: dict, summary: Optional[dict]) -> dict:
         "prompt_tok_s": _stat(top, "prompt_tok_s"), "generation_tok_s": _stat(top, "generation_tok_s"), "ttft_ms": _stat(top, "ttft_ms"),
         "availability": {k: (av.get(k) or {}).get("status") for k in ("prompt_tok_s", "generation_tok_s", "ttft_ms")},
         "peak_temp_c": _peak_temp_c(summary), "sustained": _sustained(sustained) if sustained else None,
-        "checks": _checks(summary), "spill": spill.get("spill"), "spill_observation": spill.get("observation"), "spill_evidence": spill.get("evidence"),
+        "checks": _checks(summary), "signals": _signals(summary), "spill": spill.get("spill"), "spill_observation": spill.get("observation"), "spill_evidence": spill.get("evidence"),
         "heat_limit": ((av.get("thermal_stop") or {}).get("status") if av else None),
         "services": _services(manifest), "on_battery": _on_battery(manifest), "hot": _hot(manifest),
         "memory_breakdown": _memory_breakdown(manifest, summary, level, top),

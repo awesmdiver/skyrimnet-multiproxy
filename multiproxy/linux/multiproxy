@@ -12,7 +12,7 @@ SETTINGS="${MULTIPROXY_SETTINGS_DIR:-}"
 if [ -z "$SETTINGS" ] && [ -f "$DIR/settings-location.txt" ]; then SETTINGS="$(tr -d '"\r\n' < "$DIR/settings-location.txt")"; fi
 [ -n "$SETTINGS" ] || SETTINGS="$DIR"
 export MULTIPROXY_SETTINGS_DIR="$SETTINGS"
-LOG="$SETTINGS/multiproxy.log"
+LOG="$SETTINGS/logs/multiproxy.log"          # (the logs folder; a log from before it existed is moved in by the program at its next start)
 PIDFILE="$SETTINGS/multiproxy.pid"
 
 have_unit() { command -v systemctl >/dev/null 2>&1 && systemctl --user cat "$UNIT" >/dev/null 2>&1; }

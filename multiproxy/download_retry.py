@@ -102,25 +102,25 @@ def reason_text(e: BaseException, url: str, device: str) -> str:
     if kind == "status":
         n = status_of(e)
         if n == 429:
-            return f"{site} answered 429: too many requests. Try again in a few minutes."
+            return f"{site} answered `429` (too many requests). Try again in a few minutes."
         if n == 403:
-            return f"{site} answered 403: it refused the download. Try again in a few minutes."
+            return f"{site} answered `403` (refused download). Try again in a few minutes."
         if n == 404:
-            return f"{site} answered 404: this file is not on the site."
+            return f"{site} answered `404` (file not on site)."
         if n is not None and 500 <= n <= 599:
-            return f"{site} answered {n}: the site has a problem on its end. Try again in a few minutes."
-        return f"{site} answered {n}."
+            return f"{site} answered `{n}` (server issue). Try again in a few minutes."
+        return f"{site} answered `{n}`."
     if kind == "timeout":
         return f"{site} didn't answer in time."
     if kind == "redirect":
-        return f"{site} sent the download somewhere it could not follow."
+        return f"{site} redirected somewhere it couldn't follow."
     if kind == "connection":
-        return f"Couldn't connect to {host or site}. Check the internet connection on {device}."
-    return "Something went wrong with the download."
+        return f"couldn't connect to {host or site}. Check `{device}`'s internet connection."
+    return "something went wrong with the download."
 
 
 def full_text(e: BaseException, url: str, what: str, device: str) -> str:
-    return f"Couldn't download {what} on {device}. {reason_text(e, url, device)}"
+    return f"Download failed · Couldn't download {what} on `{device}`: {reason_text(e, url, device)}"
 
 
 def wait_for(e: BaseException, tries_so_far: int, waits=None) -> Optional[float]:

@@ -15,7 +15,7 @@ def test_health_reports_every_provider(test_client, proxy_module):
     data = resp.json()
     for key in (
         "glm_configured", "nano_configured", "openai_configured",
-        "deepseek_configured", "kilo_configured", "gemini_configured", "xai_configured", "continuum_configured", "cloudflare_configured", "mistral_configured", "groq_configured", "ollama_cloud_configured", "grok_cli_found", "grok_logged_in",
+        "deepseek_configured", "kilo_configured", "gemini_configured", "xai_configured", "continuum_configured", "cloudflare_configured", "mistral_configured", "groq_configured", "inworld_configured", "ollama_cloud_configured", "grok_cli_found", "grok_logged_in",
         "codex_cli_found", "codex_logged_in", "antigravity_cli_found", "antigravity_logged_in",
     ):
         assert key in data, key
@@ -87,7 +87,7 @@ def test_dashboard_providers_all_present_no_copilot_in_order(proxy_module):
 
     providers = asyncio.run(proxy_module._dashboard_providers())
     ids = [p["id"] for p in providers]
-    assert ids == ["claude", "glm", "nano", "openai", "deepseek", "typesafe", "perplexity", "kilo", "gemini", "xai", "continuum", "cloudflare", "mistral", "groq", "ollama", "lmstudio", "local", "remote", "codex", "geminicli", "grok"]
+    assert ids == ["claude", "glm", "nano", "openai", "deepseek", "typesafe", "perplexity", "kilo", "gemini", "xai", "continuum", "cloudflare", "mistral", "groq", "inworld", "ollama", "lmstudio", "local", "remote", "codex", "geminicli", "grok"]
     assert "copilot" not in ids
 
 

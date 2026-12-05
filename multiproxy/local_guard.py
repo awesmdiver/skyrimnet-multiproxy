@@ -19,8 +19,9 @@ import logging
 from typing import Callable, Optional
 
 CUSTOM_HEADER = b"x-multiproxy"
-REFUSAL = "For security, MultiProxy only responds to its own page on this device."
-NOT_JSON = "MultiProxy couldn't read the data sent to it."
+# Gemini's words (2026-12-04), "Lead-in · details"
+REFUSAL = "Request blocked · For security, MultiProxy only answers its own dashboard page on this device."
+NOT_JSON = "Couldn't read data · MultiProxy couldn't read the data sent to it."
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 _DASHBOARD_WRITE_PREFIXES = ("/config/", "/start-here/", "/quicktest/")
 

@@ -24,14 +24,14 @@ def _tabs(html: str) -> list:
 
 def test_tab_bar_order_and_names(test_client):
     assert _tabs(_page(test_client)) == [
-        ("Overview", "overview", "Overview"), ("Setup", "setup", "Providers"), ("Local", "local", "Local device"), ("Other", "other", "Other devices"),
-        ("Voice", "voice", "Voice"), ("Decisions", "decisions", "Decisions"), ("Models", "models", "Models"), ("Benchmarks", "benchmarks", "Benchmarks"), ("Routing", "routing", "Routing"), ("Quick", "quick", "Quick Test"), ("Speeds", "speeds", "Speeds"), ("Help", "help", "Help")]
+        ("Overview", "overview", "Overview"), ("QuickSwitch", "qswitch", "Quick Switch"), ("Setup", "setup", "Providers"), ("Local", "local", "Local device"), ("Other", "other", "Other devices"),
+        ("Voice", "voice", "Voice"), ("Decisions", "decisions", "Decisions"), ("Models", "models", "Models"), ("Routing", "routing", "Routing"), ("Benchmarks", "benchmarks", "Benchmarks"), ("Quick", "quick", "Quick Test"), ("Speeds", "speeds", "Speeds"), ("Help", "help", "Help")]
 
 
 def test_speeds_stays_optional_and_the_rest_remain(proxy_module, test_client):
     with patch.object(proxy_module, "ENABLE_SPEED_TRACKING", False):
         names = [t[2] for t in _tabs(_page(test_client))]
-    assert names == ["Overview", "Providers", "Local device", "Other devices", "Voice", "Decisions", "Models", "Benchmarks", "Routing", "Quick Test", "Help"]
+    assert names == ["Overview", "Quick Switch", "Providers", "Local device", "Other devices", "Voice", "Decisions", "Models", "Routing", "Benchmarks", "Quick Test", "Help"]
 
 
 def test_overview_is_active_first_and_the_others_start_hidden(test_client):
@@ -52,8 +52,8 @@ def test_the_local_models_card_is_alone_on_its_own_tab(test_client):
 def test_the_quick_test_card_is_alone_on_its_own_tab_with_all_its_controls(test_client):
     html = _page(test_client)
     quick, setup = _pane(html, "paneQuick"), _pane(html, "paneSetup")
-    for needle in ("<h3>Try a provider before you play.</h3>", 'id="testProvider"', 'id="testModel"', 'id="testScenario"', 'id="sysPrompt"',
-                   'id="userMsg"', 'id="extraContext"', 'id="testBtn"', "openQuickTestPanel()"):
+    for needle in ('id="testProvider"', 'id="testModel"', 'id="testScenario"', 'id="sysPrompt"',
+                   'id="userMsg"', 'id="extraContext"', 'id="testBtn"', "sendQuickTest()"):
         assert needle in quick, needle
         assert needle not in setup, needle
 
@@ -88,7 +88,7 @@ def test_the_model_server_mode_is_retired(proxy_module, test_client):
     """2026-10-01: the Courier replaces the Model Server. No model-server page mode, and the Speeds tab is always there."""
     html = _page(test_client)
     assert "MODEL_SERVER" not in html and "This device is a model server" not in html
-    assert [t[2] for t in _tabs(html)] == ["Overview", "Providers", "Local device", "Other devices", "Voice", "Decisions", "Models", "Benchmarks", "Routing", "Quick Test", "Speeds", "Help"]
+    assert [t[2] for t in _tabs(html)] == ["Overview", "Quick Switch", "Providers", "Local device", "Other devices", "Voice", "Decisions", "Models", "Routing", "Benchmarks", "Quick Test", "Speeds", "Help"]
     assert 'id="paneSpeeds"' in html
 
 
@@ -101,8 +101,8 @@ def test_an_old_model_servers_leftover_setting_changes_nothing_on_the_page(proxy
 def test_help_text_names_the_right_tab(proxy_module):
     import asyncio
     providers = {p["id"]: p for p in asyncio.run(proxy_module._dashboard_providers())}
-    assert providers["local"]["help"] == "Runs on this device. No subscription needed. Download and manage models on the Local device tab. (More in Help)"
-    assert providers["local"]["empty"] == "Nothing downloaded yet. Go to the Local device tab to get a model."
+    assert providers["local"]["help"] == "Runs on this device. No subscription needed. Download and manage models in the Local device tab. (More in Help)"
+    assert providers["local"]["empty"] == "No local models yet · Nothing is downloaded yet. Go to the Local device tab to get a model."
     assert providers["remote"]["help"] == "These are models running on your other devices. (More in Help)"
 
 
@@ -110,7 +110,7 @@ def test_error_messages_point_at_the_tab_not_a_card():
     import local_models
     src = open(local_models.__file__, encoding="utf-8").read()
     assert "Local models card." not in src
-    assert "Add it on the Local device tab." in src and "Start it from the dashboard's Local device tab." in src
+    assert "Add it in the Local device tab." in src and "Start it in the Local device tab." in src
 
 
 def test_the_always_on_ready_pill_is_gone_and_the_tabs_follow_the_tagline(proxy_module, test_client):
@@ -127,6 +127,6 @@ def test_the_always_on_ready_pill_is_gone_and_the_tabs_follow_the_tagline(proxy_
 def test_there_is_no_other_test_shortcut_that_would_scroll_to_nothing(test_client):
     """Nothing besides the Quick Test tab itself launches a test, so no link needs rerouting."""
     html = _page(test_client)
-    launchers = re.findall(r'onclick="[^"]*(?:openQuickTestPanel|testChat)\(', html)
+    launchers = re.findall(r'onclick="[^"]*(?:sendQuickTest|testChat)\(', html)
     assert len(launchers) == 1
-    assert "openQuickTestPanel()" in _pane(html, "paneQuick")
+    assert "sendQuickTest()" in _pane(html, "paneQuick")

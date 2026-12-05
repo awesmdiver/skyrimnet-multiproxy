@@ -41,7 +41,7 @@ async def test_a_wav_request_is_answered_501_with_the_plain_openai_style_error(r
     body, ctype = form([("file", wav(16000, 1, 2, seconds=2.5), "speech.wav", "audio/wav"), ("model", "whisper-1", None, None)])
     r = await client.post("/v1/audio/transcriptions", content=body, headers={"content-type": ctype})
     assert r.status_code == 501
-    assert r.json() == {"error": {"message": "Speech to text is off. Turn it on in MultiProxy on the Voice tab.", "type": "not_implemented"}}
+    assert r.json() == {"error": {"message": "Speech to text off · Turn it on in MultiProxy in the Voice tab.", "type": "not_implemented"}}
     assert logs == ["A speech-to-text request arrived (POST /v1/audio/transcriptions); speech to text is off, so it was answered with 501."]
 
 

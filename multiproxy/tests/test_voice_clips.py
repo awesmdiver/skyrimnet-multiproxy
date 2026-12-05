@@ -103,6 +103,23 @@ class TestChanging:
         assert kept[0].name.startswith("femalenord.") and kept[0].suffix == ".wav" and len(kept[0].name) > len("femalenord.wav")
         assert store.listing()[0]["seconds"] == pytest.approx(1.5, abs=0.05)
 
+    def test_a_new_clip_without_words_puts_the_old_sounds_words_aside(self, store):
+        store.add("velariel", clip(0.5), "The old words.")
+        store.add("velariel", clip(1.5))
+        assert store.words_for("velariel") == "", "the new sound's words are worked out or typed again, never the old sound's"
+        assert sorted(p.suffix for p in store.replaced_folder.iterdir()) == [".txt", ".wav"]
+        store.add("velariel", clip(0.7), "New words.")
+        assert store.words_for("velariel") == "New words."
+
+    def test_skyrimnet_registering_a_new_sound_drops_the_words_sent_for_the_old_one(self, store):
+        store.enroll("velariel", clip(0.5))
+        store.set_words("velariel", "Sent for the old sound.")          # (how the main PC sent words to a Courier before 40)
+        store.enroll("velariel", clip(1.5))
+        assert store.words_for("velariel") == "" and store.current_clip("velariel") == vc.prepare_reference(clip(1.5))
+        store.add("velariel", clip(0.9), "Mine.")
+        store.enroll("velariel", clip(0.6))
+        assert store.words_for("velariel") == "Mine.", "the player's own clip keeps its own words"
+
     def test_replacing_twice_in_a_second_keeps_both(self, store):
         for s in (0.5, 0.7, 0.9):
             store.add("femalenord", clip(s))
@@ -124,7 +141,7 @@ class TestChanging:
         before = (store.folder / "femalenord.wav").read_bytes()
         with pytest.raises(vc.ClipFormatError) as e:
             store.add("femalenord", b"this is not sound")
-        assert e.value.message == "That voice clip's format isn't supported."
+        assert e.value.message == "Format not supported · That voice clip's format isn't supported."
         assert (store.folder / "femalenord.wav").read_bytes() == before and not store.replaced_folder.exists()
 
     def test_no_voice_name_is_refused(self, store):
@@ -262,7 +279,7 @@ class TestTheRoutes:
         txt.write_text("x")
         for path in (mp3, bad, txt):
             r = await running.client.post("/config/voice/clips/add", json={"voice": "serana", "path": str(path)})
-            assert r.status_code == 400 and r.json()["detail"] == "That voice clip's format isn't supported."
+            assert r.status_code == 400 and r.json()["detail"] == "Format not supported · That voice clip's format isn't supported."
         assert not (running.engine.clips_dir / "serana.wav").exists()
         assert (await running.client.post("/config/voice/clips/add", json={"voice": "", "path": str(bad)})).status_code == 400
         assert (await running.client.post("/config/voice/clips/add", json={"voice": "serana", "path": str(tmp_path / "nope.wav")})).status_code == 400
@@ -316,7 +333,7 @@ class TestThroughTheCourier:
     async def test_unsupported_clip_through_the_courier_is_refused(self, rig):
         await self._move_to_laptop(rig)
         r = await rig.client.post("/config/voice/clips/add", json={"voice": "serana", "dataB64": base64.b64encode(b"not sound").decode()})
-        assert r.status_code == 400 and r.json()["detail"] == "That voice clip's format isn't supported."
+        assert r.status_code == 400 and r.json()["detail"] == "Format not supported · That voice clip's format isn't supported."
 
     async def test_moving_higgs_to_another_pc_takes_the_clips_along_and_keeps_the_originals(self, rig):
         await installed_rig(rig)
@@ -376,7 +393,8 @@ def test_the_clips_card_explains_itself_in_gemini_words():
     # the how-to list has no hide button, and the order is: heading, lines, steps, Add, rows, tip
     card = js[js.index("function vcClipsCard()"):js.index("function vcPlay(")]
     assert "shBox" not in card and "hide" not in card.lower()
-    assert card.index("VC_CLIPS_WHAT") < card.index("VC_CLIPS_STEPS") < card.index("vcClipsHeader()") < card.index("vcClipRows()") < card.index("VC_CLIPS_TIP")
+    assert card.index("VC_CLIPS_WHAT") < card.index("vcAskClip(") < card.index("vcClipsHeader()") < card.index("vcClipRows()") < card.index("VC_CLIPS_STEPS") < card.index("VC_CLIPS_TIP")
+    assert "VC_CLIPS_STEPS.map(esc), false, null" in card, "the how-to fold is closed by default"
 
 
 def test_the_start_here_and_help_steps_match_the_agreed_wording():
@@ -391,7 +409,7 @@ def test_the_start_here_and_help_steps_match_the_agreed_wording():
         assert text in js, text
     help_md = (pathlib.Path(voice_ui.__file__).parent / "docs" / "help" / "help-content.md").read_text(encoding="utf-8")
     assert "4. **SkyrimNet:** When the voice is ready, its card shows the steps for SkyrimNet, written for the voice you chose. They end with **Save Changes** and **Test Voice**." in help_md
-    assert "- **Qwen3-TTS voice** or **Chatterbox voice:** set **TTS Engine** to **OpenAI-Compatible**" in help_md and "Then press **Save Changes**" in help_md
+    assert "2. For the **Qwen3-TTS voice** or **Chatterbox voice**: set **TTS Engine** to **OpenAI-Compatible**" in help_md and "3. Press **Save Changes**" in help_md
 
 
 # ---- the Test button: one line, made the way SkyrimNet's are, played in the page (2026-10-06) -----------------------------------------------------------------
@@ -400,7 +418,7 @@ class TestTheTestButton:
     async def test_with_no_clip_at_all_it_explains_and_makes_nothing(self, running):
         before = len(running.requests())
         r = await running.client.post("/config/voice/test", json={})
-        assert r.status_code == 200 and r.json() == {"needsClip": True, "detail": "Add a voice clip below to test it."}
+        assert r.status_code == 200 and r.json() == {"needsClip": True, "detail": "Clip needed to test · Add a voice clip below to test it."}
         assert len(running.requests()) == before, "nothing was sent to the voice (no faked voice from a tone)"
 
     async def test_with_a_clip_of_their_own_it_returns_sound_made_with_that_clip(self, running):
@@ -440,10 +458,10 @@ class TestTheTestButton:
             raise ve.VoiceEngineError(500, "(500) {\"detail\":\"voice clone ICL mode requires reference text\"}")
         monkeypatch.setattr(running.engine, "synthesize", broken)
         r = await running.client.post("/config/voice/test", json={})
-        assert r.status_code == 500 and r.json()["detail"] == "The voice couldn't speak a line. Click **Log** to see why."
+        assert r.status_code == 500 and r.json()["detail"] == "Voice test failed · The voice couldn't speak a line. Click **Log** to see why."
 
     async def test_a_plain_sentence_from_the_voice_passes_through(self):
-        assert voice_wiring.plain_test_failure("Type the exact words spoken in the voice clip.") == "Type the exact words spoken in the voice clip."
+        assert voice_wiring.plain_test_failure("Clip words needed · Type the exact words spoken in the voice clip.") == "Clip words needed · Type the exact words spoken in the voice clip."
         assert voice_wiring.plain_test_failure("") == voice_wiring.TEST_FAILED and voice_wiring.plain_test_failure("{x}") == voice_wiring.TEST_FAILED
 
     async def test_through_a_courier_the_line_is_made_there_with_the_clip_there(self, rig):

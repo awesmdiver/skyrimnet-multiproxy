@@ -56,7 +56,7 @@ MODEL_KEYS = frozenset({"id", "file", "sha256", "size"})
 
 # --- refusals -----------------------------------------------------------------------------------------------------------------------------------------------------------------
 # One code per kind of refusal, the field it is about, and a plain line (the main PC may show the line; the code is what code tests).
-PLAN_BAD = "{pc} refused that benchmark plan: {why}."
+PLAN_BAD = "Benchmark plan refused · `{pc}` refused that plan: {why}."
 CODES = ("too_big", "bad_type", "unknown_key", "missing_key", "bad_value", "out_of_range", "url_not_allowed", "path_not_allowed", "unknown_model", "model_mismatch", "bad_protocol", "bad_id")
 
 
@@ -89,7 +89,7 @@ def _scan(value: Any, field: str, depth: int = 0) -> None:
             _refuse("too_big", field, "too many entries")
         for k, v in value.items():
             if not isinstance(k, str) or not k or len(k) > 40 or _CONTROL.search(k):
-                _refuse("bad_type", field, "a name in the plan is not valid")
+                _refuse("bad_type", field, "a name in the plan isn't valid")
             _scan(v, f"{field}.{k}" if field else k, depth + 1)
     elif isinstance(value, list):
         if len(value) > 64:
@@ -103,12 +103,12 @@ def _scan(value: Any, field: str, depth: int = 0) -> None:
             _refuse("bad_value", field, "a value holds a control character")
     elif isinstance(value, float):
         if not math.isfinite(value):
-            _refuse("bad_value", field, "a number is not finite")
+            _refuse("bad_value", field, "a number isn't finite")
     elif value is None or isinstance(value, (bool, int)):
         if isinstance(value, int) and not isinstance(value, bool) and abs(value) > 10 ** 15:
             _refuse("out_of_range", field, "a number is too large")
     else:
-        _refuse("bad_type", field, "a value of an unknown kind")
+        _refuse("bad_type", field, "a value has an unknown kind")
 
 
 def _where_an_id_belongs(value: str, field: str) -> None:
@@ -125,7 +125,7 @@ def _text(body: Mapping, key: str, pattern: "re.Pattern", field: str, code: str 
         _refuse("bad_type", field, "must be text")
     _where_an_id_belongs(v, field)
     if not pattern.match(v):
-        _refuse(code, field, "is not a valid ID")
+        _refuse(code, field, "isn't a valid ID")
     return v
 
 
@@ -170,7 +170,7 @@ def _model(entry: Any, index: int, catalogue: Mapping[str, Mapping]) -> dict:
     if content:
         for key in ("file", "sha256", "size"):
             if key not in entry:
-                _refuse("missing_key", f"{f}.{key}", "a model sent by its bytes needs its file name, hash and size")
+                _refuse("missing_key", f"{f}.{key}", "a model sent by bytes needs its file name, hash, and size")
         digest, size = content.group(1), int(content.group(2))
         if entry["sha256"] != digest:
             _refuse("model_mismatch", f"{f}.sha256", "the hash doesn't match the model's id")
@@ -190,9 +190,9 @@ def _model(entry: Any, index: int, catalogue: Mapping[str, Mapping]) -> dict:
     for key in ("sha256", "size"):
         if key in entry:
             if known.get(key) is not None and entry[key] != known[key]:
-                _refuse("model_mismatch", f"{f}.{key}", f"the {key} doesn't match that model")
+                _refuse("model_mismatch", f"{f}.{key}", f"`{key}` doesn't match that model")
             if key == "sha256" and not (isinstance(entry[key], str) and SHA256.match(entry[key])):
-                _refuse("bad_value", f"{f}.sha256", "is not a valid hash")
+                _refuse("bad_value", f"{f}.sha256", "isn't a valid hash")
             if key == "size":
                 _int(entry[key], 1, MAX_MODEL_BYTES, f"{f}.size")
     sha = entry.get("sha256", known.get("sha256"))
@@ -206,7 +206,7 @@ def _gguf_name(name: Any, field: str) -> str:
         _refuse("bad_type", field, "must be text")
     _where_an_id_belongs(name, field)
     if not GGUF_NAME.match(name) or reserved_name(name):
-        _refuse("bad_value", field, "is not a plain .gguf file name")
+        _refuse("bad_value", field, "isn't a plain `.gguf` file name")
     return name
 
 
@@ -247,7 +247,7 @@ def _settings(over: Any) -> dict:
                 _refuse("bad_type", f, "must be text")
             _where_an_id_belongs(v, f)
             if not GPU_TOKEN.match(v):
-                _refuse("bad_value", f, "is not a valid card id")
+                _refuse("bad_value", f, "isn't a valid card id")
         out[k] = v
     return out
 
@@ -295,10 +295,10 @@ def validate_plan(body: Any, catalogue: Optional[Mapping[str, Mapping]] = None) 
             _refuse("out_of_range", f"levels[{i}]", f"must be one of {', '.join(map(str, ALLOWED_LEVELS))}")
     prompts = body.get("prompts", list(PROMPT_CLASSES))
     if not isinstance(prompts, list) or not prompts or any(p not in PROMPT_CLASSES for p in prompts):
-        _refuse("bad_value", "prompts", "must be short, medium or long")
+        _refuse("bad_value", "prompts", "must be `short`, `medium`, or `long`")
     choice = body.get("while_testing", bg.BACKGROUND_START_NORMAL)
     if choice not in WHILE_TESTING:
-        _refuse("bad_value", "while_testing", "must be stop, keep or start_normal")
+        _refuse("bad_value", "while_testing", "must be `stop`, `keep`, or `start_normal`")
     ceiling = body.get("ceiling_c")
     plan = {
         "protocol_version": PROTOCOL_VERSION, "request_id": request_id, "owner_id": owner_id, "kind": KIND_CHAT, "models": resolved,

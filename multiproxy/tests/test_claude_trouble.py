@@ -57,7 +57,7 @@ def test_page_script_parses_and_draws_only_the_claude_line():
     finally:
         os.unlink(f.name)
     got = json.loads(out)
-    assert 'class="vc-warn"' in got[0] and "A &lt;b&gt;line" in got[0]
+    assert 'class="mp-wl"' in got[0] and "A &lt;b&gt;line" in got[0], "the shared warning line (mpWarn)"
     assert got[1] == "" and got[2] == ""
 
 

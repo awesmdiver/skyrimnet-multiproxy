@@ -28,12 +28,12 @@ def say(env, text):
 
 # ---- the sentence ------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("status,txt,kind,words", [
-    (500, '{"error":{"message":"CUDA error: out of memory"}}', "memory", "ran out of memory"),
-    (409, '{"error":{"message":"engine is busy with another request"}}', "busy", "busy with another line"),
-    (429, "slow down", "busy", "busy with another line"),
-    (500, '{"error":{"message":"model not loaded"}}', "not_loaded", "isn't loaded"),
-    (400, '{"error":{"message":"could not decode voice_ref"}}', "clip", "refused the voice clip"),
-    (500, '{"error":{"message":"something odd happened"}}', "other", "refused that line"),
+    (500, '{"error":{"message":"CUDA error: out of memory"}}', "memory", "Voice out of memory"),
+    (409, '{"error":{"message":"engine is busy with another request"}}', "busy", "Voice busy with line"),
+    (429, "slow down", "busy", "Voice busy with line"),
+    (500, '{"error":{"message":"model not loaded"}}', "not_loaded", "Voice not loaded yet"),
+    (400, '{"error":{"message":"could not decode voice_ref"}}', "clip", "Voice clip refused"),
+    (500, '{"error":{"message":"something odd happened"}}', "other", "Line refused"),
     (502, "", "unreadable", "couldn't be read"),
 ])
 def test_the_sentence_says_what_the_voice_answered_and_which_kind_it_was(status, txt, kind, words):
@@ -57,10 +57,10 @@ async def test_a_refusing_voice_gives_the_real_reason_to_skyrimnet_and_the_log(e
     await restart_with(env, monkeypatch, FAKE_REFUSE="500|CUDA error: out of memory")
     r = await say(env, "Hello there.")
     msg = r.json()["error"]["message"]
-    assert r.status_code == 503 and "ran out of memory" in msg and "CUDA error: out of memory" in msg and "Open **Log**" not in msg
+    assert r.status_code == 503 and "Voice out of memory" in msg and "CUDA error: out of memory" in msg and "Open **Log**" not in msg
     monkeypatch.setattr(vs, "FAILURE_GROUP_SECONDS", 0)
     r = await say(env, "Hello again.")
-    assert any("ran out of memory" in m and "failed after" in m for m in env.logs)
+    assert any("Voice out of memory" in m and "failed after" in m for m in env.logs)
 
 
 @pytest.mark.asyncio
@@ -72,7 +72,7 @@ async def test_lines_that_fail_together_are_one_log_line(env, monkeypatch):
     assert all(r.status_code == 503 for r in rs)
     await asyncio.sleep(0.8)
     grouped = [m for m in env.logs if "voice lines refused in" in m]
-    assert len(grouped) == 1 and grouped[0].startswith("6 voice lines refused in ") and "ran out of memory" in grouped[0]
+    assert len(grouped) == 1 and grouped[0].startswith("6 voice lines refused in ") and "Voice out of memory" in grouped[0]
     assert not [m for m in env.logs if "failed after" in m], "no per-line warning for the group"
 
 
@@ -108,7 +108,7 @@ async def test_a_voice_that_stays_busy_past_the_waiting_time_gets_one_clear_503_
     t = time.time()
     r = await say(env, "Never fits.")
     msg = r.json()["error"]["message"]
-    assert r.status_code == 503 and 0.8 < time.time() - t < 4 and msg.startswith("The voice was busy for ") and "busy with another line" in msg and "Open **Log**" not in msg
+    assert r.status_code == 503 and 0.8 < time.time() - t < 4 and msg.startswith("Voice is busy · Voice was busy for ") and "Voice answered `409`" in msg and "Voice busy with line" not in msg and "Open **Log**" not in msg
 
 
 @pytest.mark.asyncio

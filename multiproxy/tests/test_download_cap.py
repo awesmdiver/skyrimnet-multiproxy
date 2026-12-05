@@ -93,7 +93,7 @@ async def test_download_file_stops_at_the_promised_size_and_keeps_nothing(tmp_pa
     dest = tmp_path / "m.gguf"
     with pytest.raises(local_models.LocalModelError) as e:
         await local_models.download_file(None, "https://example.invalid/x", dest, 1000, "0" * 64, lambda n: None)
-    assert "bigger than it should be" in e.value.message
+    assert "came in larger than expected" in e.value.message
     assert len(sent) <= 2                                     # stopped at the first chunk past the size, not read to the end
     assert not dest.exists() and not dest.with_name(dest.name + ".part").exists()
 

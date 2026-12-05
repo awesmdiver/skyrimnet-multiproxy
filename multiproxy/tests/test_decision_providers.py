@@ -18,12 +18,20 @@ OLLAMA_ANSWER = {"model": "clef:latest", "answers": {"intent": {"type": "choice"
                  "usage": {"input_tokens": 143, "output_tokens": 0}}
 
 
+NANO_DECISIONS = {"object": "list", "data": [
+    {"id": "liquid/d1", "name": "Liquid D1", "category": "Decisions", "subscription": {"included": False, "note": "billed"}},
+    {"id": "typesafe/jev-latest", "name": "Jev (latest)", "category": "Decisions", "subscription": {"included": True}},
+    {"id": "cloudflare/clef", "name": "Clef", "category": "Decisions", "subscription": {"included": False}},
+]}
+
+
 class Stand:
     """A stand-in for Ollama (/v1/systemone, /api/version) and for Nano-GPT's lists and System One route, on 127.0.0.1 with a spare port."""
 
     def __init__(self):
         self.body, self.status, self.delay, self.calls, self.sent = OLLAMA_ANSWER, 200, 0.0, 0, []
         self.version, self.nano_list = "0.35.1", {"data": []}
+        self.nano_decisions, self.nano_decisions_status = NANO_DECISIONS, 200
         self.loop = asyncio.new_event_loop()
         ready = threading.Event()
 
@@ -39,12 +47,16 @@ class Stand:
         async def models(request):
             return web.json_response(self.nano_list)
 
+        async def decision_models(request):
+            return web.json_response(self.nano_decisions, status=self.nano_decisions_status)
+
         async def start():
             app = web.Application()
             app.router.add_post("/v1/systemone", systemone)
             app.router.add_post("/nano/systemone", systemone)
             app.router.add_get("/api/version", version)
             app.router.add_get("/nano/models", models)
+            app.router.add_get("/nano/decision-models", decision_models)
             self.runner = web.AppRunner(app)
             await self.runner.setup()
             site = web.TCPSite(self.runner, "127.0.0.1", 0)
@@ -219,7 +231,7 @@ class TestAnswering:
         with patch.object(proxy_module, "_ask_nano_decision", AsyncMock(return_value=(200, json.dumps(nano_answer).encode(), "application/json"))) as nano:
             r = test_client.post("/v1/systemone", json=REAL_JEV_REQUEST)
         assert r.status_code == 200 and nano.await_count == 1
-        assert proxy_module.decision_handles.last_answer["line"] == "The Ollama model wasn't sure, so Nano-GPT stepped in."
+        assert proxy_module.decision_handles.last_answer["line"] == "Backup stepped in · The Ollama model wasn't sure, so Nano-GPT stepped in."
 
 
 # ---- Nano-GPT: the choice among its decision models ----------------------------------------------------------------------------------------------------
@@ -231,10 +243,21 @@ NANO_LIST = {"data": [
 ]}
 
 
+def check_nano(proxy_module, stand, monkeypatch):
+    """What the Check for models button does: ask the (stand-in) Nano-GPT list address and keep the answer; the Decisions row reads only that."""
+    import dataclasses
+    import provider_model_lists as pml
+    if not stand.nano_list.get("data"):
+        stand.nano_list = NANO_LIST
+    monkeypatch.setitem(pml.SPECS, "nano", dataclasses.replace(pml.SPECS["nano"], url=f"http://127.0.0.1:{stand.port}/nano/models", decisions_url=f"http://127.0.0.1:{stand.port}/nano/decision-models"))
+    asyncio.run(proxy_module._pml_check("nano"))
+
+
 class TestNano:
     def test_its_decision_models_are_listed_with_the_one_always_used_first(self, test_client, proxy_module, stand, monkeypatch):
         monkeypatch.setattr(proxy_module, "nano_api_key", "sk-nano-FAKE")
         stand.nano_list = NANO_LIST
+        check_nano(proxy_module, stand, monkeypatch)
         read_all()
         p = next(x for x in test_client.get("/config/decisions/status").json()["providers"] if x["id"] == "nano")
         assert p["models"] == ["typesafe/jev-latest", "liquid/d1", "cloudflare/clef"] and p["model"] == "typesafe/jev-latest"
@@ -242,6 +265,7 @@ class TestNano:
     def test_the_chosen_model_is_the_one_sent_and_recorded(self, test_client, proxy_module, stand, monkeypatch):
         monkeypatch.setattr(proxy_module, "nano_api_key", "sk-nano-FAKE")
         stand.nano_list = NANO_LIST
+        check_nano(proxy_module, stand, monkeypatch)
         read_all()
         r = test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "nano", "model": "liquid/d1"}})
         assert r.status_code == 200 and r.json()["settings"]["decision_models"] == {"nano": "liquid/d1"}
@@ -254,6 +278,7 @@ class TestNano:
     def test_a_model_the_provider_does_not_report_is_refused(self, test_client, proxy_module, stand, monkeypatch):
         monkeypatch.setattr(proxy_module, "nano_api_key", "sk-nano-FAKE")
         stand.nano_list = NANO_LIST
+        check_nano(proxy_module, stand, monkeypatch)
         read_all()
         assert test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "nano", "model": "gpt-4o"}}).status_code == 400
         assert test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "nobody", "model": "x"}}).status_code == 400
@@ -292,7 +317,7 @@ class TestQuickTest:
     def test_when_it_is_off_the_test_says_so(self, test_client, proxy_module, stand):
         import decision_test
         d = test_client.post("/quicktest/decision", json={"scenario": decision_test.listing()[0]["id"], "who": "ollama"}).json()
-        assert d["ok"] is False and "that choice is off" in d["error"]
+        assert d["ok"] is False and "this choice is off" in d["error"]
 
 
 # ---- the card's own script ----------------------------------------------------------------------------------------------------------------------------
@@ -331,3 +356,101 @@ console.log(JSON.stringify({ on: [vm.runInContext("dcSvc('ollama', s, {})", ghos
     assert '<select id="dcSelModelOfollama"' in ollama["model"] and '<option value="llmtech/decider:4b">llmtech/decider:4b</option>' in ollama["model"] and '<option value="clef:latest" selected>clef:latest</option>' in ollama["model"]
     assert nano["name"] == "Nano-GPT" and '<option value="liquid/d1" selected>liquid/d1</option>' in nano["model"]
     assert (out["off"]["dot"], out["off"]["word"]) == ("idle", "Stopped"), "a provider that is not running stays in the list, grey"
+
+
+class TestNanoRow:
+    """The Nano-GPT row on the Decisions tab: never empty while a key is saved, never a call on page load, the models read from Nano-GPT's own decision list (each says
+    whether the plan includes it), a pick or a typed id that survives a re-check."""
+
+    def card(self, test_client):
+        return next(x for x in test_client.get("/config/decisions/status").json()["providers"] if x["id"] == "nano")
+
+    def key(self, proxy_module, monkeypatch):
+        monkeypatch.setattr(proxy_module, "nano_api_key", "sk-nano-FAKE")
+
+    def test_with_no_list_read_yet_it_shows_the_one_model_it_always_used(self, test_client, proxy_module, stand, monkeypatch):
+        self.key(proxy_module, monkeypatch)
+        c = self.card(test_client)
+        assert c["models"] == [proxy_module.NANO_DECISIONS_MODEL] and c["model"] == proxy_module.NANO_DECISIONS_MODEL and c["ready"] is True and c["labels"] == {}
+        assert stand.calls == 0
+
+    def test_a_page_load_never_asks_nano_gpt_for_its_list(self, test_client, proxy_module, stand, monkeypatch):
+        self.key(proxy_module, monkeypatch)
+        asked = []
+        monkeypatch.setattr(proxy_module, "_get_key_model_list", AsyncMock(side_effect=lambda *a, **k: asked.append(a) or []))
+        for _ in range(3):
+            self.card(test_client)
+        assert asked == []
+
+    def test_the_press_reads_the_decision_list_and_the_row_becomes_a_dropdown_with_marks(self, test_client, proxy_module, stand, monkeypatch):
+        self.key(proxy_module, monkeypatch)
+        stand.nano_list = NANO_LIST
+        check_nano(proxy_module, stand, monkeypatch)
+        c = self.card(test_client)
+        assert c["models"] == ["typesafe/jev-latest", "liquid/d1", "cloudflare/clef"] and c["model"] == "typesafe/jev-latest"
+        assert c["labels"] == {"typesafe/jev-latest": "Jev (latest)", "liquid/d1": "Liquid D1", "cloudflare/clef": "Clef"}, "the closed box shows only the name"
+        assert c["marks"] == {}, "no subscription: no sections, no marks"
+        monkeypatch.setitem(proxy_module._nano_sub_cache, "key", "sk-nano-FAKE")
+        monkeypatch.setitem(proxy_module._nano_sub_cache, "ids", ["some/model"])
+        assert self.card(test_client)["marks"] == {"typesafe/jev-latest": True, "liquid/d1": False, "cloudflare/clef": False}, "with a plan: the entry's own flag"
+
+    def test_a_model_the_plan_does_not_include_is_never_the_default(self, test_client, proxy_module, stand, monkeypatch):
+        self.key(proxy_module, monkeypatch)
+        stand.nano_decisions = {"data": [{"id": "typesafe/jev-latest", "subscription": {"included": False}}, {"id": "liquid/d1", "subscription": {"included": True}}]}
+        check_nano(proxy_module, stand, monkeypatch)
+        assert self.card(test_client)["model"] == "liquid/d1"
+        stand.nano_decisions = {"data": [{"id": "liquid/d1", "subscription": {"included": False}}, {"id": "typesafe/jev-latest", "subscription": {"included": True}}, {"id": "x/y", "subscription": {"included": True}}]}
+        check_nano(proxy_module, stand, monkeypatch)
+        assert self.card(test_client)["model"] == "typesafe/jev-latest", "Jev when the plan includes it"
+
+    def test_a_pick_survives_a_new_check_and_a_failed_check_leaves_the_old_list(self, test_client, proxy_module, stand, monkeypatch):
+        self.key(proxy_module, monkeypatch)
+        check_nano(proxy_module, stand, monkeypatch)
+        test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "nano", "model": "liquid/d1"}})
+        check_nano(proxy_module, stand, monkeypatch)
+        assert self.card(test_client)["model"] == "liquid/d1"
+        stand.nano_decisions, stand.nano_decisions_status = {"error": "boom"}, 500
+        check_nano(proxy_module, stand, monkeypatch)
+        c = self.card(test_client)
+        assert c["models"] == ["typesafe/jev-latest", "liquid/d1", "cloudflare/clef"] and c["model"] == "liquid/d1"
+
+    def test_an_id_typed_by_hand_is_saved_and_sent_exactly_as_typed(self, test_client, proxy_module, stand, monkeypatch):
+        self.key(proxy_module, monkeypatch)
+        check_nano(proxy_module, stand, monkeypatch)
+        r = test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "nano", "model": "typesafe/jev-1.14"}})
+        assert r.status_code == 200 and r.json()["settings"]["decision_models"] == {"nano": "typesafe/jev-1.14"}
+        c = self.card(test_client)
+        assert c["model"] == "typesafe/jev-1.14" and "typesafe/jev-1.14" in c["models"] and "typesafe/jev-1.14" not in c["labels"], "shown as typed, with no marks"
+        stand.body = {"model": "typesafe/jev-1.14", "answers": OLLAMA_ANSWER["answers"], "usage": {}}
+        assert test_client.post("/v1/systemone", json=REAL_JEV_REQUEST).status_code == 200
+        assert stand.sent[-1]["model"] == "typesafe/jev-1.14"
+        check_nano(proxy_module, stand, monkeypatch)
+        assert self.card(test_client)["model"] == "typesafe/jev-1.14", "a new check keeps it"
+        test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "nano", "model": "liquid/d1"}})
+        assert self.card(test_client)["model"] == "liquid/d1", "back to a listed model"
+
+    @pytest.mark.parametrize("bad", ["jev-1.14", "a b/c", "x/" , "/x", "a//b", "a/b?c", "a/" + "b" * 100, "", "a/b" + chr(10), "../x"])
+    def test_a_typed_id_in_the_wrong_shape_is_refused(self, test_client, proxy_module, stand, monkeypatch, bad):
+        self.key(proxy_module, monkeypatch)
+        assert test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "nano", "model": bad}}).status_code == 400
+
+    def test_only_nano_gpt_takes_a_typed_id(self, test_client, proxy_module, stand, monkeypatch):
+        assert test_client.post("/config/decisions/settings", json={"decisionModel": {"provider": "perplexity", "model": "a/b"}}).status_code == 400
+
+    def test_the_card_lists_the_decision_models_as_their_own_group_and_the_filter_finds_jev(self, proxy_module, monkeypatch):
+        self.key(proxy_module, monkeypatch)
+        stand_rows = [["nano/gpt-4o", "gpt-4o", ""]] * 1
+        proxy_module._pml_cache.put("nano", "sk-nano-FAKE", [["nano/gpt-4o", "gpt-4o", ""], ["nano/gpt-4o-mini", "gpt-4o-mini", ""]] * 1,
+                                    {"decisions": [["typesafe/jev-latest", "Jev (latest)", True], ["liquid/d1", "Liquid D1", False]], "chat": ["gpt-4o"]})
+        assert [r[2] for r in proxy_module._pml_view("nano", [], None)["models"][:2]] == ["", ""], "no subscription: no marks"
+        v = proxy_module._pml_view("nano", [], ["some/model"])
+        group = [r for r in v["models"] if len(r) > 4 and r[4] == "Decisions"]
+        assert [r[0] for r in group] == ["typesafe/jev-latest", "liquid/d1"] and [r[2] for r in group] == ["Included in your subscription", ""]
+        assert v["models"][0][4] == "Decisions" and v["status"] == "Key saved: 4 models available"
+        assert [r for r in v["models"] if "jev" in (r[0] + r[1]).lower()] == group[:1]
+
+    def test_the_backup_follows_the_plan_then_the_providers_own_list(self):
+        import nano_subscription as ns
+        assert ns.backup_model(["deepseek/deepseek-v4-flash-latest"], ["gpt-4o-mini"]) == "deepseek/deepseek-v4-flash-latest"
+        assert ns.backup_model(None, None) == "gpt-4o-mini" and ns.backup_model(None, ["gpt-4o-mini", "x"]) == "gpt-4o-mini"
+        assert ns.backup_model(None, ["a-model", "b-model"]) == "a-model" and ns.backup_model(None, ["a", "minimax/minimax-m3.1-flash"]) == "minimax/minimax-m3.1-flash"

@@ -11,6 +11,7 @@ those screens call. Every request carries the pairing code as a bearer token, in
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import socket
 from typing import Any, Awaitable, Callable, Optional
@@ -38,6 +39,10 @@ def _no_redirect(r) -> None:
         raise aiohttp.ClientError("A redirect was refused.")
 
 
+class CourierTooOld(Exception):
+    """The Courier on that device doesn't know a request this MultiProxy sends (it answered a plain 404)."""
+
+
 class UpdateRefused(Exception):
     """A Courier's update route said no. `code` is one of update_verify.WIRE_CODES (the Courier never sends anything else), `status` the HTTP status."""
 
@@ -47,7 +52,7 @@ class UpdateRefused(Exception):
 
 
 log = logging.getLogger(__name__)
-OLDER_COURIER = "{device}'s Courier is older than this MultiProxy. Press Update Courier on Overview."      # a route MultiProxy knows exists, answered 404 with no message of the Courier's own
+OLDER_COURIER = "Courier needs update · {device}'s Courier is older than this MultiProxy. Press **Update Courier** in **Overview**."      # a route MultiProxy knows exists, answered 404 with no message of the Courier's own
 RECONNECT_START = 1.0
 RECONNECT_MAX = 15.0
 
@@ -84,15 +89,15 @@ class CourierClient:
                     except ValueError:                  # not JSON at all (a plain-text refusal, or something that isn't a Courier): never crash the caller on it
                         data = None
                         if r.status < 400:
-                            raise other_pcs.OtherPcsError(502, f"The Courier answered with an error ({r.status}).")
+                            raise other_pcs.OtherPcsError(502, f"Courier returned error · Courier answered with error {r.status}.")
                     if r.status >= 400:
                         msg = ((data or {}).get("error") or {}).get("message") if isinstance(data, dict) else None
                         if not msg and r.status in (401, 403):
-                            msg = "Wrong pairing code."
+                            msg = other_pcs.WRONG_CODE
                         if not msg and r.status == 404:
                             log.info("Courier %s answered 404 for %s %s: an older Courier", self.base, method, path)      # (the raw status stays in the log)
                             msg = OLDER_COURIER.format(device=self.device_name())
-                        raise other_pcs.OtherPcsError(r.status, msg or f"The Courier answered with an error ({r.status}).")
+                        raise other_pcs.OtherPcsError(r.status, msg or f"Courier returned error · Courier answered with error {r.status}.")
                     return data
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
             raise other_pcs.OtherPcsError(502, other_pcs.COULDNT_CONNECT) from e
@@ -127,6 +132,34 @@ class CourierClient:
     async def voice_post(self, what: str, body: Optional[dict] = None, timeout: float = 30) -> dict:
         return await self._call("POST", f"/courier/v1/voice/{what}", body or {}, timeout=timeout)
 
+    @staticmethod
+    async def _voice_refusal(r) -> None:
+        """Turn a refusal from the Courier's voice route into the plain voice errors (busy, ran out of room, not running...)."""
+        from voice_engine import EngineBusy, EngineRefusedBusy, EngineTokenLimit, VoiceEngineError
+        try:
+            err = ((await r.json(content_type=None)) or {}).get("error") or {}
+        except Exception:
+            err = {}
+        kind, msg = err.get("type"), err.get("message") or f"Courier returned error · Courier answered with error {r.status}."
+        if kind == "busy":
+            raise EngineBusy(msg)
+        if kind == "token_limit":
+            raise EngineTokenLimit()
+        if kind == "refused_busy":
+            raise EngineRefusedBusy(msg)
+        raise VoiceEngineError(r.status, msg)
+
+    @contextlib.asynccontextmanager
+    async def voice_speak_open(self, body: dict, timeout: float = 120):
+        """Relay one line and hand back the answer to be read as it arrives (streaming voice): `async with client.voice_speak_open({... "stream": true}) as r:`. The same refusals and the
+        same no-redirect rule as `voice_speak`; closing the block closes the connection, which is how the Courier learns the line was given up."""
+        async with _session(aiohttp.ClientTimeout(total=timeout, sock_connect=5)) as s:
+            async with s.post(self.base + "/courier/v1/voice/speak", json=body, headers=self._headers(), allow_redirects=False) as r:
+                _no_redirect(r)
+                if r.status != 200:
+                    await self._voice_refusal(r)
+                yield r
+
     async def voice_speak(self, body: dict, dest, timeout: float = 60) -> dict:
         """Relay one line: post it to that device and stream the audio it sends straight to the file `dest`, a piece at a time (never whole in memory).
         Returns the engine's timing headers. A refusal comes back as the plain voice errors (busy, ran out of room, not running...); a device that
@@ -140,7 +173,7 @@ class CourierClient:
                         err = ((await r.json(content_type=None)) or {}).get("error") or {}
                     except Exception:
                         err = {}
-                    kind, msg = err.get("type"), err.get("message") or f"The Courier answered with an error ({r.status})."
+                    kind, msg = err.get("type"), err.get("message") or f"Courier returned error · Courier answered with error {r.status}."
                     if kind == "busy":
                         raise EngineBusy(msg)
                     if kind == "token_limit":
@@ -152,6 +185,31 @@ class CourierClient:
                     async for chunk in r.content.iter_chunked(64 * 1024):
                         f.write(chunk)
                 return {k: r.headers[k] for k in ("X-AudioCPP-Wall-Ms", "X-AudioCPP-Audio-Duration-Ms", "X-AudioCPP-RTF") if k in r.headers}
+
+    async def voice_sample(self, body: dict, timeout: float = 90) -> tuple:
+        """One Hear emotions sample made on that device: (the sound, the timing headers). A Courier too old to know the request answers a plain 404 with no error body: that
+        raises `CourierTooOld`; every other refusal comes back as the plain voice errors; a device that can't be reached raises aiohttp / OS errors."""
+        from voice_engine import EngineBusy, EngineRefusedBusy, EngineTokenLimit, VoiceEngineError
+        async with _session(aiohttp.ClientTimeout(total=timeout, sock_connect=5)) as s:
+            async with s.post(self.base + "/courier/v1/voice/sample", json=body, headers=self._headers(), allow_redirects=False) as r:
+                _no_redirect(r)
+                if r.status != 200:
+                    try:
+                        err = ((await r.json(content_type=None)) or {}).get("error") or {}
+                    except Exception:
+                        err = {}
+                    kind, msg = err.get("type"), err.get("message") or f"Courier returned error · Courier answered with error {r.status}."
+                    if r.status == 404 and not kind:
+                        raise CourierTooOld()
+                    if kind == "busy":
+                        raise EngineBusy(msg)
+                    if kind == "refused_busy":
+                        raise EngineRefusedBusy(msg)
+                    if kind == "token_limit":
+                        raise EngineTokenLimit()
+                    raise VoiceEngineError(r.status, msg)
+                data = await r.read()
+                return data, {k: r.headers[k] for k in ("X-AudioCPP-Wall-Ms",) if k in r.headers}
 
     # ---- Claude on that device (claude_courier.py) -------------------------------------------------------------------------------------------
     async def claude_post(self, what: str, body: Optional[dict] = None, timeout: float = 30) -> dict:
@@ -179,7 +237,7 @@ class CourierClient:
                 body = await r.json(content_type=None)
                 if r.status != 200:
                     err = ((body or {}).get("error") or {}) if isinstance(body, dict) else {}
-                    kind, msg = err.get("type"), err.get("message") or f"The Courier answered with an error ({r.status})."
+                    kind, msg = err.get("type"), err.get("message") or f"Courier returned error · Courier answered with error {r.status}."
                     if kind == "too_slow":
                         raise DecisionTooSlow(float(err.get("limit") or limit))
                     if kind == "not_running":
@@ -188,6 +246,34 @@ class CourierClient:
                         raise Unanswerable(msg)
                     raise DecisionError(r.status, msg)
                 return body
+
+    # ---- speech to text on that device (stt_courier.py) -------------------------------------------------------------------------------------
+    async def stt_get(self, what: str) -> dict:
+        return await self._call("GET", f"/courier/v1/stt/{what}", timeout=30)
+
+    async def stt_post(self, what: str, body: Optional[dict] = None, timeout: float = 30) -> dict:
+        return await self._call("POST", f"/courier/v1/stt/{what}", body or {}, timeout=timeout)
+
+    async def stt_transcribe(self, sound: bytes, language: str, prompt: str, timeout: float) -> dict:
+        """Relay one clip that MultiProxy already checked: {"text"} back. A refusal comes back as the errors speech to text on this device raises (stt_remote.refusal);
+        a Courier too old to know the route answers a plain 404; a device that can't be reached raises aiohttp / OS errors or a timeout."""
+        import stt_remote
+        async with _session(aiohttp.ClientTimeout(total=timeout, sock_connect=3)) as s:
+            async with s.post(self.base + "/courier/v1/stt/transcribe", json=stt_remote.encode_clip(sound, language, prompt), headers=self._headers(),
+                              allow_redirects=False) as r:
+                _no_redirect(r)
+                try:
+                    body = await r.json(content_type=None)
+                except ValueError:
+                    body = None
+                if r.status == 404 and not (isinstance(body, dict) and body.get("error")):
+                    import stt_local
+                    raise stt_local.RemoteRefused(502, stt_remote.OLD_COURIER.format(pc=self.device_name()))
+                if r.status != 200:
+                    raise stt_remote.refusal(r.status, body)
+                if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+                    raise ValueError("no text")
+                return {"text": body["text"]}
 
     async def update_call(self, path: str, body: dict, timeout: float = 60) -> dict:
         """One request of a Courier update (begin, stage, apply, cancel): always POST with a JSON body. A refusal is an UpdateRefused carrying the device's reason code;
@@ -223,7 +309,7 @@ class CourierClient:
                 body = await r.json(content_type=None)
                 if r.status >= 400:
                     msg = ((body or {}).get("error") or {}).get("message") if isinstance(body, dict) else None
-                    raise file_transfer.TransferError(r.status, msg or f"The Courier answered with an error ({r.status}).",
+                    raise file_transfer.TransferError(r.status, msg or f"Courier returned error · Courier answered with error {r.status}.",
                                                       offset=body.get("offset") if isinstance(body, dict) else None)
                 return body
 
@@ -299,7 +385,7 @@ class CourierClient:
                 code = ws.close_code
         self._ws = None
         if code == 4001:
-            raise other_pcs.OtherPcsError(403, "That device generated a new pairing code. Enter it to reconnect.")
+            raise other_pcs.OtherPcsError(403, other_pcs.CODE_CHANGED)
         raise ConnectionError("The connection to that device was lost.")
 
     async def _loop(self) -> None:
@@ -310,13 +396,13 @@ class CourierClient:
             except asyncio.CancelledError:
                 raise
             except aiohttp.WSServerHandshakeError as e:
-                self._mark(False, "Wrong pairing code." if e.status == 403 else f"That device refused the connection ({e.status}).")
+                self._mark(False, other_pcs.WRONG_CODE if e.status == 403 else f"Connection refused · That device refused the connection (`{e.status}`).")
                 if e.status == 403:
                     delay = RECONNECT_MAX            # a wrong code won't fix itself; don't hammer (the Courier rate-limits wrong codes)
             except other_pcs.OtherPcsError as e:
                 self._mark(False, e.message)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ConnectionError):
-                self._mark(False, "Lost connection to the Courier device.")
+                self._mark(False, "Lost connection to Courier · Lost connection to the Courier device.")
             else:
                 continue
             if self._stopping:

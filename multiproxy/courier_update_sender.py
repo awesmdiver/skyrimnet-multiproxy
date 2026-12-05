@@ -11,6 +11,7 @@ only: the codes the device sends (update_verify.WIRE_CODES) plus `unreachable` (
 import asyncio
 import hashlib
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,10 +23,21 @@ import update_verify as uv
 
 PACKAGE_PATH = Path(__file__).resolve().parent / "courier-update" / "MultiProxy-Courier-Update.zip"
 RETURN_WAIT_SECONDS = 30.0         # a Courier that was updated is normally back as the new build well within this
-RETURN_GRACE_SECONDS = 60.0        # a restart is expected: a device that stays silent gets wait + grace = 90 s in all before anything is said (the page shows only "Updating" until then)
+RETURN_GRACE_SECONDS = 150.0       # a restart is expected: a device that stays quiet, or still answers as the old build, gets wait + grace = 180 s in all (the same as UPDATING_WINDOW_SECONDS) before anything is called a failure; the Overview says "Updating Courier" until then
 RETURN_POLL_SECONDS = 2.0
+UPDATING_WINDOW_SECONDS = 180.0        # how long the Overview says "Updating Courier" for a device that went quiet after the update was applied (then it is plain Offline again)
 SEND_RETRY_SECONDS = 120.0
+BUSY_RECHECK_SECONDS = 5.0         # a device that said it was busy is asked again this often; the update goes in the moment it is free (director, 2026-12-03)
 MAIN_CODES = ("unreachable", "no_package")
+
+
+def report_looks_busy(report: Optional[dict]) -> bool:
+    """What the device's own report already shows as work in progress (a chat being answered, a model loading, a download): no need to ask it to update yet. The device still decides
+    (a voice line being made is not in its report); this only spares its log a refusal every few seconds while, say, a long download runs."""
+    for p in (report or {}).get("programs") or []:
+        if p.get("state") in ("busy", "loading") or any(d.get("state") == "running" for d in p.get("downloads") or []):
+            return True
+    return False
 
 
 @dataclass
@@ -70,6 +82,14 @@ def device_can_update(report: Optional[dict]) -> bool:
     return bool(((report or {}).get("capabilities") or {}).get("update") is True)
 
 
+def program_courier_build(path: Optional[Path] = None) -> Optional[int]:
+    """The build of the Courier this MultiProxy's own code belongs to: courier.py's plain `COURIER_BUILD = <integer>` line, read from the file (None when it can't be read)."""
+    try:
+        return int(re.search(rb"^COURIER_BUILD = (\d+)", Path(path or Path(__file__).with_name("courier.py")).read_bytes(), re.M).group(1))
+    except (OSError, AttributeError):
+        return None
+
+
 def version_of(build) -> str:
     """The number a person sees for a build: 1.<build>."""
     return other_pcs.courier_version_of(build)
@@ -86,14 +106,17 @@ class UpdateJob:
     label: str
     from_build: int
     to_build: int
-    state: str = "sending"      # sending | installing | busy | failed | done | cancelled
+    state: str = "sending"      # sending | installing | busy (waiting for the device to be free, the update staged there) | failed | done | cancelled
     code: str = ""              # the reason, when state is failed
+    anyway: bool = False        # the person pressed Update anyway (at the start, or while it waited)
+    wake: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     done: int = 0
     total: int = 0
     speed: float = 0.0
     cancel: bool = False
     task: Optional[asyncio.Task] = field(default=None, repr=False)
     ended: float = 0.0
+    installing_at: float = 0.0   # when the update was applied (the device restarts after this)
 
     def to_json(self) -> dict:
         return {"state": self.state, "code": self.code, "from": self.from_build, "to": self.to_build,
@@ -102,6 +125,11 @@ class UpdateJob:
     @property
     def active(self) -> bool:
         return self.state in ("sending", "installing")
+
+    @property
+    def waiting(self) -> bool:
+        """Refused as busy, and still waiting for the device to be free (it updates by itself then)."""
+        return self.state == "busy" and self.task is not None and not self.task.done()
 
 
 class _Transport:
@@ -138,9 +166,9 @@ def code_of_transfer_error(e: "file_transfer.TransferError") -> str:
 
 class UpdateSender:
     def __init__(self, remote_svc, log: Optional[logging.Logger] = None, package_fn: Callable[..., Package] = load_package,
-                 wait: float = RETURN_WAIT_SECONDS, grace: float = RETURN_GRACE_SECONDS, poll: float = RETURN_POLL_SECONDS):
+                 wait: float = RETURN_WAIT_SECONDS, grace: float = RETURN_GRACE_SECONDS, poll: float = RETURN_POLL_SECONDS, busy_poll: float = BUSY_RECHECK_SECONDS):
         self.remote, self.log, self.package_fn = remote_svc, log or logging.getLogger("multiproxy"), package_fn
-        self.wait, self.grace, self.poll = wait, grace, poll
+        self.wait, self.grace, self.poll, self.busy_poll = wait, grace, poll, busy_poll
         self.jobs: dict[str, UpdateJob] = {}
         self._all_task: Optional[asyncio.Task] = None
 
@@ -152,6 +180,10 @@ class UpdateSender:
         j = self.jobs.get(pc)
         if j and j.state in ("done", "cancelled"):
             return None                                    # success is silent
+        if j and j.state == "failed":                        # a failure that no longer applies goes away: the device answers again as the new build (or newer)
+            r = getattr(self.remote, "_remotes", {}).get(pc)
+            if r is not None and r.online is True and r.report and device_build(r.report) >= j.to_build:
+                return None
         if j and j.state == "failed" and j.code == "unreachable":
             r = getattr(self.remote, "_remotes", {}).get(pc)             # "didn't come back" is only true while it hasn't: the moment the device answers again the line goes
             if r is not None and r.online is True and r.report_at > j.ended:
@@ -161,7 +193,14 @@ class UpdateSender:
     def can_update(self, r, pkg: Optional[Package] = None) -> bool:
         pkg = pkg or self.package()
         return bool(pkg.ok and r.kind == "courier" and r.online is True and device_can_update(r.report) and device_build(r.report) < pkg.build
-                    and not (self.jobs.get(r.id) and self.jobs[r.id].active))
+                    and not (self.jobs.get(r.id) and (self.jobs[r.id].active or self.jobs[r.id].waiting)))
+
+    def fixes_older(self, r) -> bool:
+        """May a sentence send the player to Update Courier for this device (voice_remote.py)? Only when its Courier said its build, the button is offered for it (so it is older
+        than the carried update and can take it), and the carried update is not behind this program's own Courier. Anything else is "can't tell"."""
+        pkg = self.package()
+        ours = program_courier_build()
+        return bool(other_pcs.courier_build_of(r.report) is not None and self.can_update(r, pkg) and ours is not None and pkg.build >= ours)
 
     def eligible(self) -> list:
         pkg = self.package()
@@ -172,32 +211,66 @@ class UpdateSender:
         devices = {}
         for r in self.remote.all():
             if r.kind == "courier":
-                devices[r.id] = {"build": device_build(r.report) if r.report else None, "canUpdate": device_can_update(r.report), "online": r.online,
-                                 "job": self.job_json(r.id)}
+                rs = self.restarts
+                devices[r.id] = {"build": device_build(r.report) if r.report else None, "canUpdate": device_can_update(r.report), "reported": r.report is not None, "online": r.shown_online(),
+                                 "job": self.job_json(r.id), "restart": rs.line(r.id) if rs is not None else None}          # (what starts again after its update: the "Updating to 1.N" line says it)
         return {"package": pkg.to_json(), "devices": devices, "eligible": [r.id for r in self.eligible()], "allRunning": bool(self._all_task and not self._all_task.done())}
+
+    def updating_ids(self, now: Optional[float] = None) -> set:
+        """The devices whose Courier was told to update and has not answered again yet, for at most UPDATING_WINDOW_SECONDS after that (the Overview says \"Updating Courier\" for them)."""
+        now = time.time() if now is None else now
+        return {pc for pc, j in self.jobs.items() if j.state == "installing" and j.installing_at and now - j.installing_at < UPDATING_WINDOW_SECONDS}
 
     def any_active(self) -> bool:
         return any(j.active for j in self.jobs.values()) or bool(self._all_task and not self._all_task.done())
 
     # ---- start / cancel ---------------------------------------------------------------------------------------------
+    @property
+    def restarts(self):
+        """What ran on a device before its update, started again after it (courier_restarts.py). None when there is none to keep (tests with a bare device list)."""
+        try:
+            import courier_restarts
+            return courier_restarts.of(self.remote)
+        except Exception:
+            return None
+
+    def _restart_hook(self, name: str, r) -> None:
+        rs = self.restarts
+        if rs is not None:
+            try:
+                getattr(rs, name)(r)
+            except Exception:
+                pass
+
     def start(self, rid: str, anyway: bool = False) -> UpdateJob:
         r = self.remote._courier(rid)
         pkg = self.package()
         if not pkg.ok:
-            raise other_pcs.OtherPcsError(409, "No update file here.")
+            raise other_pcs.OtherPcsError(409, "No update file found · There isn't an update file here.")
         live = self.jobs.get(r.id)
         if live and live.active:
             return live
+        if live and live.waiting:                       # it is already waiting for the device to be free: Update anyway goes now, a plain Update Courier changes nothing
+            if anyway:
+                live.anyway = True
+                live.wake.set()
+            return live
         if r.online is not True:
-            raise other_pcs.OtherPcsError(409, f"{r.label} isn't answering, so it can't be updated now.")
+            raise other_pcs.OtherPcsError(409, f"Can't reach {r.label} · `{r.label}` isn't answering, so it can't be updated right now.")
         if not device_can_update(r.report):
-            raise other_pcs.OtherPcsError(409, f"{version_of(device_build(r.report)) if device_build(r.report) else 'This Courier'} is too old to update from here. Update it on that device once.")
+            raise other_pcs.OtherPcsError(409, f"Manual update needed · {('`' + version_of(device_build(r.report)) + '`') if device_build(r.report) else 'This Courier'} is too old to update from here. Update it on that device once.")
         if device_build(r.report) >= pkg.build:
-            raise other_pcs.OtherPcsError(409, f"{r.label} is already on {version_of(device_build(r.report))}.")
-        job = UpdateJob(r.id, r.label, device_build(r.report), pkg.build, total=pkg.size)
+            raise other_pcs.OtherPcsError(409, f"Already up to date · `{r.label}` is already on `{version_of(device_build(r.report))}`.")
+        job = UpdateJob(r.id, r.label, device_build(r.report), pkg.build, total=pkg.size, anyway=bool(anyway))
         self.jobs[r.id] = job
-        job.task = asyncio.create_task(self._run(r, job, anyway))
+        job.task = asyncio.create_task(self._run_and_restart(r, job))
         return job
+
+    async def _run_and_restart(self, r, job: UpdateJob) -> None:
+        try:
+            await self._run(r, job)
+        finally:
+            self._restart_hook("after_update", r)          # (whatever the result: what ran there before and is not running now starts again)
 
     def start_all(self) -> int:
         """Every device that can be updated, one after the other (never together). A failure on one is on its row; the loop goes on to the next."""
@@ -216,8 +289,8 @@ class UpdateSender:
                 job = self.start(rid)
             except other_pcs.OtherPcsError:
                 continue
-            if job.task:
-                await asyncio.gather(job.task, return_exceptions=True)
+            while job.task and not job.task.done() and not job.waiting:          # a busy device waits on its own row: the next device goes on meanwhile
+                await asyncio.wait({job.task}, timeout=0.25)
 
     def cancel(self, rid: str) -> None:
         job = self.jobs.get(self.remote._courier(rid).id)
@@ -229,7 +302,7 @@ class UpdateSender:
         job.state, job.code, job.ended = "failed", code, time.time()
         self.log.warning(f"Courier update on {job.label}: {version_of(job.from_build)} to {version_of(job.to_build)}: {code}")
 
-    async def _run(self, r, job: UpdateJob, anyway: bool) -> None:
+    async def _run(self, r, job: UpdateJob) -> None:
         import courier_client
         try:
             pkg = await asyncio.to_thread(self.package_fn, None, None, True) if self.package_fn is load_package else self.package()
@@ -242,18 +315,11 @@ class UpdateSender:
                 job.done, job.speed = done, speed
 
             await file_transfer.send_file(_Transport(r.client, pkg.build), spec, pkg.path, progress, lambda: job.cancel, retry_for=SEND_RETRY_SECONDS)
-            job.state, job.done = "installing", job.total
+            job.state, job.done, job.installing_at = "installing", job.total, time.time()
             await r.client.update_call("/courier/v1/update/stage", {"build": pkg.build}, timeout=120)
-            before = (await r.client.fetch_report()).get("last_update")        # asked afresh: how an EARLIER try ended (a busy refusal, say) is not this try's result
-            try:
-                await r.client.update_call("/courier/v1/update/apply", {"build": pkg.build, "anyway": bool(anyway)}, timeout=60)
-            except courier_client.UpdateRefused as e:
-                if e.code == "busy":
-                    job.state, job.code, job.ended = "busy", "busy", time.time()
-                    self.log.info(f"Courier update on {job.label}: {version_of(job.from_build)} to {version_of(job.to_build)}: {job.label} is busy")
-                    await self._drop_staged(r)
-                    return
-                raise
+            before = await self._apply_when_free(r, job, pkg.build)
+            if before is False:
+                return
             code = await self._wait_for_return(r, job, before)
             if code == "ok":
                 job.state, job.ended = "done", time.time()
@@ -269,6 +335,52 @@ class UpdateSender:
             self._fail(job, e.code if e.code in uv.WIRE_CODES else "update_failed")
         except Exception:                                    # never leave a job saying "sending" forever
             self._fail(job, "unreachable")
+
+    async def _apply_when_free(self, r, job: UpdateJob, build: int):
+        """Ask the device to install what it has staged. Busy: the update stays staged there, the row says so, and the device is asked again every `busy_poll` seconds until it is
+        free (then it goes in, with no second click), the person presses Update anyway, or the device goes offline (the wait stops quietly: the row is plain Offline again).
+        Returns the device's last_update as it was just before the apply that went through, or False when the wait stopped. A restart of MultiProxy forgets the wait: the row
+        is plain "Update Courier" again and the device drops what it staged at the next try (or by itself after an hour)."""
+        import courier_client
+        first = True
+        while True:
+            if not first:
+                try:
+                    await asyncio.wait_for(job.wake.wait(), self.busy_poll)
+                except asyncio.TimeoutError:
+                    pass
+                job.wake.clear()
+                if r.online is False and not job.anyway:
+                    job.state, job.ended = "cancelled", time.time()
+                    self.log.info(f"Courier update on {job.label}: {version_of(job.from_build)} to {version_of(job.to_build)}: stopped waiting, {job.label} went offline")
+                    await self._drop_staged(r)
+                    return False
+                if not job.anyway and report_looks_busy(r.report):
+                    continue                                  # (its report already shows work going on: don't make it say no again)
+            try:
+                before = (await r.client.fetch_report()).get("last_update")        # asked afresh: how an EARLIER try ended (a busy refusal, say) is not this try's result
+            except Exception:
+                if first:
+                    raise
+                continue                                      # (a moment without an answer while it waits: the offline check above decides)
+            first = False
+            self._restart_hook("before_update", r)          # (what runs there now, before the Courier restarts and its engines close with it; starts are held meanwhile)
+            try:
+                await r.client.update_call("/courier/v1/update/apply", {"build": build, "anyway": bool(job.anyway)}, timeout=60)
+            except courier_client.UpdateRefused as e:
+                if e.code == "busy":
+                    self._restart_hook("not_applied", r)
+                if e.code != "busy":
+                    raise
+                if job.state != "busy":
+                    job.state, job.code = "busy", "busy"
+                    self.log.info(f"Courier update on {job.label}: {version_of(job.from_build)} to {version_of(job.to_build)}: {job.label} is busy, it updates as soon as it's free")
+                continue
+            if job.state == "busy":
+                self.log.info(f"Courier update on {job.label}: {version_of(job.from_build)} to {version_of(job.to_build)}: {job.label} is free, installing"
+                              + (" (Update anyway)" if job.anyway else ""))
+            job.state, job.code, job.installing_at = "installing", "", time.time()
+            return before
 
     async def _drop_staged(self, r) -> None:
         try:
@@ -297,8 +409,8 @@ class UpdateSender:
                     self.remote._apply_report(r, rep)
                     code = str(last.get("code") or "")
                     return code if code in uv.WIRE_CODES else "update_failed"
-                if elapsed > self.wait:
+                if elapsed > self.wait + self.grace:          # (the old Courier may answer for a while before it restarts: that is still "Updating", not a failure)
                     self.remote._apply_report(r, rep)
-                    return "update_failed"                   # it answers, still the old build, and says nothing happened
+                    return "update_failed"                   # it still answers as the old build after the whole window, and says nothing happened
             elif elapsed > self.wait + self.grace:
                 return "unreachable"

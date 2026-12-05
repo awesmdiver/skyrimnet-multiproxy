@@ -112,7 +112,7 @@ class TestInsideTheInstall:
         shutil.copy2(NOTEPAD, part)                                   # validly signed, but by Microsoft
         with pytest.raises(cc.ClaudeError) as e:
             await host._check_signature(part)
-        assert e.value.message == cc.LINE_SIGNATURE == "The download didn't pass Anthropic's security check, so it was deleted." and e.value.status == 502
+        assert e.value.message == cc.LINE_SIGNATURE == "Download failed safety check · Didn't pass Anthropic's security check, so it was removed." and e.value.status == 502
         assert not part.exists()
 
     async def test_an_unsigned_download_is_deleted(self, world, tmp_path):

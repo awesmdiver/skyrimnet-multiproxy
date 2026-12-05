@@ -30,10 +30,10 @@ async def get(session: aiohttp.ClientSession, url: str, headers: Optional[dict] 
         target = urljoin(str(resp.url), where)
         resp.release()
         if urlsplit(target).scheme.lower() != "https":
-            raise RedirectRefused("The download failed because the link isn't secure (it needs https).")
+            raise RedirectRefused("Insecure download link · Download failed because the link isn't secure (needs `https`).")
         url, resp = target, None
     if resp is None:
-        raise RedirectRefused("The download failed because the link redirects in circles.")
+        raise RedirectRefused("Redirect loop · Download failed because the link redirects in circles.")
     try:
         yield resp
     finally:

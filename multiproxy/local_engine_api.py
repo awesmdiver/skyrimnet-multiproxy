@@ -162,7 +162,8 @@ class EngineSettingsApi:
         import local_engine_flags as flags
         from pathlib import Path
         exe = self.local.engine_exe()
-        fit_mb, _ = eset.resolve_fit_target_mb(settings, has_game=self._has_game(device), skyrim_peak_mb=self.local.skyrim_peak_mb(), card_mb=hw.memory_mb)
+        others = self.local.others_on_card(m.id, settings) if device == eset.DEVICE_LOCAL else None      # (another device works out its own when it starts)
+        fit_mb, _ = eset.resolve_fit_target_mb(settings, has_game=self._has_game(device), skyrim_peak_mb=self.local.skyrim_peak_mb(), card_mb=hw.memory_mb, others=others)
         plan = flags.build_chat_command("llama-server", Path(str(m.path)).name if m.path else f"{m.id}.gguf", Path(str(m.mmproj)).name if m.mmproj else None, "<port>", m.id, settings, override,
                                         gpu_engine=self._gpu_engine(device), fit_target_mb=fit_mb, spelling_known=self.local._spelling_known(exe) if exe else True)
         return " ".join(f'"{t}"' if " " in t else t for t in plan.cmd)
@@ -177,26 +178,25 @@ class EngineSettingsApi:
         new = dict(rec.settings)
         if raw is not None:
             if not isinstance(raw, dict):
-                raise ApiError(400, "The settings must be a list of values.")
+                raise ApiError(400, "Invalid settings format · The settings must be a list of values.")
             new, problems = eset.normalise_settings(raw, base=rec.settings)
             if problems:
                 p = problems[0]
-                raise ApiError(400, f"{p['setting']}: {p['reason']}.", [checks_mod.Check("error", "bad-value", f"{p['setting']}: {p['reason']}.", field=p["setting"]).to_json() for p in problems])
+                raise ApiError(400, f"Invalid setting value · `{p['setting']}`: {p['reason']}.",
+                               [checks_mod.Check("error", "bad-value", f"Invalid setting value · `{p['setting']}`: {p['reason']}.", field=p["setting"]).to_json() for p in problems])
         # Flags in the extra flags that are really settings move to the settings (a pasted line); the rest stay as typed.
         parsed = flags.parse_command_line(new.get("extraArgs") or [])
         new.update(parsed.settings)
         new["extraArgs"] = parsed.extra
-        problems = ([f"{d['flag']} {d['value']}".strip() + f": {d['reason']}" for d in parsed.refused] +
-                    [f"{d['flag']}: {d['reason']} Use {d['replacement']} instead." if d.get("replacement") else f"{d['flag']}: {d['reason']}" for d in parsed.unavailable] +
-                    [f"{d['flag']} {d['value']}".strip() + f": {d['reason']}" for d in parsed.invalid])
+        problems = [d["line"] for d in parsed.refused + parsed.unavailable + parsed.invalid]          # (each a warning line, local_engine_flags.problem_line)
         if problems:
-            raise ApiError(400, "Some of the flags you added can't be used: " + " ".join(problems),
+            raise ApiError(400, "Some flags can't be used · " + " ".join(t.split(" · ", 1)[-1] for t in problems),
                            [checks_mod.Check("error", "extra-flag-refused", t, field="extraArgs").to_json() for t in problems])
         models = body.get("models")
         overrides = None
         if models is not None:
             if not isinstance(models, dict):
-                raise ApiError(400, "The per-model settings must be a list of models.")
+                raise ApiError(400, "Invalid model settings · The per-model settings must be a list of models.")
             overrides = {str(k): (eset.normalise_override(v) or None) for k, v in models.items()}
         return new, overrides
 
@@ -205,7 +205,7 @@ class EngineSettingsApi:
         device = self._key(device)
         apply_mode = str(body.get("apply") or "save")
         if apply_mode not in APPLY_MODES:
-            raise ApiError(400, "That isn't a way to apply settings.")
+            raise ApiError(400, "Invalid apply option · That isn't a valid way to apply settings.")
         rec = self.store.get(device)
         new, overrides = self._merge(rec, body)
         merged_models = dict(rec.models)
@@ -285,7 +285,7 @@ class EngineSettingsApi:
             return {"model": None, "modelId": None, "totalMb": None, "summary": "", "preset": preset, "command": "", "checks": [c.to_json() for c in found]}
         picks = [m for m in models if m.id == wanted] if wanted else models
         if not picks:
-            raise ApiError(404, "That model isn't on this device.")
+            raise ApiError(404, "Model not found · That model isn't on this device.")
         best = None
         for m in picks:
             est = await asyncio.to_thread(self._estimate, m, new, merged.get(m.id, {}), hw.memory_mb)
@@ -294,7 +294,8 @@ class EngineSettingsApi:
         m, est = best
         if body.get("confirm") and device == eset.DEVICE_LOCAL:          # the engine's own dry run needs the model file, which only this device has
             exe = self.local.engine_exe()
-            fit_mb, _ = eset.resolve_fit_target_mb(new, has_game=self._has_game(device), skyrim_peak_mb=self.local.skyrim_peak_mb(), card_mb=hw.memory_mb)
+            others = await asyncio.to_thread(self.local.others_on_card, m.id, new)
+            fit_mb, _ = eset.resolve_fit_target_mb(new, has_game=self._has_game(device), skyrim_peak_mb=self.local.skyrim_peak_mb(), card_mb=hw.memory_mb, others=others)
             check = await asyncio.to_thread(memory.check_with_engine, exe, m.path, new, merged.get(m.id, {}), fit_mb) if exe else None
             est = memory.apply_engine_check(est, check, bool(m.mmproj))
         facts = gguf_header.read_model_facts(m.path)

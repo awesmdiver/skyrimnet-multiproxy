@@ -249,3 +249,20 @@ class TestRecordSpeedExtraRoles:
         await proxy_module._record_speed("m", 1.0, True)
         rows = _speed_rows(proxy_module.SPEED_HISTORY_DB)
         assert rows[0]["roles_json"] is None
+
+
+class TestNanoBackupModel:
+    """The Nano-GPT backup is a chat model: a subscriber's is in the plan; otherwise the usual cheap one, unless Check for models showed Nano-GPT no longer lists it."""
+
+    async def run_backup(self, proxy_module, included, chat):
+        mock = AsyncMock(return_value=('{"intent": "greeting"}', {}))
+        with patch.object(proxy_module, "deepseek_api_key", None), patch.object(proxy_module, "glm_api_key", None), patch.object(proxy_module, "gemini_api_key", None), \
+             patch.object(proxy_module, "openai_api_key", None), patch.object(proxy_module, "nano_api_key", "k"), patch.object(proxy_module, "call_nano_direct", mock), \
+             patch.object(proxy_module, "_nano_included", AsyncMock(return_value=included)), patch.object(proxy_module, "_nano_kept_extra", lambda: {"chat": chat} if chat else {}):
+            return await proxy_module.call_jev_stand_in("typesafe/jev-1.13", {"text": "hi"}, REAL_QUESTIONS, "req1")
+
+    @pytest.mark.asyncio
+    async def test_the_models_the_plan_or_the_list_have(self, proxy_module):
+        assert (await self.run_backup(proxy_module, None, None))[2] == "gpt-4o-mini"
+        assert (await self.run_backup(proxy_module, ["liquid/d1"], ["gpt-4o-mini"]))[2] == "liquid/d1"
+        assert (await self.run_backup(proxy_module, None, ["only-this-one"]))[2] == "only-this-one"

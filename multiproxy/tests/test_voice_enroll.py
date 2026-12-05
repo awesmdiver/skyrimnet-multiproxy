@@ -103,8 +103,8 @@ class TestSpeech:
             body = {"input": "Hello there."} | ({"model": model} if model is not None else {})
             assert (await env.client.post("/v1/audio/speech", json=body)).status_code == 200, model
         r = await env.client.post("/v1/audio/speech", json={"model": "qwen3tts", "input": "Hello there."})
-        assert r.status_code == 400 and "Qwen3-TTS voice isn't the voice MultiProxy is running (Higgs voice)" in r.json()["error"]["message"]
-        assert "Set SkyrimNet's Model to higgs" in r.json()["error"]["message"]
+        assert r.status_code == 400 and "`Qwen3-TTS voice` isn't the running voice (`Higgs voice`)" in r.json()["error"]["message"]
+        assert "Set SkyrimNet's Model to `higgs`" in r.json()["error"]["message"]
 
     async def test_a_foreign_host_or_origin_is_refused_by_the_same_guard_as_every_local_route(self, env, monkeypatch):
         import local_guard
@@ -136,6 +136,54 @@ class TestRelayed:
         assert (await enroll(rig.client, audio=wav(16000, seconds=1.0))).status_code == 200     # again: nothing sent twice
         assert len(json.loads((rig.tmp / "g" / "voice" / "work" / "enrolled.json").read_text(encoding="utf-8"))) == 1
 
+    async def test_a_new_sound_for_the_same_name_replaces_the_clip_and_words_on_the_other_device(self, rig):
+        """The director's Velariel (2026-12-04, test41): SkyrimNet redid the voice under the same name, and the Courier kept speaking with the first clip."""
+        await installed_rig(rig)
+        await move_to(rig, PC)
+        a, b = wav(16000, seconds=1.0), wav(16000, seconds=2.0)
+        clips = rig.c_engine.clips
+        assert (await enroll(rig.client, audio=a, words=None)).status_code == 200
+        clips.save_auto_words(KEY, clips.current_clip(KEY), "Words of the first sound.")
+        assert clips.words_for(KEY) == "Words of the first sound."
+        side = vs.ReadySide(rig.handles.service)
+        side._remote_done[KEY] = (0.0, side._enrolled_sha(KEY))
+        side._remote_model = lambda: "breeze"
+        assert side.in_memory() == [KEY]
+        assert (await enroll(rig.client, audio=b, words=None)).status_code == 200
+        assert clips.current_clip(KEY) == vs.prepare_reference(b), "the new sound is the one kept there"
+        assert clips.words_for(KEY) == "", "the old sound's words are not used: they are worked out again"
+        assert side.in_memory() == [] and KEY not in side._remote_done, "made ready again with the new sound"
+        assert (await enroll(rig.client, audio=b, words=WORDS)).status_code == 200
+        assert clips.words_info(KEY) == (WORDS, "typed"), "words sent with it are kept there"
+        f = clips.kept_folder / f"{KEY}.wav"
+        first = f.stat().st_mtime_ns
+        side._remote_done[KEY] = (0.0, side._enrolled_sha(KEY))
+        assert (await enroll(rig.client, audio=b, words=WORDS)).status_code == 200
+        assert f.stat().st_mtime_ns == first and side.in_memory() == [KEY], "the same sound again changes nothing"
+
+    async def test_a_ready_mark_made_with_another_sound_does_not_count_even_if_nothing_dropped_it(self, env):
+        await enroll(env.client, audio=wav(16000, seconds=1.0))
+        side = vs.ReadySide(env.service)
+        side._remote_model = lambda: "breeze"
+        side._remote_done[KEY] = (0.0, "a-checksum-of-another-sound")
+        assert side.in_memory() == []
+
+
+class TestHereOnThisPc:
+    async def test_a_new_sound_for_the_same_name_drops_what_was_kept_by_the_name(self, env):
+        a, b = wav(16000, seconds=1.0), wav(16000, seconds=2.0)
+        await enroll(env.client, audio=a, words=None)
+        clips, svc = env.engine.clips, env.service
+        clips.save_auto_words(KEY, clips.current_clip(KEY), "Words of the first sound.")
+        svc.prep.done[KEY], svc.words_failed[KEY] = "old", 1.0
+        dropped = []
+        svc.replaced_listeners.append(dropped.append)
+        await enroll(env.client, audio=b, words=None)
+        assert clips.current_clip(KEY) == vs.prepare_reference(b) and clips.words_for(KEY) == ""
+        assert KEY not in svc.prep.done and KEY not in svc.words_failed and dropped == [KEY]
+        await enroll(env.client, audio=b, words=None)
+        assert dropped == [KEY], "the same sound again redoes nothing"
+
 
 # ---- the log says which voice made each line, and how long it took (2026-10-07) -----------------------------------------------------------------------
 def line_logs(env):
@@ -150,10 +198,10 @@ class TestTheLineThatSaysWhoSpoke:
         r = await env.client.post("/v1/audio/speech", json={"model": "tts-1", "input": "A very private line of dialogue.", "voice": KEY})
         assert r.status_code == 200
         lines = line_logs(env)
-        assert lines[0].startswith("Voice line (OpenAI-Compatible) refused; SkyrimNet asked for model qwen3tts: Qwen3-TTS voice isn't the voice MultiProxy is running")
+        assert lines[0].startswith("Voice line (OpenAI-Compatible) refused; SkyrimNet asked for model qwen3tts: Voice mismatch · `Qwen3-TTS voice` isn't the running voice")
         good = lines[-1]
         assert good.startswith("Voice line (OpenAI-Compatible): Higgs voice answered; SkyrimNet asked for model tts-1 (accepted as the running voice); ")
-        assert f"clip: SkyrimNet's clip for {KEY}; words: typed or given by SkyrimNet; " in good and good.endswith(" s of speech.") and " s, " in good
+        assert f"clip: SkyrimNet's clip for {KEY}; words: typed or given by SkyrimNet; " in good and good.endswith(" s of speech.") and "; Standard, " in good and " s in all, " in good
 
     async def test_the_higgs_route_and_the_test_button_write_their_own_line(self, env):
         body, ctype = __import__("tests.test_voice_service", fromlist=["multipart"]).multipart("femalenord.wav", wav(16000))

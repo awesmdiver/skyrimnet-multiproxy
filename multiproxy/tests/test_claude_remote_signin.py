@@ -348,7 +348,7 @@ class TestCourierDoor:
         seen.append(await courier.call("POST", "/courier/v1/claude/test"))
         seen.append(await courier.call("POST", "/courier/v1/claude/signout"))
         secrets_in(sworld, *seen, "\n".join(x.getMessage() for x in caplog.records))
-        logfile = courier.courier.settings.path.parent / "courier.log"
+        logfile = courier.courier.settings.path.parent / "logs" / "courier.log"
         if logfile.exists():
             text = logfile.read_text(errors="replace")
             assert FAKE_TOKEN not in text and "fakecode123" not in text and "FAKECHALLENGE" not in text
@@ -422,7 +422,7 @@ class TestRow:
                      "Copy the code, paste it here, and press <b>Save</b>.", "Waiting for the sign-in", "Getting a sign-in link", "Checking the sign-in code", "Starting…",
                      "'signin-start'", "'signin-code'", "'signin-cancel'",
                      "A sign-in page opened on <b>", "Sign in to Claude there and authorize access.", "No browser on ", "Click here", "Something went wrong? ", "Get a sign-in code using a terminal instead",
-                     "open a terminal.</li>", "Run this command:", "claude setup-token", "Claude will provide a link. Paste the link into a browser on any device, sign in to Claude and authorize access.",
+                     "open a terminal.", "Run this command:", "claude setup-token", "Claude will provide a link. Paste the link into a browser on any device, sign in to Claude and authorize access.",
                      "Paste the code from the terminal", "Sign in with a terminal", "Opening the sign-in page on "):
             assert text in js, text
 
@@ -430,7 +430,7 @@ class TestRow:
         import claude_ui
         js = claude_ui.CLAUDE_JS
         block = js.split("function ccPageSignIn", 1)[1].split("function ccWay2Small", 1)[0]
-        assert block.count("<li>") == 3 and "pseudo" not in block.lower() and "terminal" not in block.lower() and "token" not in block.lower()
+        assert block.count("mpSteps([") == 1 and block.split("mpSteps([")[1].split("])")[0].count("',") == 2 and "pseudo" not in block.lower() and "terminal" not in block.lower() and "token" not in block.lower()
 
     async def test_the_link_only_opens_when_it_is_anthropics_and_the_codes_are_never_stored(self):
         import claude_ui
@@ -501,7 +501,7 @@ class TestItFinishesByItself:
         await settle(h)
         s = h.status_json(False)
         assert s["state"] == "needs_signin" and s["signin"] is None and not h.token_file.exists()
-        assert s["warning"] == "The sign-in didn't finish. Press Sign in to try again." == cc.LINE_SIGNIN_ENDED
+        assert s["warning"] == "Sign-in didn't finish · Press **Sign in** to try again." == cc.LINE_SIGNIN_ENDED
         await h.start_signin()
         assert h.status_json(False)["warning"] == "", "a new try clears the line"
 

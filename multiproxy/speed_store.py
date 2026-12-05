@@ -38,9 +38,26 @@ INDEX_SQL = (
     # One small row per decision the local model answered first (2026-10-05): its confidence, whether a stronger AI was asked, and who gave the answer.
     "CREATE TABLE IF NOT EXISTS decision_log (ts REAL NOT NULL, confidence REAL, asked INTEGER NOT NULL, answered_by TEXT)",
     "CREATE INDEX IF NOT EXISTS idx_decision_log_ts ON decision_log (ts)",
+    # Per model (2026-11-21, the Decisions page's "Who answers decisions" figures): one row per decision, for whoever gave the final answer (`model` is the step id: local, typesafe, nano,
+    # perplexity, google, ollama), with how sure it said it was (NULL when it reports none); and one row per time a model was asked and did NOT give the final answer (`reason`: slow, unsure
+    # or failed). Names, numbers and times only, never the scene text.
+    "CREATE TABLE IF NOT EXISTS decision_answer_log (ts REAL NOT NULL, model TEXT NOT NULL, confidence REAL)",
+    "CREATE INDEX IF NOT EXISTS idx_decision_answer_log_ts ON decision_answer_log (ts)",
+    "CREATE TABLE IF NOT EXISTS decision_pass_log (ts REAL NOT NULL, model TEXT NOT NULL, reason TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_decision_pass_log_ts ON decision_pass_log (ts)",
     # One small row per spoken line (2026-10-05, for the Overview's Voice row): how many seconds it took from SkyrimNet asking to the finished line, and whether it worked.
     "CREATE TABLE IF NOT EXISTS voice_log (ts REAL NOT NULL, seconds REAL NOT NULL, ok INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS idx_voice_log_ts ON voice_log (ts)",
+    # One small row each time the program checks a service or a machine (2026-11-21): when, which one, which device, what state it was in and a plain note. This is what "when was it last
+    # checked" and a history of ups and downs need. Written when a state changes or now and then while it stays the same, never by a new probe. Names, states and times only.
+    "CREATE TABLE IF NOT EXISTS service_checks (ts REAL NOT NULL, service_id TEXT NOT NULL, device_id TEXT, state TEXT NOT NULL, note TEXT)",
+    "CREATE INDEX IF NOT EXISTS idx_service_checks_ts ON service_checks (ts)",
+    "CREATE INDEX IF NOT EXISTS idx_service_checks_service ON service_checks (service_id, ts)",
+    # One row per request a saved flow answered (Routing 5.0, routing_log.py): which model answered, every move between models, and the setup it used. Names, reasons and times only.
+    "CREATE TABLE IF NOT EXISTS routing_log (ts REAL NOT NULL, request_id TEXT, task TEXT NOT NULL, asked TEXT, version TEXT, how TEXT, flow TEXT, answered TEXT, result TEXT NOT NULL, "
+    "moves TEXT, rested TEXT, slow TEXT, test INTEGER NOT NULL DEFAULT 0)",
+    "CREATE INDEX IF NOT EXISTS idx_routing_log_counts ON routing_log (ts, test, task, how, answered, result, moves, rested)",
+    "CREATE TABLE IF NOT EXISTS routing_meta (since REAL NOT NULL)",          # when those rows began (no `ts` column on purpose: deleting old history never forgets it)
 )
 
 
@@ -53,8 +70,12 @@ def prepare(conn: sqlite3.Connection) -> None:
         log.warning(f"Speeds history: couldn't switch the file to WAL mode now ({e})")
     for sql in INDEX_SQL:
         conn.execute(sql)
+    conn.execute("INSERT INTO routing_meta (since) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM routing_meta)", (time.time(),))
     have = {r[1] for r in conn.execute("PRAGMA table_info(voice_log)")}
-    for col, kind in (("waited", "REAL"), ("spoke", "REAL"), ("audio", "REAL"), ("chars", "INTEGER")):     # (2026-10-23) per spoken line: seconds in the voice queue, seconds the engine spent on it,
+    for col, kind in (("waited", "REAL"), ("spoke", "REAL"), ("audio", "REAL"), ("chars", "INTEGER"),
+                      ("device_id", "TEXT"), ("device_name", "TEXT"), ("voice_model", "TEXT"), ("take", "TEXT"), ("facts_json", "TEXT"),
+                      ("mode", "TEXT"), ("first_chunk", "REAL"),
+                      ("voice", "TEXT"), ("words", "INTEGER"), ("result", "TEXT"), ("reason", "TEXT"), ("said", "TEXT"), ("new_voice", "INTEGER"), ("dry", "INTEGER"), ("who", "TEXT"), ("place", "TEXT")):     # (2026-12-03, the voice's Speeds page) the voice's name, the number of words (never the words), played / skipped / not_made, why not made (a key and the message the line got), the first line of its voice, times it ran dry; old rows stay NULL     # (2026-11-24) `mode`: standard (one finished clip) or stream (the Inworld-style stream); `first_chunk`: seconds from asking to the first sound (stream only). Old rows stay NULL = standard (streaming lines were never saved before)     # (2026-10-23) per spoken line: seconds in the voice queue, seconds the engine spent on it,
         if col not in have:                                                                                  # seconds of sound it made, characters in; an older file gets them, its old rows stay NULL
             try:
                 conn.execute(f"ALTER TABLE voice_log ADD COLUMN {col} {kind}")

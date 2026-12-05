@@ -17,8 +17,9 @@ import local_models as lm
 from tests.test_courier import env  # noqa: F401  (a running Courier with fake Ollama / LM Studio behind it)
 from tests.test_local_models import _sha, serve, store, svc  # noqa: F401
 
-pytestmark = pytest.mark.asyncio
-MB = 1024 * 1024
+from scratch_space import FAKE_MB as MB  # noqa: E402  (a stand-in "MB" of 1 KB: fake models stay small, see small_fake_models)
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("small_fake_models")]
 EXE = "llama-server.exe" if os.name == "nt" else "llama-server"
 ZIP = io.BytesIO()
 with zipfile.ZipFile(ZIP, "w") as _z:
@@ -28,10 +29,8 @@ ERR_DEAD_END = "It will download automatically whenever you install your first m
 
 
 def gguf(path: Path, mb: int = 60) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "wb") as f:
-        f.truncate(mb * MB)
-    return path
+    from scratch_space import sized_file
+    return sized_file(path, mb * MB)          # (sparse: takes almost no disk room, scratch_space.py)
 
 
 @pytest.fixture
@@ -111,7 +110,7 @@ class TestCourierLoadFetchesTheEngine:
         assert status == 502
         rep = await env.call("GET", "/courier/v1/report?fresh=1")
         m = next(m for m in llama(rep)["models"] if m["id"] == mid)
-        assert m["state"] == "error" and "answered 404" in m["error"] and m["loaded"] is False
+        assert m["state"] == "error" and "answered `404`" in m["error"] and m["loaded"] is False
         async with serve({"engine.zip": release}) as (base, _):                    # Try again, now that it is there
             monkeypatch.setattr(lm, "_RELEASE_URL", base + "/{name}")
             await env.call("POST", "/courier/v1/programs/llamacpp/models/load", {"model": mid, "wait": True})
@@ -129,7 +128,7 @@ class TestCourierLoadFetchesTheEngine:
         rep = await env.call("GET", "/courier/v1/report?fresh=1")
         err = next(m for m in llama(rep)["models"] if m["id"] == mid)["error"]
         # the download fix (2026-10-23): a connection that cannot be made says what could not be reached, and only then says to check the internet
-        assert err.startswith("Couldn't download the engine software on this device.") and "Couldn't connect to github.com." in err and "Check the internet connection" in err, err
+        assert err.startswith("Download failed · Couldn't download the engine software on `this device`:") and "couldn't connect to github.com." in err and "internet connection" in err, err
 
     async def test_cancel_stops_the_engine_download_and_leaves_the_row_ready_to_load_again(self, env, release, monkeypatch):
         mid = await add_found(env)
@@ -219,7 +218,7 @@ class TestGamingPcsOwnLocalModelsDoTheSame:
             monkeypatch.setattr(lm, "_RELEASE_URL", base + "/{name}")
             s = await svc.start(m.id)
             await s.ready.wait()
-        assert s.state == "failed" and "answered 404" in s.message
+        assert s.state == "failed" and "answered `404`" in s.message
         async with serve({"engine.zip": release}) as (base, _):
             monkeypatch.setattr(lm, "_RELEASE_URL", base + "/{name}")
             s = await svc.start(m.id)
@@ -257,8 +256,8 @@ class TestEngineFailureWordingMatchesTheButton:
             monkeypatch.setattr(lm, "_RELEASE_URL", base + "/{name}")
             s = await svc.start(m.id)
             await s.ready.wait()
-        assert s.state == "failed" and "didn't pass its safety check" in s.message and s.message.endswith("Press Try again to start it again.")
+        assert s.state == "failed" and "was damaged during download" in s.message and s.message.endswith("Press **Try again** to start again.")
         assert "Hit Download" not in s.message
 
     def test_a_catalog_download_keeps_the_hit_download_wording(self):
-        assert "Press Download to start it again." in Path(lm.__file__).read_text(encoding="utf-8")
+        assert "Press **Download** to start again." in Path(lm.__file__).read_text(encoding="utf-8")

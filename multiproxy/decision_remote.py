@@ -80,14 +80,14 @@ class RemoteDecisionEngine:
         """Why a decision can't go there, in plain words that name the device."""
         pc, r, b = self.pc, self._remote(), self.block()
         if r is None:
-            return f"The local decision model is set to run on {pc}, but {pc} isn't in your list of devices anymore. Choose where it runs again."
+            return f"Device removed · Set to `{pc}`, which isn't in your list anymore. Choose where it runs again."
         if not self.reachable():
-            return f"The local decision model runs on {pc}, which isn't answering. It may be asleep or turned off."
+            return f"Can't reach {pc} · Runs on `{pc}`, which isn't answering. It may be asleep or turned off."
         if not self.has_support():
-            return f"{pc} has an older MultiProxy Courier that can't run the local decision model."
+            return f"Courier needs update · `{pc}`'s Courier is too old to run the local decision model."
         if not b.get("installed"):
-            return f"The local decision model isn't installed on {pc}."
-        return f"The local decision model isn't running on {pc}."
+            return f"Model not installed · The local decision model isn't installed on `{pc}`."
+        return f"Model not running · The local decision model isn't running on `{pc}`."
 
     def limit_seconds(self) -> float:
         """The waiting limit: the player's setting, else the usual for where it runs on that device (it knows: graphics card or system memory)."""
@@ -136,7 +136,7 @@ class RemoteDecisionEngine:
             raise de.DecisionTooSlow(limit)
         except (aiohttp.ClientError, OSError) as e:
             self.log(f"The decision relay to {self.pc} failed: {e.__class__.__name__}")
-            raise de.DecisionNotReady(f"The local decision model runs on {self.pc}, but it stopped answering. It might be asleep or turned off.")
+            raise de.DecisionNotReady(f"Stopped answering · Local decision model on `{self.pc}` stopped answering—it may be asleep or off.")
         finally:
             self.waiting -= 1
         wall = (time.perf_counter() - t0) * 1000
@@ -253,7 +253,7 @@ class DecisionRemote:
     def start_install(self, pc: str, source: str = "gaming-pc", runner_only: bool = False) -> RemoteInstall:
         r = self.remotes._courier(pc)
         if source not in ("gaming-pc", "that-pc"):
-            raise de.DecisionError(400, "Unknown way to get the files.")
+            raise de.DecisionError(400, "Unknown download option · MultiProxy didn't recognize that way to get the files.")
         live = self.jobs.get(r.id)
         if live and live.state == "running":
             return live
@@ -310,7 +310,7 @@ class DecisionRemote:
         except (de.DecisionError, LocalModelError) as e:
             job.state, job.error = "error", self._name_the_pc(de.plain_install_error(e.message), r.label)
         except Exception as e:
-            job.state, job.error = "error", f"Setting up the local decision model on {r.label} stopped ({getattr(e, 'message', e.__class__.__name__)})."
+            job.state, job.error = "error", f"Setup stopped · Setting up the local decision model on `{r.label}` stopped ({getattr(e, 'message', e.__class__.__name__)})."
             self.log(f"The decision model install on {r.label} failed: {e.__class__.__name__}: {e}")
         if job.state == "error":
             self.log(f"The decision model install on {r.label} failed: {job.error}")
@@ -388,8 +388,8 @@ class DecisionRemote:
         need_here = self.store.missing_bytes([s for s, _ in wanted])
         free_here = self._gaming_free()
         if need_here and free_here is not None and free_here < need_here + file_transfer.SPACE_MARGIN_BYTES:
-            raise de.DecisionError(507, f"This device doesn't have room for the decision model's files. They need {gb(need_here)}, but only {gb(free_here)} is free. "
-                                        f"You can let {r.label} download them itself instead.")
+            raise de.DecisionError(507, f"Not enough disk space · Needs {gb(need_here)}, and only {gb(free_here)} is free here. "
+                                        f"Let `{r.label}` download the files itself instead.")
         role_of = {s.name: role for s, role in wanted}
         if need_here:
             job.total, job.done = need_here, 0
@@ -437,13 +437,13 @@ class DecisionRemote:
             if inst.get("state") == "done" or (inst.get("state") is None and st.get("ready")):
                 break
             if inst.get("state") in ("error", "cancelled"):
-                raise de.DecisionError(502, inst.get("error") or f"The local decision model didn't install on {r.label}.")
+                raise de.DecisionError(502, inst.get("error") or f"Install failed · The local decision model didn't install on `{r.label}`.")
             await asyncio.sleep(1.0)
 
     # ---- the rest of the engine's actions, on that device -------------------------------------------------------------------------------------
     async def act(self, pc: str, action: str) -> dict:
         if action not in ("start", "stop", "restart", "uninstall", "cancel"):
-            raise de.DecisionError(400, "Unknown action.")
+            raise de.DecisionError(400, "Unknown action · MultiProxy didn't recognize that action.")
         r = self.remotes._courier(pc)
         try:
             if action in ("start", "restart"):

@@ -405,7 +405,7 @@ class TestCourier:
         import courier
         src = open(courier.__file__, encoding="utf-8").read()
         assert 'add_get("/courier/v1/programs/{program}/engine"' in src and 'add_post("/courier/v1/programs/{program}/engine"' in src
-        assert "Didn't recognize that command." in src.split("async def _h_engine_post")[1].split("async def _h_settings")[0]
+        assert "Command not recognized · MultiProxy didn't recognize that command." in src.split("async def _h_engine_post")[1].split("async def _h_settings")[0]
 
 
 def test_the_courier_package_carries_the_new_module():

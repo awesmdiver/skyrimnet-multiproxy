@@ -17,11 +17,12 @@ from pathlib import Path
 from aiohttp import web
 
 HERE = Path(__file__).resolve().parent
-LOG = HERE / "multiproxy.log"
+LOG = HERE / "logs" / "multiproxy.log"
 STARTS = HERE / "starts.txt"
 
 
 def log(line: str) -> None:
+    LOG.parent.mkdir(exist_ok=True)
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(line + "\n")
 

@@ -1,54 +1,110 @@
-"""The Quick Test tab as a list of collapsible test sections (2026-10-05): "Try a provider" (the chat test, open) and "Try a Quick decision" (the Jev test, closed).
+"""The Quick Test tab as three cards (2026-11-24), as in design/mockup-quick-test-page.html: "Try a provider", "Try a Quick decision" and "Check it like SkyrimNet".
 
-Each test's body is plain markup in the pane (inside `#qsBodies`, hidden until built); `QS_SECTIONS` below is the list the tab walks. Each entry has a title, an id, whether it starts
-open, and `body()`, the function that gives the element to show. Closing a section only hides it (the markup stays), so a running test and its result survive closing and reopening.
-A section's open or closed choice is kept in this browser; a failed read uses the entry's own default.
+Each card has an accent heading (with a small line beside it when it has one), and on the right a fold called "How this test works" that holds the card's steps in the app's shared steps
+look (`mpSteps`). The fold is open the first time the person sees the tab and folded after that; their own click wins (the shared fold rule, `mpFoldOpen`). Each test's body is plain
+markup in the pane (inside `#qsBodies`, hidden until built); `QS_SECTIONS` below is the list the tab walks: an id, a title, an optional small line, the steps and `body()`, the function
+that gives the element to show. The body is moved, not copied, so every control keeps its id and state.
 
-To add a quick test: put its markup in a `<div id="qsBody-<id>">` inside `#qsBodies` (multiproxy.py's Quick Test pane) and add one line to `QS_SECTIONS`.
+To add a quick test: put its markup in a `<div id="qsBody-<id>">` inside `#qsBodies` (multiproxy.py's Quick Test pane) and add one entry to `QS_SECTIONS`.
+
+Shared look for the three tests' contents (qc-*): the cards, a row of pickers, two panes side by side (stacked under 860 px), a pane header with small tags, the empty line, and
+the amber/faded counts of a table. Theme variables only.
 """
 
 CSS = r"""
-  /* Quick Test sections (2026-10-05) -- qs-* classes; the chevron is the Overview's own */
-  .qs-sec { background:var(--panel); border-radius:8px; margin:16px 0; border:1px solid var(--line) }
-  .qs-sec > summary { cursor:pointer; list-style:none; padding:14px 20px; font-size:1rem; font-weight:600; color:var(--text); border-radius:8px }
-  .qs-sec > summary::-webkit-details-marker { display:none }
-  .qs-sec > summary::before { content:''; display:inline-block; width:6px; height:6px; margin:0 11px 2px 2px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); transform:rotate(-45deg); transition:transform 0.15s }
-  .qs-sec[open] > summary::before { transform:rotate(45deg) }
-  .qs-sec > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
-  .qs-body { padding:0 20px 20px }
-  .qs-body > .card, .qs-body > div > .card { border:0; padding:0; margin:0; background:transparent }
+  /* Quick Test cards (2026-11-24) -- qc-* classes; the steps card is the shared mp-card */
+  .qc-card { background:var(--panel); border:1px solid var(--line); border-radius:10px; margin:0 0 14px; overflow:hidden }
+  .qc-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--line) }
+  .qc-title { color:var(--accent-text); font-size:0.74rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase }
+  .qc-sub { color:var(--muted); font-size:0.84rem; font-weight:400; letter-spacing:0; text-transform:none; margin-left:10px }
+  .qc-fold { background:transparent; border:0; padding:2px 4px; color:var(--soft); font:inherit; font-size:0.85rem; cursor:pointer; border-radius:6px }
+  .qc-fold::before { content:"\25B8"; color:var(--muted); margin-right:7px }
+  .qc-fold[aria-expanded="true"]::before { content:"\25BE" }
+  .qc-fold:hover { color:var(--text) }
+  .qc-fold:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  .qc-steps { padding:12px 16px 0 }
+  .qc-steps .mp-card { margin:0 }
+  .qc-body { padding:14px 16px }
+  .qc-row { display:grid; gap:10px; margin-bottom:14px }
+  .qc-row.r3 { grid-template-columns:1fr 1fr 1.4fr }
+  .qc-row.r2 { grid-template-columns:1fr 1.4fr }
+  .qc-row select, .qc-row input { width:100%; min-width:0; font-family:system-ui,sans-serif; font-size:0.86rem }
+  .qc-lab { font-size:0.78rem; color:var(--muted); margin:0 0 4px; display:block }
+  .qc-line { color:var(--muted); font-size:0.84rem; margin:-8px 0 12px }
+  .qc-split { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 0.85fr); gap:14px; align-items:stretch }
+  .qc-pane { display:flex; flex-direction:column; gap:10px; padding:14px; border-radius:9px; background:var(--bg); border:1px solid var(--line); min-width:0 }
+  .qc-pane .qt-field { margin:0 }
+  .qc-pane textarea { width:100%; box-sizing:border-box }
+  .qc-pane details > summary { cursor:pointer; color:var(--soft); font-size:0.85rem }
+  .qc-pane details[open] > summary { margin-bottom:8px }
+  .qc-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+  .qc-rh { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; color:var(--muted); font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase }
+  .qc-tags { display:inline-flex; gap:6px; flex-wrap:wrap; text-transform:none; letter-spacing:0; font-weight:400 }
+  .qc-tag { border:1px solid var(--line); border-radius:999px; padding:1px 9px; font-size:0.74rem; color:var(--soft); background:var(--panel) }
+  .qc-empty { color:var(--muted); font-style:italic; font-size:0.9rem }
+  .qc-out { min-height:2.4em; overflow-wrap:anywhere }
+  @media (max-width:860px) { .qc-row.r3, .qc-row.r2, .qc-split { grid-template-columns:1fr } }
 """
 
-JS = r"""// ---------------- Quick Test sections ----------------
-// One entry per quick test: id, title, whether it starts open, and the function that gives its body element.
+JS = r"""// ---------------- Quick Test cards ----------------
+// One entry per quick test: id, title, the small line beside it (or ''), the steps of its "How this test works" fold, and the function that gives its body element.
 const QS_SECTIONS = [
-  { id: 'provider', title: 'Try a provider', open: true, body: () => $('qsBody-provider') },
-  { id: 'decision', title: 'Try a Quick decision', open: false, body: () => $('qsBody-decision') },
-  { id: 'check', title: 'Check it like SkyrimNet', open: false, body: () => $('qsBody-check') },
+  { id: 'provider', title: 'Try a provider', sub: 'Try a provider before you play.', body: () => $('qsBody-provider'),
+    steps: ['Pick a provider and model.', 'Keep the sample scenario or pick another.', 'Press <b>Send</b>.', 'Read the reply beside the prompt. Type more under it to keep talking.'] },
+  { id: 'decision', title: 'Try a Quick decision', sub: '', body: () => $('qsBody-decision'),
+    steps: ['Pick who should answer.', 'Keep the sample scenario or pick another.', 'Press <b>Send</b>.', 'Read the answers beside the scene.'] },
+  { id: 'check', title: 'Check it like SkyrimNet', sub: '', body: () => $('qsBody-check'),
+    steps: ['Pick a model.', 'Press <b>Check it</b>. It takes about a minute and uses the model the way the game does.', 'Read the three lines. A green dot means the model can handle it.'] },
 ];
 
-function qsIsOpen(s) {
-  try {
-    const v = localStorage.getItem('qsOpen-' + s.id);
-    return v === '1' ? true : v === '0' ? false : s.open;
-  } catch (e) { return s.open; }
+// "Seen before" is kept in this browser: the fold opens the first time and is folded after that. A failed read counts as seen (folded).
+function qsSeen(id) { try { return localStorage.getItem('qsSeen-' + id) === '1'; } catch (e) { return true; } }
+function qsMarkSeen(id) { try { localStorage.setItem('qsSeen-' + id, '1'); } catch (e) {} }
+function qsFoldKey(id) { return 'qs-' + id; }
+const qsOpenAtStart = {};          // whether each fold opened by itself when the tab was built (the first visit)
+function qsFoldIsOpen(id) { return mpFoldOpen(qsFoldKey(id), !!qsOpenAtStart[id]); }
+
+function qsDrawFold(s) {
+  const open = qsFoldIsOpen(s.id), btn = $('qsFold-' + s.id), host = $('qsSteps-' + s.id);
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (host) { host.hidden = !open; host.innerHTML = open ? mpSteps(s.steps) : ''; }
 }
-function qsToggle(id, el) { try { localStorage.setItem('qsOpen-' + id, el.open ? '1' : '0'); } catch (e) {} }
+function qsFold(id) {
+  const s = QS_SECTIONS.find(x => x.id === id);
+  mpFoldUser[qsFoldKey(id)] = !qsFoldIsOpen(id);          // the person's own click wins from now on
+  qsMarkSeen(id);
+  qsDrawFold(s);
+}
 
 function qsBuild() {
   const host = $('qsList');
   if (!host || host.childElementCount) return;
   for (const s of QS_SECTIONS) {
-    const d = document.createElement('details');
-    d.className = 'qs-sec'; d.id = 'qs-' + s.id; d.open = qsIsOpen(s);
-    const sum = document.createElement('summary'); sum.textContent = s.title;
-    const body = document.createElement('div'); body.className = 'qs-body';
+    const card = document.createElement('div');
+    card.className = 'qc-card'; card.id = 'qs-' + s.id;
+    const head = document.createElement('div'); head.className = 'qc-head';
+    const title = document.createElement('span'); title.className = 'qc-title'; title.textContent = s.title;
+    if (s.sub) { const sub = document.createElement('span'); sub.className = 'qc-sub'; sub.textContent = s.sub; title.appendChild(sub); }
+    const fold = document.createElement('button');
+    fold.type = 'button'; fold.className = 'qc-fold'; fold.id = 'qsFold-' + s.id; fold.textContent = 'How this test works';
+    fold.setAttribute('aria-expanded', 'false');
+    fold.addEventListener('click', () => qsFold(s.id));
+    head.append(title, fold);
+    const steps = document.createElement('div'); steps.className = 'qc-steps'; steps.id = 'qsSteps-' + s.id; steps.hidden = true;
+    const body = document.createElement('div'); body.className = 'qc-body';
     body.appendChild(s.body());                      // moved, not copied: every control keeps its id and its state
-    d.append(sum, body);
-    d.addEventListener('toggle', () => qsToggle(s.id, d));
-    host.appendChild(d);
+    card.append(head, steps, body);
+    host.appendChild(card);
+    qsOpenAtStart[s.id] = !qsSeen(s.id);
+    qsDrawFold(s);
+    qsMarkSeen(s.id);                                // shown once: from the next visit on the fold starts folded
   }
   $('qsBodies').remove();
 }
 qsBuild();
+"""
+
+# The shared "Jump to" row (jump_ui.py) over the three cards. Spliced after jump_ui.JUMP_JS, because the cards' script above runs before the row's script exists. A card's heading is a
+# span (not an h3, so jumpIds would not find it): the links take each card's own title from QS_SECTIONS, the same words the heading shows.
+JUMP_JS = r"""jumpRegister('qsJump', 'paneQuick', () => QS_SECTIONS.map(s => ['qs-' + s.id, s.title]).filter(l => $(l[0])), {});
 """

@@ -1,4 +1,4 @@
-"""Check it like SkyrimNet (2026-10-25): a third section on the Quick Test tab, as in design/mockup-listening-top-3.html (section 2). Plain strings spliced into
+"""Check it like SkyrimNet (2026-10-25): the third card on the Quick Test tab (as laid out in design/mockup-quick-test-page.html, 2026-11-24). Plain strings spliced into
 multiproxy.py's page. Everything the server sent goes in with textContent, never as markup.
 
 The check runs only on the button. The page asks the server for one part at a time ("one", "busy", "actions") and fills each line as it lands, so a person sees
@@ -7,8 +7,6 @@ progress without a bar the server could not honestly fill. A key or payment prob
 
 CSS = r"""
   /* Check it like SkyrimNet (2026-10-25) -- ck-* classes; the steps box, labels and muted lines are the page's own */
-  .ck-pick { display:grid; grid-template-columns:1fr 1.4fr; gap:8px; margin-top:10px }
-  .ck-pick select { width:100%; font-family:system-ui,sans-serif; font-size:0.85rem }
   .ck-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
   .ck-table { margin-top:14px; font-size:0.9rem }
   .ck-head, .ck-line { display:grid; grid-template-columns:26% 1fr 1.2fr; gap:12px; padding:7px 0; border-bottom:1px solid var(--line) }
@@ -16,30 +14,35 @@ CSS = r"""
   .ck-line .what { color:var(--soft) }
   .ck-line .num, .ck-head .num { text-align:right; color:var(--soft) }
   .ck-dec .ck-head, .ck-dec .ck-line { grid-template-columns:42% 1fr 5rem 5rem }
-  .ck-own .ck-head, .ck-own .ck-line { grid-template-columns:1.4fr repeat(5, 1fr) }
-  .ck-own .num { text-align:right }
   .ck-state { display:flex; align-items:center; gap:8px; overflow-wrap:anywhere }
   .ck-state .dot { flex:none }
   .ck-warn { color:var(--warn) }
   .ck-sub { margin:18px 0 0; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted) }
-  @media (max-width:700px) { .ck-head { display:none } .ck-line, .ck-dec .ck-line, .ck-own .ck-line { grid-template-columns:1fr } .ck-line .num { text-align:left } }
+  /* "From your own play": its own panel, a tinted header strip, right-aligned figures; a count above zero is amber, a zero is faded; the first five jobs, the rest behind a button */
+  .ck-panel { margin-top:14px; border-radius:9px; background:var(--bg); border:1px solid var(--line); overflow:hidden }
+  .ck-panel-t { padding:9px 14px; font-size:0.7rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line) }
+  .ck-own { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+  .ck-own th { background:var(--panel); color:var(--muted); font-size:0.7rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; padding:8px 14px; text-align:left; border-bottom:1px solid var(--line) }
+  .ck-own td { padding:9px 14px; border-bottom:1px solid var(--line); font-size:0.86rem; overflow-wrap:anywhere }
+  .ck-own th.num, .ck-own td.num { text-align:right }
+  .ck-own tbody tr:hover td { background:color-mix(in srgb, var(--text) 4%, transparent) }
+  .ck-own td.ck-zero { color:var(--muted); opacity:0.55 }
+  .ck-own td.ck-amber { color:var(--warn-text); font-weight:600 }
+  .ck-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 14px; background:var(--panel); color:var(--muted); font-size:0.8rem }
+  .ck-foot[hidden] { display:none }
+  .ck-foot button { padding:5px 12px }
+  @media (max-width:700px) { .ck-head { display:none } .ck-line, .ck-dec .ck-line { grid-template-columns:1fr } .ck-line .num { text-align:left } .ck-own { display:block; overflow-x:auto } }
 """
 
 PANE_HTML = """
-  <div class="card" id="ckCard">
-    <div class="su-box" data-sh-static="quick-test-check"><h4>Start here</h4><ol class="su-steps">
-      <li>Pick a model.</li>
-      <li>Press Check it. It takes about a minute and uses the model the way the game does.</li>
-      <li>Read the three lines. A green dot means the model can handle it.</li>
-    </ol></div>
-    <div class="ck-pick">
-      <select id="ckProvider" onchange="ckFillModels()"></select>
-      <select id="ckModel"></select>
+    <div class="qc-row r2" style="grid-template-columns:1fr 1fr">
+      <div><label class="qc-lab" for="ckProvider">Provider</label><select id="ckProvider" onchange="ckFillModels()"></select></div>
+      <div><label class="qc-lab" for="ckModel">Model</label><select id="ckModel"></select></div>
     </div>
-    <div class="purpose-hint" id="ckCost" style="margin-top:10px"></div>
+    <div class="purpose-hint" id="ckCost"></div>
     <div class="ck-buttons">
       <button onclick="ckRun()" id="ckBtn">Check it</button>
-      <button onclick="ckRunDecision()" id="ckDecBtn" hidden>Check my decision model</button>
+      <button class="ghost" onclick="ckRunDecision()" id="ckDecBtn" hidden>Check my decision model</button>
     </div>
     <div class="ck-table" id="ckTable" hidden>
       <div class="ck-head"><span>What was checked</span><span>Result</span><span class="num">Numbers</span></div>
@@ -56,18 +59,19 @@ PANE_HTML = """
       <div class="ck-warn" id="ckDecError" style="margin-top:10px" hidden></div>
       <div class="purpose-hint" style="margin-top:10px">The expected answers are built in. A warning appears if the model gives a different answer.</div>
     </div>
-    <div id="ckOwn" hidden>
-      <h4 class="ck-sub">From your own play (last 7 days)</h4>
-      <div class="ck-table ck-own">
-        <div class="ck-head"><span>Job</span><span class="num">Replies</span><span class="num">Fine</span><span class="num">Repaired</span><span class="num">Asked again</span><span class="num">Longest wait in line</span></div>
-        <div id="ckOwnLines"></div>
-      </div>
+    <div class="ck-panel" id="ckOwn" hidden>
+      <div class="ck-panel-t">From your own play (last 7 days)</div>
+      <table class="ck-own">
+        <thead><tr><th>Job</th><th class="num">Replies</th><th class="num">Fine</th><th class="num">Repaired</th><th class="num">Asked again</th><th class="num">Longest wait in line</th></tr></thead>
+        <tbody id="ckOwnLines"></tbody>
+      </table>
+      <div class="ck-foot" id="ckOwnFoot" hidden><span id="ckOwnCount"></span><button class="ghost" id="ckOwnMore" onclick="ckToggleOwn()"></button></div>
     </div>
-  </div>
 """
 
 JS = r"""// ---------------- Check it like SkyrimNet ----------------
-let ckData = null, ckBusy = false, ckRunId = 0;
+let ckData = null, ckBusy = false, ckRunId = 0, ckOwnAll = false;
+const CK_OWN_TOP = 5;          // the jobs shown before "Show all"
 const CK_PARTS = [['one', 'One at a time'], ['busy', 'A busy room (6 at once)'], ['actions', 'Actions (10 sample commands)']];
 
 function ckEl(tag, cls, text) {
@@ -82,7 +86,7 @@ function ckMs(s) { return s < 1 ? Math.round(s * 1000) + ' ms' : s.toFixed(1) + 
 // The model picker is Quick Test's own list: the providers that can answer now, and the chat models each one offers.
 function ckFillProviders() {
   const sel = $('ckProvider'), keep = sel.value;
-  const list = PROVIDERS.filter(usable);
+  const list = PROVIDERS.filter(chatUsable);
   sel.replaceChildren();
   if (!list.length) {
     const o = document.createElement('option'); o.value = ''; o.textContent = 'No providers set up yet. Go to the Providers tab to add one first.'; sel.appendChild(o);
@@ -97,7 +101,7 @@ function ckFillModels() {
   const p = byId($('ckProvider').value), sel = $('ckModel'), keep = sel.value;
   sel.replaceChildren();
   if (!p) { sel.disabled = true; $('ckBtn').disabled = true; return; }
-  for (const [mid, name] of p.models.filter(([mid]) => !(p.kinds && p.kinds[mid]) || p.kinds[mid].includes('Chat'))) {
+  for (const [mid, name] of chatModels(p)) {
     const o = document.createElement('option'); o.value = mid; o.textContent = name; sel.appendChild(o);
   }
   sel.disabled = !sel.options.length;
@@ -109,26 +113,43 @@ async function ckOpened() {
   if (ckBusy) return;
   ckFillProviders();
   try { ckData = await (await fetch('/quicktest/check/options')).json(); } catch (e) { return; }
-  $('ckCost').textContent = 'A check sends about 20 short requests to your chosen model. For paid models, these count against your account.';
+  $('ckCost').textContent = 'A check sends about 20 short requests to your chosen model.';
   $('ckDecBtn').hidden = !ckData.decision;
-  const lines = $('ckOwnLines'); lines.replaceChildren();
-  for (const a of ckData.own || []) {
-    const row = ckEl('div', 'ck-line');
-    row.append(ckEl('span', 'what', a.job), ckEl('span', 'num', String(a.replies)), ckEl('span', 'num', String(a.fine)), ckEl('span', 'num', String(a.repaired)),
-               ckEl('span', 'num', String(a.asked_again)), ckEl('span', 'num', a.longest_wait === null ? '-' : ckSecs(a.longest_wait)));
-    lines.appendChild(row);
-  }
-  $('ckOwn').hidden = !(ckData.own || []).length;
+  ckDrawOwn();
 }
 
+// "From your own play": a table of jobs, the first five and a footer with a button for the rest. A count above zero in Repaired or Asked again is amber, a zero is faded.
+function ckCell(cls, text) { const td = ckEl('td', cls, text); return td; }
+function ckCount(n) { return ckCell('num ' + (n > 0 ? 'ck-amber' : 'ck-zero'), String(n)); }
+function ckDrawOwn() {
+  const rows = (ckData && ckData.own) || [], body = $('ckOwnLines'), foot = $('ckOwnFoot');
+  body.replaceChildren();
+  const shown = ckOwnAll ? rows : rows.slice(0, CK_OWN_TOP);
+  for (const a of shown) {
+    const tr = document.createElement('tr');
+    tr.append(ckCell('what', a.job), ckCell('num', String(a.replies)), ckCell('num', String(a.fine)), ckCount(a.repaired), ckCount(a.asked_again),
+              ckCell('num', a.longest_wait === null ? '-' : ckSecs(a.longest_wait)));
+    body.appendChild(tr);
+  }
+  $('ckOwn').hidden = !rows.length;
+  foot.hidden = rows.length <= CK_OWN_TOP;
+  if (!foot.hidden) {
+    $('ckOwnCount').textContent = ckOwnAll ? 'Showing all ' + rows.length + ' jobs' : 'Showing the top ' + CK_OWN_TOP + ' of ' + rows.length + ' jobs';
+    $('ckOwnMore').textContent = ckOwnAll ? 'Show fewer' : 'Show all ' + rows.length + ' jobs';
+  }
+}
+function ckToggleOwn() { ckOwnAll = !ckOwnAll; ckDrawOwn(); }
+
 // One result line: a dot, then the words. A green line says "Fine"; anything else is the warning line (amber text with the warning sign).
+// Words in a row: "Lead-in · details" draws its lead-in in bold (steps_ui.py mpWarnText), anything else as plain text.
+function ckWords(el, text) { const s = String(text); const sign = s.indexOf('⚠️ ') === 0 ? '⚠️ ' : ''; const t = s.slice(sign.length); if (t.indexOf(' · ') > 0) el.innerHTML = mpEsc(sign) + mpWarnText(t); else el.textContent = s; return el; }
 function ckLine(name, state, text, numbers) {
   const row = ckEl('div', 'ck-line');
   const s = ckEl('span', 'ck-state');
   if (state === null) {
     s.append(ckEl('span', 'dot off'), ckEl('span', '', text));
   } else {
-    s.append(ckEl('span', 'dot ' + ({green: 'ok', amber: 'warn', red: 'bad'}[state])), ckEl('span', state === 'green' ? '' : 'ck-warn', (state === 'green' ? '' : '⚠️ ') + text));
+    s.append(ckEl('span', 'dot ' + ({green: 'ok', amber: 'warn', red: 'bad'}[state])), state === 'green' ? ckEl('span', '', text) : ckWords(ckEl('span', 'ck-warn'), '⚠️ ' + text));
   }
   row.append(ckEl('span', 'what', name), s, ckEl('span', 'num', numbers || ''));
   return row;
@@ -147,7 +168,7 @@ function ckPartWords(part, r) {
     const slow = r.slowest !== null && r.slowest > ckData.slow;
     return [r.state === 'green' ? 'Fine' : r.state === 'red' ? 'None answered' : slow ? 'Slow when busy' : 'Some failed to answer', bits.join(', ')];
   }
-  return [r.state === 'green' ? 'Fine' : r.usable + ' of ' + r.total + ' were usable',
+  return [r.state === 'green' ? 'Fine' : 'Some answers unusable · ' + r.usable + ' of ' + r.total + ' were usable.',
           r.repaired ? r.repaired + ' needed repair' : (r.state === 'green' ? '' : r.total - r.usable + ' were unusable')];
 }
 
@@ -171,16 +192,16 @@ async function ckRun() {
         body: JSON.stringify({model: model, part: part}),
       });
       r = await resp.json();
-      if (!resp.ok) r = {error: (r.error && r.error.message) || 'Something went wrong', total: 0, state: null};
+      if (!resp.ok) r = {error: (r.error && r.error.message) || 'Check stopped · Something went wrong.', total: 0, state: null};
     } catch (e) { r = {error: e.message, total: 0, state: null}; }
     if (run !== ckRunId) return;
     if (r.stopped) { stopped = r.stopped; pending.remove(); break; }
-    if (!r.total || r.state === null) { pending.remove(); stopped = r.error || 'The model did not answer.'; break; }
+    if (!r.total || r.state === null) { pending.remove(); stopped = r.error || 'Check stopped · The model didn\'t answer.'; break; }
     const [words, nums] = ckPartWords(part, r);
     pending.replaceWith(ckLine(name, r.state, words, nums));
     if (r.error) { stopped = r.error; }
   }
-  if (stopped) { $('ckStopped').textContent = '⚠️ The check stopped. ' + stopped; $('ckStopped').hidden = false; }
+  if (stopped) { $('ckStopped').innerHTML = mpWarn(stopped.indexOf(' · ') > 0 ? stopped : 'Check stopped · The check stopped: ' + stopped.replace(/[.\s]+$/, '') + '.', { tag: 'span' }); $('ckStopped').hidden = false; }          // (words with their own lead-in keep it)
   ckBusy = false; $('ckBtn').disabled = false; $('ckDecBtn').disabled = false; $('ckBtn').textContent = 'Check it';
   ckOpened();
 }
@@ -196,7 +217,7 @@ async function ckRunDecision() {
       method: 'POST', headers: {'Content-Type': 'application/json', 'X-MultiProxy-Quick-Test': '1', 'X-MultiProxy': '1'}, body: '{}',
     });
     r = await resp.json();
-    if (!resp.ok) r = {ok: false, error: (r.error && r.error.message) || 'Something went wrong'};
+    if (!resp.ok) r = {ok: false, error: (r.error && r.error.message) || 'Something went wrong · Something went wrong.'};
   } catch (e) { r = {ok: false, error: e.message}; }
   if (r.ok) {
     for (const d of r.rows) {
@@ -207,13 +228,13 @@ async function ckRunDecision() {
       } else if (d.as_expected) {
         s.append(ckEl('span', '', d.answer));
       } else {
-        s.append(ckEl('span', 'dot warn'), ckEl('span', 'ck-warn', '⚠️ ' + d.answer));
+        s.append(ckEl('span', 'dot warn'), ckEl('span', 'ck-warn', '⚠️ '), ckWords(ckEl('span', 'ck-warn'), 'Unexpected answer · ' + d.answer));
       }
       row.append(ckEl('span', 'what', d.name), s, ckEl('span', 'num', d.confidence === null ? '-' : Math.round(d.confidence * 100) + '%'), ckEl('span', 'num', ckMs(d.seconds)));
       lines.appendChild(row);
     }
   } else {
-    $('ckDecError').textContent = '⚠️ ' + r.error; $('ckDecError').hidden = false;
+    $('ckDecError').innerHTML = mpWarn(String(r.error).indexOf(' · ') > 0 ? r.error : 'Decision check failed · ' + r.error, { tag: 'span' }); $('ckDecError').hidden = false;
   }
   ckBusy = false; $('ckBtn').disabled = false; $('ckDecBtn').disabled = false; $('ckDecBtn').textContent = 'Check my decision model';
 }

@@ -26,6 +26,7 @@ ZIP_NAME = "MultiProxy-Courier.zip"
 # script and the release signer all read it.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import courier_files
+import packed_files
 
 STAMP_NAME = courier_files.STAMP_NAME
 PROGRAM_FILES = courier_files.program()
@@ -40,7 +41,7 @@ def collect() -> list[tuple[Path, str]]:
     entries += [(ROOT / "courier" / f, f) for f in SETUP_FILES]
     entries += [(ROOT / src, dest) for dest, src in DATA_FILES.items()]
     for path, name in entries:
-        if name in NEVER or name.endswith(".tmp") or "claude" in Path(name).parts[:-1]:
+        if name in NEVER or name.endswith(".tmp") or "claude" in Path(name).parts[:-1] or packed_files.is_compiled(name):
             raise SystemExit(f"Refusing to package {name}: it must never be published.")
         if not path.is_file():
             raise SystemExit(f"Can't build the package: {path} is missing.")
@@ -77,7 +78,15 @@ def build(out: Path) -> list[str]:
                 info.external_attr = (0o755 & 0xFFFF) << 16          # keep the scripts runnable on Linux
             z.writestr(info, _normalize(name, path.read_bytes()))
         z.writestr(STAMP_NAME, build_stamp() + "\n")
-    return [name for _, name in entries] + [STAMP_NAME]
+    names = [name for _, name in entries] + [STAMP_NAME]
+    with zipfile.ZipFile(out) as z:
+        inside = z.namelist()
+    try:
+        packed_files.check_names(inside, names, f"The package {out.name}")
+    except packed_files.Refused as e:
+        out.unlink()
+        raise SystemExit(str(e))
+    return names
 
 
 def main() -> int:

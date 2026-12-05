@@ -506,7 +506,8 @@ class Tray:
         self.courier.new_code()
 
     def do_open_log(self) -> None:
-        os.startfile(str(self.config_dir))          # noqa: the log folder opens in Explorer
+        import courier
+        os.startfile(str(courier.courier_log_path(self.config_dir, create=True).parent))          # noqa: the `logs` folder opens in Explorer, not the Courier's own folder
 
     def do_quit(self) -> None:
         if self.loop and self.stop:

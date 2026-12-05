@@ -181,14 +181,14 @@ class TestOutOfRoomRetries:
     async def test_if_that_fails_too_the_error_is_clean_and_there_are_no_more_tries(self, env):
         n0 = len(engine_requests(env))
         r, audio, text = await call(env.client, ["TL3 <|emotion:fear|>Stay close to me.", None, "en-us", 0.8, 0.8, 4294967295])
-        assert audio is None and vs.COULD_NOT_FINISH in text
+        assert audio is None and json.dumps(vs.COULD_NOT_FINISH) in text          # (the event's data is JSON: the lead-in's dot is written as \u00b7)
         assert len(engine_requests(env)) - n0 == 3
         assert env.engine.status()["ready"], "the engine itself is fine"
 
     async def test_a_line_with_no_tags_to_drop_fails_cleanly_after_the_seed_retry(self, env):
         n0 = len(engine_requests(env))
         r, audio, text = await call(env.client, ["TL3 Stay close to me.", None, "en-us", 0.8, 0.8, 4294967295])
-        assert audio is None and vs.COULD_NOT_FINISH in text and len(engine_requests(env)) - n0 == 2
+        assert audio is None and json.dumps(vs.COULD_NOT_FINISH) in text and len(engine_requests(env)) - n0 == 2
 
     async def test_a_normal_line_makes_one_engine_call(self, env):
         n0 = len(engine_requests(env))

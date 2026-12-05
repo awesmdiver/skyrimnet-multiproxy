@@ -15,7 +15,7 @@ WORDS = {
     "skipTurnOn": "Set up local models",
     "hover": "Models are switched off on this PC: Settings.",
     "overview": "Models off here",
-    "confirm": "These models are running: {names}. Turning this on will stop them.",
+    "confirm": "Running models will stop · These models are running: {names}. Turning this on stops them.",
     "confirmGo": "Turn off and stop them",
     "turnOn": "Turn on",
     "setMeUpNext": ["Open Other devices", "Add a PC", "Open Providers"],

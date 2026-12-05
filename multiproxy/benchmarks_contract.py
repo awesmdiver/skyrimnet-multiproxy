@@ -439,8 +439,15 @@ def sustained_verdict(samples: Iterable[tuple], duration_s: float = 300.0, ran: 
 
 # --- 10. Automated checks (reserved structure) --------------------------------------------------------------------------------------------------------------------------------
 
-def new_check(check_id: str, title: str, passed: int, total: int, failures: Optional[list] = None) -> dict:
-    """One entry of `checks[]`: each failure is `{"request_id": ..., "line": <what the model wrote>}`. The fixed test set is a later item."""
+def new_check(check_id: str, title: str, passed: int, total: int, failures: Optional[list] = None, signal: Optional[str] = None, tip: Optional[str] = None) -> dict:
+    """One entry of `checks[]`: each failure is `{"request_id": ..., "line": <what the model wrote>}`. `passed` is the replies that were right (for the v2 checks: the replies that did NOT do the thing).
+    `signal` is set only for the v2 behaviour checks: `found` (the screen shows how many replies did it: total - passed) or `passed` (the screen shows how many were right); `count` is that figure,
+    `tip` its one-line hover. An entry with a `signal` is shown on its own and never added into the passed-of-total of the others. A v1 entry has neither key, so its file is unchanged."""
     if passed > total or passed < 0:
         raise ValueError("passed must be between 0 and total")
-    return {"id": check_id, "title": title, "passed": passed, "total": total, "failures": list(failures or [])}
+    entry = {"id": check_id, "title": title, "passed": passed, "total": total, "failures": list(failures or [])}
+    if signal:
+        if signal not in ("found", "passed"):
+            raise ValueError("signal must be found or passed")
+        entry.update({"signal": signal, "count": total - passed if signal == "found" else passed, "tip": tip or ""})
+    return entry

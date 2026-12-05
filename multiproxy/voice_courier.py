@@ -14,6 +14,7 @@ Nothing here knows about MultiProxy's web app; `courier.py` only wires the route
 """
 import asyncio
 import base64
+import clips_cache
 import json
 import time
 from pathlib import Path
@@ -24,10 +25,14 @@ from aiohttp import web
 import file_transfer
 from local_models import LocalModelError
 from voice_downloads import DownloadStore, FileSpec, Source
-from voice_engine import (DEFAULT_VOICE_MODEL, LICENSE_VERSION, EngineBusy, EngineRefusedBusy, EngineTokenLimit, VoiceEngine, VoiceEngineError, gb)
+from voice_engine import (DEFAULT_VOICE_MODEL, DIRECTIONS, LICENSE_VERSION, EngineBusy, EngineRefusedBusy, EngineTokenLimit, VoiceEngine, VoiceEngineError, WORDS_HEADER, WORDS_NOTE, gb)
 
-LICENSE_REQUIRED = "This device doesn't know you accepted the license yet. On your main device, press Next: Download again to send it."
+LICENSE_REQUIRED = "License not synced yet · This device hasn't received your license acceptance. On your main device, press Next: Download again."
 STABLE_STATES = ("ready", "stopped", "not_installed", "died", "error", "too_slow")
+SAMPLE_MIN_WORDS, SAMPLE_MAX_WORDS = 10, 40          # a Hear emotions sample line (the main device checks the same limits; a Courier does not trust it)
+SAMPLE_MAX_CLIP = 2 * 1024 * 1024                    # the made-up reference voice sent with a sample (the two that ship are about 0.5 MB each)
+SAMPLE_MAX_WORDS_CHARS = 2000                        # the words that clip says
+SAMPLE_MAX_BODY = 4 * 1024 * 1024                    # the whole request, base64 included
 STATUS_CACHE_SECONDS = 3.0           # the engine's status asks the graphics card for its memory use: not on every report
 
 
@@ -35,7 +40,7 @@ class NotCopiedYet(Source):
     """"Use what the main device sent": never fetches anything itself, so an install that is missing a file says so instead of going to the internet."""
 
     async def fetch(self, spec: FileSpec, dest: Path, on_bytes: Callable[[int], None]) -> None:
-        raise LocalModelError(409, f"{spec.name} hasn't been copied to this device yet. Start the install from your main device.")
+        raise LocalModelError(409, f"File not copied yet · `{spec.name}` isn't on this device yet. Start the install from your main device.")
 
 
 def _error_body(kind: str, message: str) -> dict:
@@ -47,10 +52,10 @@ def license_mismatch_text(sent: str, mine: str) -> str:
     own means the main device is (update MultiProxy there). Anything that cannot be compared points at this Courier: it is the one that said no."""
     try:
         if int(sent) < int(mine):
-            return "MultiProxy on your main device needs to be updated."
+            return "MultiProxy needs update · MultiProxy on your main device needs to be updated."
     except (TypeError, ValueError):
         pass
-    return "The Courier on this device needs an update."
+    return "Courier needs update · The Courier on this device needs an update."
 
 
 class CourierVoice:
@@ -116,13 +121,13 @@ class CourierVoice:
         model only after the license."""
         known = self._specs().get(str(spec.get("file", "")))
         if not known:
-            raise file_transfer.TransferError(400, "MultiProxy doesn't send files with that name.")
+            raise file_transfer.TransferError(400, "File name not allowed · MultiProxy doesn't send files with that name.")
         try:
             size = int(spec.get("size"))
         except (TypeError, ValueError):
             size = -1
         if size != known.size or str(spec.get("sha256", "")).lower() != known.sha256:
-            raise file_transfer.TransferError(400, "That isn't the file this version of MultiProxy needs for voices.")
+            raise file_transfer.TransferError(400, "Wrong voice file · That isn't the file this MultiProxy version needs for voices.")
         for key, vm in self.engine.catalog.items():             # a voice model's file (and the model that comes with it) waits for the license of THAT model
             names = (self.engine.model.name if key == self.engine.model_key else vm.file.name,) + tuple(f.name for f in vm.model_files()) + tuple(f.name for f in vm.extra_files())
             if known.name in names and not self.license_ok(key):
@@ -152,11 +157,11 @@ class CourierVoice:
     # ---- install and run (the engine manager's own actions) -----------------------------------------------------------------------
     def start_install(self, source: str = "kept", model: Optional[str] = None) -> dict:
         if source not in ("kept", "internet"):
-            raise VoiceEngineError(400, "Unknown way to get the files.")
+            raise VoiceEngineError(400, "Unknown download option · MultiProxy didn't recognize that way to get the files.")
         if model:
             self.engine.model_for(model)                          # a plain 400 for a voice we don't know
             if model != self.engine.model_key:
-                raise VoiceEngineError(409, "Choose that voice first.")      # (the Courier's route chooses it before it gets here)
+                raise VoiceEngineError(409, "Voice needed · Choose that voice first.")      # (the Courier's route chooses it before it gets here)
         if not self.license_ok():
             raise VoiceEngineError(403, LICENSE_REQUIRED)
         from voice_downloads import InternetSource
@@ -179,7 +184,8 @@ class CourierVoice:
             if base.get("state") in STABLE_STATES:               # a state that is still changing (starting, installing...) is never remembered
                 self._cache = (now, base)
         rec = self.license_record()
-        return {**base, "licenseAccepted": self.license_ok(), "licenseVersion": self.engine.vmodel.license_version, "licenseRecord": rec,
+        return {**base, "quickTest": True, "streamRelay": True, "inworldDoor": bool(self.engine.inworld_door), "streamingEntry": bool(self.engine.streaming_entry),          # (an older Courier has none of these: that is how the main device knows it cannot stream)
+                "licenseAccepted": self.license_ok(), "licenseVersion": self.engine.vmodel.license_version, "licenseRecord": rec,
                 "licenses": {k: self.license_ok(k) for k in self.engine.catalog}, "supportedModels": list(self.engine.catalog), "receiving": receiving or {}}
 
     # ---- a line, relayed -------------------------------------------------------------------------------------------------------------
@@ -189,37 +195,49 @@ class CourierVoice:
         try:
             body = await request.json()
         except ValueError:
-            return web.json_response(_error_body("error", "That wasn't a voice request."), status=400)
+            return web.json_response(_error_body("error", "Not a voice request · That wasn't a valid voice request."), status=400)
         text = str((body or {}).get("text") or "")
         if not text.strip():
-            return web.json_response(_error_body("error", "There was no text to speak."), status=400)
+            return web.json_response(_error_body("error", "No text to speak · Enter some text to speak first."), status=400)
         ref = None
         if body.get("ref_b64"):
             try:
                 ref = base64.b64decode(body["ref_b64"], validate=True)
             except Exception:
-                return web.json_response(_error_body("error", "The voice sample couldn't be read."), status=400)
+                return web.json_response(_error_body("error", "Couldn't read sample · The voice sample couldn't be read."), status=400)
+        exact = body.get("exact") if isinstance(body.get("exact"), dict) else None          # Quick Test's "Speak changes": the words (and direction) as written
+        test = body.get("test") is True          # a Quick Test line: it is never counted among this device's game lines or times
         t0 = time.time()
+        # streaming voice: the engine's own streamed answer is passed on piece by piece, as it is made. An engine that was not started with a streaming entry REFUSES a streamed request (500,
+        # "speech streaming requires a model configured with mode=streaming": measured on audio.cpp v0.9.6), so the line is then asked for the ordinary way and arrives as one WAV.
+        stream = body.get("stream") is True and bool(getattr(self.engine, "streaming_entry", False) or self.engine.second.active())
         try:
             async with self.engine.open_speech(text, ref, temperature=body.get("temperature"), seed=body.get("seed"), top_p=body.get("top_p"),
                                                busy_timeout_ms=body.get("busy_timeout_ms"), timeout=float(body.get("timeout") or 60),
-                                               voice=str(body["voice"]) if body.get("voice") else None) as r:
-                headers = {"Content-Type": "audio/wav"}
-                for k in ("X-AudioCPP-Wall-Ms", "X-AudioCPP-Audio-Duration-Ms", "X-AudioCPP-RTF"):
+                                               voice=str(body["voice"]) if body.get("voice") else None, guidance_scale=body.get("guidance_scale"), stream=stream,
+                                               **({"exact": exact} if exact is not None else {})) as r:
+                headers = {"Content-Type": (r.headers.get("Content-Type") or "audio/wav") if stream else "audio/wav"}
+                for k in ("X-AudioCPP-Wall-Ms", "X-AudioCPP-Audio-Duration-Ms", "X-AudioCPP-RTF", "X-Sample-Rate"):
                     if r.headers.get(k) is not None:
                         headers[k] = r.headers[k]
+                if WORDS_NOTE.get():
+                    headers[WORDS_HEADER] = WORDS_NOTE.get()          # (the main device's log entry for the line says it; an older main device ignores it)
                 resp = web.StreamResponse(status=200, headers=headers)
                 await resp.prepare(request)
-                async for chunk in r.content.iter_chunked(64 * 1024):
-                    await resp.write(chunk)
-                await resp.write_eof()
+                try:
+                    async for chunk in (r.content.iter_any() if stream else r.content.iter_chunked(64 * 1024)):
+                        await resp.write(chunk)
+                    await resp.write_eof()
+                except (ConnectionResetError, ConnectionError):
+                    return resp          # the main device stopped listening (a conversation ended, a line cancelled): the engine's answer is closed with this block, so it stops making the line
 
                 def num(k):
                     try:
                         return float(r.headers.get(k))
                     except (TypeError, ValueError):
                         return None
-                self.engine.note_line_done(num("X-AudioCPP-Wall-Ms") or (time.time() - t0) * 1000, num("X-AudioCPP-RTF"))
+                if not test:
+                    self.engine.note_line_done(num("X-AudioCPP-Wall-Ms") or (time.time() - t0) * 1000, num("X-AudioCPP-RTF"))
                 return resp
         except EngineBusy as e:
             return web.json_response(_error_body("busy", e.message), status=503)
@@ -231,20 +249,79 @@ class CourierVoice:
             kind = "not_running" if e.status == 503 and "isn't running" in e.message else "error"
             return web.json_response(_error_body(kind, e.message), status=e.status)
 
+    # ---- Quick Test's "What the voice hears" -------------------------------------------------------------------------------------
+    def preview(self, body: dict) -> dict:
+        """POST /courier/v1/voice/preview {"text"}: what THIS device's engine would be given for a line the main device has already converted. Nothing is spoken or kept."""
+        text = str((body or {}).get("text") or "")[:20000]
+        words, how = self.engine.spoken_parts(text)
+        return {"words": words, "how": how, "takesHow": bool(self.engine.vmodel.directions), "model": self.engine.model_key}
+
+    # ---- a Hear emotions sample (Breeze only) ----------------------------------------------------------------------------------------
+    async def sample(self, body: dict) -> web.Response:
+        """POST /courier/v1/voice/sample: one sample line for the Hear emotions page, made on this device's own Breeze with the clip and its words that come with the request
+        ({"text", "tag" (a direction the engine manager knows, like "emotion:anger"), "strength" (1 to 10), "seed", "ref_b64", "words"}). The finished sound comes back whole.
+        Refused: anything that is not a Breeze voice running here, a line outside 10 to 40 words, a direction it does not know, a clip that is too big or not readable.
+        (Errors use 400, 409 or 503, never 404: a main device reads a plain 404 as "this Courier is too old to know this request".)"""
+        text = " ".join(str((body or {}).get("text") or "").split())
+        n = len(text.split())
+        if n < SAMPLE_MIN_WORDS or n > SAMPLE_MAX_WORDS:
+            return web.json_response(_error_body("error", f"Sample length out of range · Keep the sample line between {SAMPLE_MIN_WORDS} and {SAMPLE_MAX_WORDS} words."), status=400)
+        tag = body.get("tag")
+        if not isinstance(tag, str) or tag not in DIRECTIONS:
+            return web.json_response(_error_body("error", "Unknown voice direction · That isn't a direction this voice knows."), status=400)
+        strength = body.get("strength")
+        if isinstance(strength, bool) or not isinstance(strength, int) or not 1 <= strength <= 10:
+            return web.json_response(_error_body("error", "Invalid strength value · Strength must be a whole number from 1 to 10."), status=400)
+        seed = body.get("seed")
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 4294967295):
+            return web.json_response(_error_body("error", "Invalid seed · That value isn't a valid seed."), status=400)
+        words = body.get("words")
+        if not isinstance(words, str) or not words.strip() or len(words) > SAMPLE_MAX_WORDS_CHARS:
+            return web.json_response(_error_body("error", "Sample words missing · The words of the voice sample are missing."), status=400)
+        try:
+            ref = base64.b64decode(str(body.get("ref_b64") or ""), validate=True)
+        except Exception:
+            return web.json_response(_error_body("error", "Couldn't read sample · The voice sample couldn't be read."), status=400)
+        if not ref or len(ref) > SAMPLE_MAX_CLIP:
+            return web.json_response(_error_body("error", "Sample missing or too big · The voice sample is missing or too big."), status=400)
+        if self.engine.model_key != "breeze":
+            return web.json_response(_error_body("not_breeze", "Breeze not running · This device isn't running Breeze right now."), status=409)
+        try:
+            res = await self.engine.speak_sample(f"<|{tag}|> {text}", ref, words.strip(), strength, seed=seed)
+        except EngineBusy as e:
+            return web.json_response(_error_body("busy", e.message), status=503)
+        except EngineRefusedBusy as e:
+            return web.json_response(_error_body("refused_busy", e.message), status=503)
+        except EngineTokenLimit as e:
+            return web.json_response(_error_body("token_limit", e.message), status=502)
+        except VoiceEngineError as e:
+            kind = "not_running" if e.status == 503 else "error"
+            return web.json_response(_error_body(kind, e.message), status=e.status if e.status != 404 else 502)
+        wav = res.wav
+        if not wav and res.path:
+            wav = await asyncio.to_thread(Path(res.path).read_bytes)
+        headers = {"X-AudioCPP-Wall-Ms": f"{res.wall_ms:.1f}"} if res.wall_ms is not None else {}
+        return web.Response(body=wav, content_type="audio/wav", headers=headers)
+
     # ---- the player's own voice clips on this device (voice_clips.py): the main device lists, adds, removes and plays them through these ------------------------
     def clips_listing(self) -> dict:
-        return {"clips": self.engine.clips_rows()}
+        return {"clips": clips_cache.local_rows(self.engine)}          # (made again only when a clip file changed, the voice changed or a minute passed: clips_cache.py, Courier 35)
 
     def clips_audio(self, voice: str, which: str) -> Optional[bytes]:
         return self.engine.clips.audio(voice, which)
 
-    def clips_add(self, voice: str, kind: str, data_b64: str, words: Optional[str] = None) -> dict:
+    def clips_add(self, voice: str, kind: str, data_b64: str, words: Optional[str] = None, replace: bool = False) -> dict:
         """`kind` "yours": the player's clip for that voice (the old one, if any, is moved aside). `kind` "skyrimnet": the clip SkyrimNet first sent for it
-        (kept only when this device has none yet), sent along when Higgs moves here."""
+        (kept only when this device has none yet), sent along when Higgs moves here; with `replace`, a voice SkyrimNet registered again (new sound, same name): it
+        replaces the kept clip and its words (`words`, or none, so they are worked out again). The answer then says "replaced" (Courier 40; an older Courier keeps
+        its first clip and the main device sends the words the old way)."""
         try:
             data = base64.b64decode(data_b64 or "", validate=True)
         except Exception:
-            raise VoiceEngineError(400, "That clip couldn't be read.")
+            raise VoiceEngineError(400, "Couldn't read clip · MultiProxy couldn't read that voice clip.")
+        if kind == "skyrimnet" and replace:
+            self.engine.clips.enroll(voice, data, words or "")
+            return {"voice": voice, "kept": True, "replaced": True}
         if kind == "skyrimnet":
             self.engine.clips.keep_skyrimnet(voice, data)
             return {"voice": voice, "kept": True}

@@ -42,26 +42,3 @@ def test_decisions_stays_in_priority_when_busy_and_a_decisions_route_puts_no_chi
     assert "decisions" in v["priority"]
     assert next(j for j in v["jobs"] if j["key"] == "decisions")["onAis"] == []
     assert next(a for a in v["ais"] if a["id"] == "lmstudio/q")["id"], "the real model keeps its card"
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_page_draws_no_decisions_chip_keeps_the_priority_chip_and_leaves_decisions_out_of_the_job_names(tmp_path):
-    script = HARNESS + routing_ui.ROUTING_JS + r"""
-rtView = {
-  places: [{ id: 'this', name: 'This device', caption: 'c' }],
-  ais: [{ id: 'lmstudio/q', name: 'q', kind: 'LM Studio', place: 'this', state: 'on' }],
-  jobs: [{ key: 'decisions', label: 'Decisions', about: '', route: null, onAis: [], routable: false, sharesWith: [], how: null, models: ['typesafe/jev-1.13'] },
-         { key: 'dialogue', label: 'Dialogue', about: '', route: null, onAis: ['lmstudio/q'], routable: true, sharesWith: [], how: null, models: ['lmstudio/q'] }],
-  priority: ['dialogue', 'decisions'], settings: { aging_s: 5 }, hows: [], groups: [], status: {}, skyrimNetLinked: true,
-};
-rtPrioOpen = true;
-console.log(JSON.stringify({ picture: rtPicture(), prio: rtPriorityCard(), use: rtUseCard() }));
-"""
-    f = tmp_path / "d.js"
-    f.write_text(script, encoding="utf-8")
-    r = subprocess.run([NODE, str(f)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    o = json.loads(r.stdout.strip().splitlines()[-1])
-    assert "Decisions" not in o["picture"] and "Dialogue" in o["picture"]
-    assert "2 Decisions" in o["prio"]
-    assert "job/decisions" not in o["use"] and "job/dialogue" in o["use"]

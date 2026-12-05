@@ -19,8 +19,20 @@ SIZE_NOTE_WHEN_RUNNING = "when running"
 KINDS = ("chat", "voice", "decision", "stt")
 
 # Said to the person (the screen shows them as they are; the design side runs them through a Gemini pass).
-REFUSE_BACKGROUND_FIT = "{name} won't fit on the graphics card next to what is already running ({others}). Stop some of them, or pick another model."
-REFUSE_BACKGROUND_START = "Couldn't start {name}, so the test didn't begin."
+REFUSE_BACKGROUND_FIT = "Not enough graphics memory · `{name}` won't fit next to what's running ({others}). Stop some of them, or pick another model."
+REFUSE_BACKGROUND_START = "Service didn't start · Couldn't start {name}, so the test didn't begin."
+# What benchmarks_hooks.start_service answers, and the line each one becomes (any other answer is the engine's own error, after REFUSE_BACKGROUND_START).
+WHY_NOT_SET_UP, WHY_STOPPED, WHY_SLOW = "It isn't set up on this PC.", "It stopped while starting.", "It took too long to get ready."
+REFUSE_START_WHY = {WHY_NOT_SET_UP: "Service not set up · Couldn't start {name} because it isn't set up on this PC, so the test didn't begin.",
+                    WHY_STOPPED: "Service stopped starting · Couldn't start {name} because it stopped while starting, so the test didn't begin.",
+                    WHY_SLOW: "Service timed out · Couldn't start {name} because it took too long to get ready, so the test didn't begin."}
+
+
+def start_refusal(name: str, why: str) -> str:
+    """The line shown when a service the test needs did not start (`why`: start_service's answer)."""
+    if why in REFUSE_START_WHY:
+        return REFUSE_START_WHY[why].format(name=name)
+    return REFUSE_BACKGROUND_START.format(name=name) + f" {why}"
 
 
 def _num(v) -> Optional[float]:

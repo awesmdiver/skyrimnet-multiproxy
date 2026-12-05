@@ -82,6 +82,7 @@ class TestBuildSample:
     def test_nothing_is_ever_bigger_than_the_card(self):
         s = gm.build_sample(8192, 99999, {4242: 8000, 7777: 8000}, [4242], {"m": 7777})
         assert s.used_mb == 8192 and s.free_mb == 0 and s.used_mb <= s.total_mb
+        assert s.skyrim_mb + s.models["m"] + s.other_mb <= s.total_mb
 
     def test_skyrim_not_running(self):
         s = gm.build_sample(32607, 3000, {}, [], {})
@@ -350,10 +351,10 @@ def test_the_page_has_the_memory_card_the_quieter_rows_and_no_fit_pills(test_cli
     pane = html[html.index('<div id="paneLocal"'):html.index('<div id="paneQuick"')]
     assert 'id="memCard"' in pane and pane.index('id="memCard"') < pane.index('id="localCard"')
     for needle in ("function memRender", "function lmIcons", "function lmLegend", "Sees pictures", "Tight fit alongside Skyrim",
-                   "Too big to run alongside Skyrim. Fine on a spare PC.", "Too big for this device", "Skyrim\\'s highest memory use", "Reset",
+                   "Too big alongside Skyrim. Fine on a spare PC", "Too big for this device", "Skyrim\\'s highest memory use", "Reset",
                    "Models will only use the free space left over.", "t run Skyrim, so models can use the whole graphics card.",
                    "was connected directly (without the MultiProxy Courier). We can\\'t see its graphics memory here, but its models will still work.",
-                   "is offline.", "needs the newer MultiProxy to show this."):
+                   "is offline', { cls: 'mem-peak' }", "needs a newer MultiProxy version to show this."):
         assert needle in html, needle
     assert "Fits with Skyrim" not in html and "lm-fit-" not in html and "lm-tag" not in html.split("</style>")[1].replace("lm-tag{", "")
 
@@ -364,7 +365,7 @@ def test_only_dots_carry_color_one_yellow_dot_replaces_the_fit_icons(test_client
         assert gone not in html, gone
     assert ".lm-dot { margin-left:7px; font-size:0.85rem; cursor:help; color:var(--warn) }" in html
     assert ".lm-ic { margin-left:7px; font-size:0.85rem; cursor:help; color:var(--muted) }" in html, "the eye is plain and muted"
-    assert """title="' + esc('Tight fit alongside Skyrim' + why) + '">●</span>""" in html, "the dot says why, with the numbers the verdict used"
+    assert """title="' + esc(lmFitWords('tight', m, modelServer)) + '">●</span>""" in html and "' (' + m.fitWhy + ')'" in html, "the dot says why, with the numbers the verdict used"
     assert "Too big or a tight fit (hover to see why)" in html
 
 

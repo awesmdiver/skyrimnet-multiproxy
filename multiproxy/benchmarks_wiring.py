@@ -27,11 +27,11 @@ import benchmarks_engine
 import benchmarks_runner as br
 import benchmarks_store as bs
 
-BAD_BODY = "MultiProxy couldn't read the data sent to it."
-NO_BODY_ALLOWED = "That request doesn't take a body."
-NO_SUCH_RUN = "There is no benchmark run with that ID."
-RUN_IN_USE = "That run is still going. Cancel it first."
-BAD_FORMAT = "The export format must be CSV or JSON."
+BAD_BODY = "Couldn't read data · MultiProxy couldn't read the data sent to it."
+NO_BODY_ALLOWED = "Request body not allowed · That request doesn't take a body."
+NO_SUCH_RUN = "Benchmark not found · There's no benchmark run with that ID."
+RUN_IN_USE = "Run still in progress · That run is still going. Cancel it first."
+BAD_FORMAT = "Invalid export format · The export format must be `CSV` or `JSON`."
 
 
 class Handles:

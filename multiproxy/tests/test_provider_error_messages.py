@@ -34,8 +34,8 @@ def test_the_most_human_field_wins(proxy_module, body, expect):
 
 def test_the_provider_name_goes_in_front(proxy_module):
     assert proxy_module._provider_error_message("Continuum", json.dumps(CONTINUUM_REPLY)) == \
-        "Continuum: Continuum inference for grok-4.7 is temporarily unavailable. Please try again."
-    assert proxy_module._provider_error_message("xAI", "plain text") == "xAI: plain text"
+        "Continuum error · Continuum: Continuum inference for grok-4.7 is temporarily unavailable. Please try again."
+    assert proxy_module._provider_error_message("xAI", "plain text") == "xAI error · xAI: plain text"
 
 
 @pytest_asyncio.fixture
@@ -59,7 +59,7 @@ async def test_continuums_exact_reply_reads_as_the_real_reason_direct(proxy_modu
     with pytest.raises(HTTPException) as exc:
         await proxy_module.call_continuum_direct(None, MSGS, "grok-4.7", 100)
     assert exc.value.status_code == 503
-    assert exc.value.detail == "Continuum: Continuum inference for grok-4.7 is temporarily unavailable. Please try again."
+    assert exc.value.detail == "Continuum error · Continuum: Continuum inference for grok-4.7 is temporarily unavailable. Please try again."
 
 
 @pytest.mark.asyncio
@@ -67,7 +67,7 @@ async def test_and_when_streaming(proxy_module, continuum_503):
     with pytest.raises(HTTPException) as exc:
         async for _ in proxy_module.call_continuum_streaming(None, MSGS, "grok-4.7", 100):
             pass
-    assert exc.value.detail == "Continuum: Continuum inference for grok-4.7 is temporarily unavailable. Please try again."
+    assert exc.value.detail == "Continuum error · Continuum: Continuum inference for grok-4.7 is temporarily unavailable. Please try again."
 
 
 def test_every_key_lane_goes_through_the_one_path(proxy_module):
@@ -84,7 +84,7 @@ def test_every_key_lane_goes_through_the_one_path(proxy_module):
 
 def test_the_quick_test_window_says_what_to_do_only_where_the_help_tab_has_steps(test_client):
     html = test_client.get("/").text
-    assert "See the Help tab for steps to fix this." in html and "Try again in a moment, or pick another model." in html
+    assert "See the **Help** tab for steps to fix this." in html and "Try again in a moment, or pick another model." in html
     assert "const helpHasSteps = /key|sign(ed)? in|credit|balance|billing|not installed|didn.t accept/i.test(raw);" in html
     assert "r.status >= 500 || r.status === 429" in html
-    assert "const tail = helpHasSteps ? '. See the Help tab for steps to fix this.' : temporary ? '. Try again in a moment, or pick another model.' : '.';" in html
+    assert "const tail = helpHasSteps ? '. See the **Help** tab for steps to fix this.' : temporary ? '. Try again in a moment, or pick another model.' : '.';" in html

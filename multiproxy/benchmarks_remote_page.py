@@ -24,7 +24,7 @@ import benchmarks_remote_plan as rp
 import benchmarks_remote_send as snd
 import benchmarks_store as bs
 import other_pcs
-import safe_paths
+import readable_json
 
 POLL_S = 2.0
 MAX_BODY_BYTES = 64 * 1024                 # the page's own POST bodies are small; anything bigger is refused before it is read in full
@@ -49,7 +49,7 @@ def instance_id(base) -> str:
     except (OSError, ValueError, AttributeError):
         pass
     value = uuid.uuid4().hex
-    safe_paths.write_private_json(path, {"id": value})
+    readable_json.write_private(path, {"id": value})
     return value
 
 
@@ -83,7 +83,8 @@ def device_row(r, now: float) -> dict:
     else:
         state = READY
     build = other_pcs.courier_build_of(rep)
-    return {"id": r.id, "name": r.label, "state": state, "card": card.get("name"), "vramMb": card.get("memory_total_mb"), "vendor": card.get("vendor"),
+    engine = next((x for x in (rep.get("programs") or []) if isinstance(x, dict) and x.get("id") == "llamacpp"), None)          # the llama.cpp engine a test runs on: a device that says it is not installed cannot start one
+    return {"id": r.id, "name": r.label, "state": state, "engine": "not_installed" if state == READY and engine is not None and engine.get("installed") is False else None, "card": card.get("name"), "vramMb": card.get("memory_total_mb"), "vendor": card.get("vendor"),
             "runs": [s["id"] for s in _services(rep)], "courier": other_pcs.courier_version_of(build) if build is not None else None,
             "hasBattery": bool((rep.get("power") or {}).get("has_battery")), "agoS": int(now - r.checked_at) if r.checked_at and state == OFFLINE else None}
 
@@ -272,7 +273,7 @@ class RemotePage:
     # ---- Start ----
     async def start(self, body: dict) -> dict:
         if self.run is not None and not self.run.finished:
-            return refusal("busy_here", "", "A benchmark is already running.")
+            return refusal("busy_here", "", "Benchmark already running · A benchmark is already running.")
         r = self._remote(str(body.get("device") or ""))
         if r is None:
             return refusal("unknown_device", "")
@@ -289,7 +290,7 @@ class RemotePage:
             m = rows.get(k)
             path = (m or {}).get("path") if (m or {}).get("state") in ("downloaded", "local") else None
             if not path or not Path(path).is_file():
-                return refusal("not_downloaded", row["name"], "Download the ticked models first.")
+                return refusal("not_downloaded", row["name"], "Models not downloaded · Download the ticked models first.")
             models[k] = path
         if not models:
             return refusal("no_models", row["name"])
@@ -389,7 +390,7 @@ def setup(app, base, remotes_fn, rows_fn, **kw) -> RemotePage:
         return data if isinstance(data, dict) else {}
 
     def too_big():
-        return JSONResponse({"detail": "That request is too big."}, status_code=413)
+        return JSONResponse({"detail": "Request too large · That request is too big."}, status_code=413)
 
     @app.get("/config/benchmarks/remote/devices")
     async def remote_devices(request: Request):

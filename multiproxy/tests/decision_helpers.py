@@ -21,8 +21,9 @@ def make_files(folder: Path) -> dict:
     """Write one fake model file per model into `folder`; return {key: ModelSpec} with specs that match them."""
     folder.mkdir(parents=True, exist_ok=True)
     out = {}
-    for key in ("kev-4b", "laya", "lev"):
-        data = (b"fake decision model " * 400_000) + key.encode()          # 8 MB: a copy over the relay takes long enough for its progress to be seen
+    for key in ("kev-4b", "laya", "lev", "d3-nano", "d1-3b"):
+        data = (b"fake decision model " * 20_000) + key.encode()          # 400 KB (was 8 MB, five per test: 2.3 GB a run). A test that watches a copy's
+        #                                                                     progress makes the transfer's pieces small (file_transfer.CHUNK_BYTES), so it still sees several
         name = f"model-{key}.gguf"
         (folder / name).write_bytes(data)
         out[key] = de.ModelSpec(key, f"fake {key}", "", FileSpec(name, f"http://unused.invalid/{name}", len(data), sha(data)), graphics_bytes=int(3.8 * de.GIB), memory_bytes=4 * de.GIB)

@@ -85,7 +85,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 [Run]
 Filename: "{app}\python\python.exe"; Parameters: "{code:SeedArgs}"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; StatusMsg: "Creating the settings folder..."
 Filename: "{app}\{#StartExe}"; WorkingDir: "{app}"; Flags: nowait; StatusMsg: "Starting MultiProxy..."
-Filename: "{code:DashboardUrl}"; Description: "Open the dashboard now"; Flags: postinstall shellexec skipifsilent nowait
+; Only when MultiProxy will not open the dashboard itself ("open on start" off): otherwise two tabs opened, the first before the server answered (a blank 127.0.0.1 page).
+; Even then it waits (up to 20 seconds) until the address answers.
+Filename: "{app}\python\python.exe"; Parameters: "{code:OpenDashboardArgs}"; WorkingDir: "{app}"; Description: "Open the dashboard now"; Flags: postinstall runhidden skipifsilent nowait; Check: ProgramWillNotOpenDashboard
 
 #include "common.iss"
 #include "uninstall_page.iss"
@@ -100,7 +102,7 @@ var
   ChkWindows, ChkStartMenu, ChkDesktop: TNewCheckBox;
   PackageCopiedTo: String;
   FinishBuilt, Installed: Boolean;
-  GoneNote: TNewStaticText;
+  GoneNote, OlderNote: TNewStaticText;
 
 function WantStartWithWindows: Boolean; begin Result := ChkWindows.Checked; end;
 function WantStartMenu: Boolean; begin Result := ChkStartMenu.Checked; end;
@@ -142,6 +144,22 @@ begin
     if JsonNumber(Cfg, 'main_port') > 0 then
       Port := JsonNumber(Cfg, 'main_port');
   Result := 'http://127.0.0.1:' + IntToStr(Port) + '/';
+end;
+
+{ The helper that opens the dashboard once the address answers (installer_helper.py open-dashboard). }
+function OpenDashboardArgs(Param: String): String;
+begin
+  Result := Quoted(ExpandConstant('{app}') + '\installer_helper.py') + ' open-dashboard --url ' + Quoted(DashboardUrl('')) + ' --wait 20';
+end;
+
+{ True when "open the dashboard on start" is off in the settings the program will use: then MultiProxy does not open it, and this step is the only opener.
+  When it is on (an upgrade keeps the person's multiproxy.ini), MultiProxy opens it itself once it is ready, and this step is not offered. }
+function ProgramWillNotOpenDashboard: Boolean;
+var
+  Ini: String;
+begin
+  Ini := LowerCase(TextFromFile(SettingsFolder + '\multiproxy.ini'));
+  Result := not ((Pos('openbrowseronstart = true', Ini) > 0) or (Pos('openbrowseronstart=true', Ini) > 0));
 end;
 
 { ---- the mod package, placed in MultiProxy's own folder (never Skyrim's), so Open folder works before and after Install ---- }
@@ -236,6 +254,62 @@ begin
   MakeButton(Parent, 'Copy location', Parent.Width - ScaleX(105), Top - 1, ScaleX(105), @CopyPackageLocationClick);
 end;
 
+{ ---- going back: is the version being installed older than the one already installed? (mirrored by settings_backup.version_is_older, which the tests run) ---- }
+function NextNumber(var S: String): Integer;
+var
+  N: Integer;
+begin
+  N := 0;
+  while (Length(S) > 0) and (S[1] >= '0') and (S[1] <= '9') do
+  begin
+    N := N * 10 + Ord(S[1]) - Ord('0');
+    Delete(S, 1, 1);
+  end;
+  if (Length(S) > 0) and (S[1] = '.') then
+    Delete(S, 1, 1);
+  Result := N;
+end;
+
+{ -1 when A is older than B, 0 when the same, 1 when newer. "5.0.0-test2" is older than "5.0.0"; a "-test2" is older than "-test10". }
+function CompareVersions(A, B: String): Integer;
+var
+  I, X, Y: Integer;
+begin
+  Result := 0;
+  for I := 1 to 3 do
+  begin
+    X := NextNumber(A);
+    Y := NextNumber(B);
+    if X <> Y then
+    begin
+      if X < Y then Result := -1 else Result := 1;
+      exit;
+    end;
+  end;
+  if (A = '') and (B = '') then exit;
+  if A = '' then begin Result := 1; exit; end;           { no suffix: the finished version }
+  if B = '' then begin Result := -1; exit; end;
+  while (Length(A) > 0) and ((A[1] < '0') or (A[1] > '9')) do Delete(A, 1, 1);
+  while (Length(B) > 0) and ((B[1] < '0') or (B[1] > '9')) do Delete(B, 1, 1);
+  X := NextNumber(A);
+  Y := NextNumber(B);
+  if X < Y then Result := -1 else if X > Y then Result := 1;
+end;
+
+function InstalledVersion: String;
+begin
+  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{0A43CE19-12C3-4285-A065-E2FBD58F8836}_is1', 'DisplayVersion', Result) then
+    Result := '';
+end;
+
+function GoingBack: Boolean;
+var
+  Have: String;
+begin
+  Have := InstalledVersion;
+  Result := (Have <> '') and (CompareVersions('{#AppVersion}', Have) < 0);
+end;
+
 procedure InitializeWizard;
 var
   PrevSettings, Old: String;
@@ -260,6 +334,20 @@ begin
   GoneNote.Height := ScaleY(56);
   GoneNote.Top := FolderInputPage.SurfaceHeight - ScaleY(58);
   GoneNote.Font.Color := WarnColor;
+
+  { Going back to an older version: one plain line, nothing is blocked (an install never touches the settings). }
+  if GoingBack then
+  begin
+    OlderNote := TNewStaticText.Create(FolderInputPage);
+    OlderNote.Parent := FolderInputPage.Surface;
+    OlderNote.Left := 0;
+    OlderNote.Top := ScaleY(112);
+    OlderNote.Width := FolderInputPage.SurfaceWidth;
+    OlderNote.AutoSize := False;
+    OlderNote.WordWrap := True;
+    OlderNote.Height := ScaleY(48);
+    OlderNote.Caption := 'This is an older version than the one you have now. Your settings are kept. The steps are in Help > Going back to an older version.';
+  end;
 
   { Optional, only when there are no settings in the chosen settings folder yet: bring an older zip-style install's settings along. }
   OldPage := CreateCustomPage(FolderInputPage.ID, 'Bring your settings along?', 'Optional');

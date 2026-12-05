@@ -59,7 +59,7 @@ def test_an_offline_device_lists_its_engines_and_models_as_not_ready():
     d = base(pcs=[_pc(online=False)], uses={}, routes=[])
     shown, idle = _all(d)
     assert shown["Ollama"]["word"] == "Not ready" and shown["Ollama"]["where"] == "MSI"
-    assert all(r["word"] == "Not ready" for r in idle.values() if r["where"] == "MSI")
+    assert all(r["word"] == "Offline" for r in idle.values() if r["where"] == "MSI")          # (a model nothing is routed to is plain grey Offline since 2026-11-24, so it does not climb into the short list)
     assert "llama3" in idle and "gemma3" in idle or "gemma3" in shown
 
 
@@ -98,8 +98,3 @@ def test_voice_shows_a_typical_time_from_the_hours_lines_and_none_under_five():
 from tests.test_overview import draw, needs_node
 
 
-@needs_node
-def test_the_page_draws_the_new_rows_with_the_existing_look():
-    h = draw(base(pcs=[_pc()], uses={}, routes=[], figures=_fig({"n": 57, "ok": 57, "avg": 8.1, "typical": 6.4}), voice=VOICE))
-    for s in ("Ollama", "LM Studio", "gemma3", "MSI", "Not in use (", "llama3"):
-        assert s in h, s

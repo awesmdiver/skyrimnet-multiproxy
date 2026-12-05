@@ -4,7 +4,7 @@
 
 ![SkyrimNet MultiProxy](assets/readme-banner.jpg)
 
-> **Cloud or Local. Paid or Free. Any AI, Straight to SkyrimNet.**
+> **Your game, your AI. Mix and match cloud AI and local models for SkyrimNet. Just set it up once, and it’s ready every time you play.**
 
 [![Donate PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/awesmdiver)
 [![Donate Venmo](https://img.shields.io/badge/Donate-Venmo-3D95CE?logo=venmo&logoColor=white)](https://www.venmo.com/u/awesmdiver)
@@ -18,10 +18,10 @@
 You decide where your NPCs get their dialogue:
 
 - **Subscriptions (no API key needed):** Your existing Claude, ChatGPT, Google AI Pro, or SuperGrok account.
-- **API keys:** GLM (z.ai), Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo Gateway, TypeSafe, or Perplexity (for quick decisions), plus the small free allowances from Cloudflare Workers AI, Mistral, and Groq.
+- **API keys:** GLM (z.ai), Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo Gateway, TypeSafe, Inworld, or Perplexity (for quick decisions), plus the small free allowances from Cloudflare Workers AI, Mistral, and Groq.
 - **Your own hardware, free:** Models that MultiProxy runs on your graphics card, Ollama, LM Studio, or models on **another PC in your house**.
 
-Mix and match as you like. You set everything up in your browser. You can paste keys, see what is active, and run a **Quick test** to make sure it all works. MultiProxy installs like a normal program, putting an icon by your clock.
+Mix and match however you like. **Quick Switch** lets you pick a model for each kind of work in one place, and **Routing** lets you go further with backups and routes of your own. You set everything up right in your browser: paste keys, see what is active, and run a **Quick test** to make sure it all works. MultiProxy installs like a normal program and puts an icon by your clock.
 
 MultiProxy is ready to run right out of the box. It builds on [galanx's original Claude-SkyrimNet-Proxy](https://github.com/galanx/Claude-SkyrimNet-Proxy) with extra features already added, so you do not need to install any patches. See Credits below.
 
@@ -30,7 +30,7 @@ MultiProxy is ready to run right out of the box. It builds on [galanx's original
 | Feature | Details |
 | :--- | :--- |
 | **Requirements** | Windows (Linux downloads are also available) and SkyrimNet. Python is built into the installer. You need at least one AI: a subscription, an API key, or a graphics card for local models |
-| **Performance Impact** | Direct API calls after the first request (~2s), instead of ~9s per request via a subprocess |
+| **Performance Impact** | Direct calls after the first request, instead of starting a program for every reply |
 | **Safety** | See the Terms of Service notice below before using this — read it in full |
 | **Compatibility** | SkyrimNet (MinLL/SkyrimNet-GamePlugin), Windows |
 
@@ -44,20 +44,26 @@ MultiProxy is ready to run right out of the box. It builds on [galanx's original
 * **Built-in local models:** Pick a model on the **Local device** tab and press Download. MultiProxy runs it directly on your graphics card. You need no separate program, no key, and no subscription. Downloads show the time remaining and can be paused. A built-in check tracks your graphics memory so the game always keeps enough room. In SkyrimNet, simply use it as `local/MODEL`.
 * **Other devices and the Courier:** Press **Add a PC** and open the provided address on a spare PC or laptop. The small **MultiProxy Courier** pairs itself when you say yes. Use its models as `laptop/MODEL`. From your main gaming PC, you can watch the spare PC's graphics card, load and unload models, and download new ones. If a device drops offline, MultiProxy automatically hands off to your next choice.
 * **The Courier updates itself:** When a new Courier comes with MultiProxy, an **Update Courier** button appears on the device and on the **Overview** page. If the new version fails to start, the device goes back to the old one by itself.
-* **Quick decisions:** A small, free model answers the rapid background questions SkyrimNet asks constantly, like who speaks next. It runs on your gaming PC or a spare one. **Who answers decisions** is a list you can drag into your preferred order; it hands off to the next choice if the current one is slow or unsure. Low on graphics memory? Tick **Cloud only** and no PC will start a local decision model.
+* **Quick decisions:** A small, free model answers the rapid background questions SkyrimNet asks constantly, like who speaks next. It runs on your gaming PC or a spare one. **Who answers decisions** is a list you can drag into your preferred order; it hands off to the next choice if the current one is slow or unsure. Low on graphics memory? Tick **Cloud only** and no PC will start a local decision model. Local choices now include d3-nano and d1-3B.
 * **One list of every model:** The **Models** tab shows every model downloaded across all your PCs and where it is being used. You can start, stop, remove, or delete models from here. Removing a model can keep its files, so adding it back or copying it to another PC needs no new download.
 * **Benchmarks:** Tick your models, press **Start benchmark**, and watch live speed, memory, and temperature on your gaming PC or a spare one. Each result shows how fast the model answers and how much graphics memory it really used, next to our estimate from before the run. If a test runs your PC out of memory, MultiProxy stops that model by itself and moves on. AMD cards are read too, but that is new and not fully tested.
-* **Voices on your own hardware:** Make your NPCs speak out loud with a voice engine running right on your own PC (or a spare one). Choose **Higgs**, **Qwen3-TTS**, **Chatterbox** or **Breeze**. Each voice is copied from a short sample, and you can even give any voice a clear clip of your own!
+* **Voices on your own hardware:** Make your NPCs speak out loud with a voice engine running right on your own PC (or a spare one). Choose **Higgs**, **Qwen3-TTS**, **Chatterbox**, **Breeze**, **VoxCPM2**, or **MOSS-TTS Nano** — or use Inworld's voices with an Inworld key. Each voice is copied from a short sample, and you can even give any voice a clear clip of your own!
+* **The Voice tab:** Pick a voice and how it should sound all on one card. Dial the emotion from **Subtle** to **Dramatic**, hear how it sounds with **Preview**, and try it out with **Test**.
+* **Streaming voice:** With Breeze (on this PC or another), a line starts playing while the rest is still being made, and NPC mouths follow along. Pick **Streaming voice** on the **Voice** tab and follow the steps.
+* **Ready voices:** Your companions and followers (including SeverActions followers) are kept ready to speak. You can pin anyone else, or use **Make voice** for someone nearby who does not have a voice yet.
+* **Fix this voice:** Not thrilled with how someone sounds? Pick a new voice from their own lines, and put the old one back any time. Each playthrough keeps its own voices.
 * **Which voice?** Not sure which to pick? The **Which voice?** pop-up plays a man and a woman in every voice, side by side, so you can easily hear them before you decide.
-* **Breeze:** A natural-sounding English voice (free for personal use). It gives you four sound choices, ranging from **Quickest** to **Most natural**. You'll see exactly how big and fast each one is, and MultiProxy only downloads extra files if your choice needs them. Best of all, Breeze preps voices in the background so your characters start speaking sooner.
-* **Speech to text:** Talk to your NPCs with SkyrimNet's push-to-talk key. MultiProxy sends a short recording of your voice to xAI, which turns it into text. This keeps your graphics card free for Skyrim and the voices. It is off until you turn it on, and it needs an xAI key with some credit.
+* **Breeze:** A natural-sounding English voice (free for personal use). It gives you four sound choices, ranging from **Quickest** to **Most natural**. You'll see how big each one is, and MultiProxy times it on your PC. MultiProxy only downloads extra files if your choice needs them. Best of all, Breeze preps voices in the background so your characters start speaking sooner.
+* **Speech to text:** Talk to your NPCs using SkyrimNet's push-to-talk key. MultiProxy can turn your voice into text right on your own PC with Qwen3-ASR or Moonshine, or send it to xAI or Inworld. It stays off until you turn it on.
 * **Bring your own:** Do you already have a model file? Add it right where it sits. Ollama and LM Studio models show up too.
 
 ### Choose your AI
 
+* **Quick Switch:** Pick your models for chat, decisions, voice, and speech to text all on one tab, and press **Undo** if you want to go back. Prefer the old way? Choose **Classic** during setup.
 * **Subscription support:** Use the Claude, ChatGPT (Codex), Google AI Pro (Antigravity), or SuperGrok account you already pay for.
-* **Key-based providers:** GLM, Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo Gateway, TypeSafe, and Perplexity (decisions only), plus Cloudflare Workers AI, Mistral, and Groq for small free allowances. Type `provider/MODEL` in SkyrimNet (like `gemini/gemini-3.8-flash`). The dashboard lists the exact models your key allows, so you never have to guess a name.
-* **Routing:** Choose which model answers Dialogue, Combat, Memory, and other jobs. You can set backups in case one fails. If you move a job, MultiProxy can ask if you want to keep the old model as a backup. **Needs attention** only shows real problems, and **Priority when busy** guarantees the game's own jobs go first.
+* **Key-based providers:** GLM, Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo Gateway, TypeSafe, Inworld (one key for chat, decisions, voice, and speech to text, pay as you go), and Perplexity (decisions only), plus Cloudflare Workers AI, Mistral, and Groq for small free allowances. Type `provider/MODEL` in SkyrimNet (like `gemini/gemini-3.8-flash`). The dashboard lists the exact models your key allows, so you never have to guess a name.
+* **Routing:** Choose which model answers Dialogue, Combat, Memory, and other jobs. Pick a job to see its route as a simple map: your first-choice model and its backups, joined by arrows, showing how many requests each has answered. Add, reorder, or remove models right on the map, pick **Primary, then backups**, **Take turns**, or **Fastest right now**, try it with **Test this flow**, and save the whole setup as a preset. When an AI is busy, talking goes first.
+* **Custom routes:** Create a route of your own, like `companion`, with its own models and backups. In SkyrimNet, pick a character under **Characters**, open **Overrides** → **Dialogue Model**, set **Provider** to **MultiProxy**, and set **Model** to `job/companion`. The route even shows who uses it.
 * **Model rotation:** Type several models separated by commas, and MultiProxy takes turns between them.
 
 ### See what is happening
@@ -83,14 +89,14 @@ MultiProxy is ready to run right out of the box. It builds on [galanx's original
 
 We listen to what you say when setting up local AI for SkyrimNet. Here is what is hard, and where MultiProxy stands today.
 
-| What's hard | What 4.3 does | What we're looking at next |
+| What's hard | What 5.0 does | What we're looking at next |
 | :--- | :--- | :--- |
-| **Connecting a local model to SkyrimNet** (addresses, formats, keys, and models working everywhere except the game) | MultiProxy gives SkyrimNet one address, sets up the quick-decision model for you, and tells you plainly when something is wrong. **Benchmarks** tests your models with many requests at once, the way SkyrimNet uses them. |  |
+| **Connecting a local model to SkyrimNet** (addresses, formats, keys, and models working everywhere except the game) | MultiProxy gives SkyrimNet one address, sets up the quick-decision model for you, and tells you plainly when something is wrong. | A test that sends many requests at once, just like SkyrimNet, and shows what to fix. |
 | **Running models on a second PC** (ports and firewalls) | The **MultiProxy Courier**. You install it, type a pairing code, and it handles the rest. It also updates itself. | Simpler starting points for common hardware setups like one card, two cards, or two PCs. |
-| **Fitting everything in graphics memory** | MultiProxy checks if each model fits, shows your memory use live, and sizes the voice and decision models for you. **Benchmarks** shows how much graphics memory each model really uses and how fast it answers. | Advice for specific graphics cards on what to run and where. |
+| **Fitting everything in graphics memory** | MultiProxy checks if each model fits, shows your memory use live, and sizes the voice and decision models for you. | Advice for specific graphics cards on what to run and where. |
 | **Knowing how big the context should be** | MultiProxy sets the size for the models it runs. | A **Prompt size** view that shows how large SkyrimNet prompts really are, so you can choose based on facts. |
 | **Small models that fumble actions** | MultiProxy repairs broken replies or asks the model again. The Speeds tab shows how often this happens. | Tested settings for each job and model that you can just switch on. |
-| **Voice setup** | Choose Higgs, Qwen3-TTS, Chatterbox or Breeze: each installs and runs for you, and **Which voice?** lets you hear them first. Speech to text is a single switch. | More voices to choose from. |
+| **Voice setup** | Six voices that run on your own PC, plus Inworld, all set up on the **Voice** tab. Lines can stream, your companions' voices stay ready, and speech to text is a single switch. | Giving a character their own voice, and making new voices right in MultiProxy. |
 | **Installing and updating** | A single installer keeps your old settings. We included Linux downloads, and the MultiProxy Courier updates itself. One Skyrim mod file works on every Skyrim version, including VR. It does not need the Address Library. |  |
 
 Missing something, or stuck? [Open an issue](https://github.com/awesmdiver/skyrimnet-multiproxy/issues). It helps us decide what comes next.
@@ -100,10 +106,10 @@ Missing something, or stuck? [Open an issue](https://github.com/awesmdiver/skyri
 ## 📦 Getting Started
 
 1. **Run the MultiProxy installer.** Press Next on the first page (the two folders are fine as they are). If you used an older version, it asks "Bring your settings along?". Pick your old MultiProxy folder to carry over your keys and routes.
-2. **Install the Skyrim mod.** On the second page, press **Open folder** and drag the mod file into Vortex or Mod Organizer 2. You can also do this later.
+2. **Install the Skyrim mod.** On the second page, press **Open folder** and drag the mod file into Vortex or Mod Organizer 2. MultiProxy needs this mod: it tells MultiProxy who is talking and who your companions are, and MultiProxy will warn you if it is missing or out of date.
 3. **Finish.** Leave **Open the dashboard now** ticked. MultiProxy is ready, with an icon by your clock. Green means it works, yellow means it is starting or has no models ready yet, and red means it stopped.
 4. **Set up your AI in the dashboard.** Pick a provider, paste its key or sign in, and press **Quick test**.
-5. **Connect SkyrimNet.** In SkyrimNet's settings, go to **AI > Providers** and press **+ Add Custom Provider**:
+5. **Connect SkyrimNet.** The dashboard's welcome can point SkyrimNet at MultiProxy for you, saving a backup of SkyrimNet's settings first. Prefer to do it by hand? Open SkyrimNet's settings, go to **AI > Providers**, and press **+ Add Custom Provider**:
    - **Name:** SkyrimNet MultiProxy
    - **API Endpoint:** `http://127.0.0.1:8000/v1/chat/completions` (**API Style:** Chat Completions)
    - **API Key:** leave blank
@@ -189,6 +195,7 @@ original upstream project all live in [`TECHNICAL.md`](TECHNICAL.md).
 * **[SKSE](https://skse.silverlock.org/)** (Ian Patterson, Stephen Abel, Paul Connelly, Adam Rippon and Brendan Borthwick) — the script extender the Skyrim mod plugs into. The mod only uses SKSE's public plugin interface.
 * **[llama.cpp](https://github.com/ggml-org/llama.cpp)** (ggml-org, MIT License) — the engine behind the Local device tab: it
   runs local models, on your gaming PC and through the Courier.
+* **[gputaskman](https://github.com/shanselman/gputaskman)** (Scott Hanselman, MIT License) — the idea of showing which programs are using the graphics card, and the engine's own memory numbers, in the Benchmarks tab. The way MultiProxy reads the graphics card's counters on Windows (`gpu_counters.py`) is ported from its `pdh.py`, and the list of graphics cards of every maker (`gpu_adapters.py`) from its `dxgi.py`, and the way the NVIDIA card is read through its driver library (`gpu_nvml.py`) follows its `nvml.py`, and the AMD card readings (`gpu_amd.py`, new and not fully tested) are ported from its `adl.py`, and the way the memory a model needs on the card is worked out from the model file's own tensor table (`gguf_tensors.py`) follows its `gguf.py`; the MIT notice is kept in that file and in `THIRD-PARTY-NOTICES.md`.
 * **[Gemma 4](https://ai.google.dev/gemma)** (Google, Apache License 2.0) — the local models
   MultiProxy suggests, downloaded from
   **[lmstudio-community](https://huggingface.co/lmstudio-community)** on Hugging Face.
@@ -209,15 +216,21 @@ original upstream project all live in [`TECHNICAL.md`](TECHNICAL.md).
   that license.
 * **[Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)** (the Qwen team, Alibaba, Apache License 2.0) — the optional Qwen3-TTS
   voice, and Qwen3-ASR, which works out the words of a voice clip.
+* **[VoxCPM2](https://huggingface.co/openbmb/VoxCPM2)** (OpenBMB, Apache License 2.0) — the optional VoxCPM2 voice, which copies a voice from a short clip.
+* **[MOSS-TTS Nano](https://github.com/OpenMOSS/MOSS-TTS-Nano)** (the OpenMOSS team, Apache License 2.0) — the optional MOSS-TTS Nano voice, small.
+* **[Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-0.6B)** (the Qwen team, Alibaba, Apache License 2.0) — the optional speech to text on your own PC, in many languages.
+* **[Moonshine](https://github.com/moonshine-ai/moonshine)** (Moonshine AI, MIT License) — the optional English speech to text on your own PC.
 * **[Chatterbox](https://github.com/resemble-ai/chatterbox)** (Resemble AI, MIT License) — the optional Chatterbox voice.
 * **[Google AI Studio Decisions API](https://aistudio.google.com/docs/decisions-api)** (Google) — the optional
   **Google Decisions** choice for SkyrimNet's quick decisions, using your own Gemini key.
 * **[llama.cpp's decision models](https://huggingface.co/blog/ggml-org/decision-models-in-llamacpp)** (ggml-org) — what
   answers SkyrimNet's quick decisions locally: **Kev-4B** (Apache License 2.0, built on Qwen3.5 by the Qwen team at
-  Alibaba Cloud) and **Laya** (Apache License 2.0, built on ModernBERT by Answer.AI and LightOn), in the form llama.cpp
-  uses.
+  Alibaba Cloud) **Laya** (Apache License 2.0, built on ModernBERT by Answer.AI and LightOn), and **d3-nano** (Apache License 2.0, by the
+  vLLM Semantic Router team), in the form llama.cpp uses; and Liquid AI's **d1-3B** (LFM Open License v1.0; MultiProxy only
+  links to the download).
 * **[Grok Build](https://x.ai/news/grok-build-cli)** and the **[xAI API](https://docs.x.ai)** (xAI) — the Grok app
   MultiProxy runs for a SuperGrok subscription, and the service behind an xAI key.
+* **[Inworld](https://inworld.ai)** — the service MultiProxy reaches with an Inworld key, for chat, quick decisions, voice, and speech to text.
 * **[Continuum](https://continuumcode.ai)** — the service MultiProxy reaches with a Continuum plan key.
 * **[Gemini](https://ai.google.dev)** (Google) — the service behind a Google AI Studio key.
 * **[DeepSeek](https://www.deepseek.com)** — the service behind a DeepSeek key.
@@ -225,3 +238,5 @@ original upstream project all live in [`TECHNICAL.md`](TECHNICAL.md).
 * **[Perplexity](https://www.perplexity.ai)** — the service behind a Perplexity key, used for quick decisions. Its Decisions API is documented at https://docs.perplexity.ai.
 * **[LM Studio](https://lmstudio.ai)** (Element Labs) — the program MultiProxy can use to run models on your own PC.
 * **[Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)** (Cloudflare), **[Mistral](https://mistral.ai)** and **[Groq](https://groq.com)** — the services behind their free-allowance keys.
+* **[SkyrimNet Example Plugin](https://github.com/FatelessAI/SkyrimNet-ExamplePlugin)** (Fateless.Ai and MinLL, MIT License) - the Skyrim mod's way of finding SkyrimNet and listening to its events comes from this example.
+* **[SeverActions](https://github.com/Severause/SeverActions)** (Severause) — MultiProxy's Skyrim mod recognizes the followers SeverActions adds so their voices stay ready. No SeverActions code is used.

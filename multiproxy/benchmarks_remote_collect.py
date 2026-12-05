@@ -20,6 +20,7 @@ import benchmarks_contract as bc
 import benchmarks_remote_client as brc
 import benchmarks_remote_plan as rp
 import benchmarks_store as bs
+import readable_json
 import safe_paths
 
 # The states the page shows for a remote run (data only; the words are the design side's).
@@ -29,14 +30,14 @@ BOOK_NAME = "remote-jobs.json"
 MAX_TEXT = 5000                                   # a string in a collected manifest is cut here when it is only a label; longer ones are refused
 
 # Said to the person (the page words them).
-FAIL_LISTING = "{pc} sent a list of results this PC doesn't trust, so nothing was saved. The results are still on {pc}."
-FAIL_HASH = "A file from {pc} didn't arrive intact, so nothing was saved. The results are still on {pc}."
-FAIL_RESULT = "The results from {pc} didn't look right, so nothing was saved. They are still on {pc}."
-FAIL_NEWER = "The results from {pc} are from a newer version of MultiProxy, so nothing was saved. They are still on {pc}."
-FAIL_HERE = "This PC already has different results with the same ID, so nothing was saved. The results are still on {pc}."
-FAIL_DISK = "This PC couldn't save the results ({why}). They are still on {pc}."
-FAIL_GONE = "{pc} no longer has those results."
-FAIL_REFUSED = "{pc} wouldn't hand over the results: {why}"
+FAIL_LISTING = "Results not trusted · `{pc}` sent results this PC doesn't trust, so nothing was saved. They're still on `{pc}`."
+FAIL_HASH = "Results arrived damaged · A file from `{pc}` didn't arrive intact, so nothing was saved. The results are still on `{pc}`."
+FAIL_RESULT = "Results look invalid · The results from `{pc}` didn't look right, so nothing was saved. They're still on `{pc}`."
+FAIL_NEWER = "Results from newer version · Results from `{pc}` are from a newer MultiProxy version, so nothing was saved. They're still on `{pc}`."
+FAIL_HERE = "Duplicate results ID · This PC already has different results with that ID, so nothing was saved. They're still on `{pc}`."
+FAIL_DISK = "Couldn't save results · Couldn't save results here ({why}). They're still on `{pc}`."
+FAIL_GONE = "Results not found · `{pc}` no longer has those results."
+FAIL_REFUSED = "Couldn't collect results · `{pc}` wouldn't hand over the results: {why}"
 
 
 class CollectFailed(Exception):
@@ -134,7 +135,7 @@ async def collect_run(client: "brc.BenchmarkClient", run_id: str, base) -> dict:
             raise
         if e.code in ("result_expired", "already_collected", "unknown_run"):
             raise CollectFailed("gone", FAIL_GONE.format(pc=pc))
-        raise CollectFailed("refused", FAIL_REFUSED.format(pc=pc, why=e.message))
+        raise CollectFailed("refused", FAIL_REFUSED.format(pc=pc, why=brc.details(e.message)))
     files = validate_listing(listing, run_id, pc)
     want = {n: sha for n, _, sha in files}
     base = Path(base)
@@ -204,7 +205,7 @@ class RemoteJobBook:
             self.data = {}
 
     def save(self) -> None:
-        safe_paths.write_private_json(self.path, self.data)
+        readable_json.write_private(self.path, self.data)
 
     def add(self, job_id: str, job_token: str, device_id: str = "", device_name: str = "", models: Optional[list] = None) -> dict:
         entry = self.data.setdefault(job_id, {"job_id": job_id, "job_token": job_token, "device_id": device_id, "device_name": device_name, "models": list(models or []), "runs": {}, "done": False})

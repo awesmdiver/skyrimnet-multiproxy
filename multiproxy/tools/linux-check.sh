@@ -19,6 +19,9 @@
 #   --accept-voice-license you have read and accept the voice model's licence
 #   --with-engines         also check the model engines THROUGH the Courier's own routes: Ollama (if it is installed) and the built-in llama.cpp (finds models, downloads
 #                          the smallest one, loads it, asks one question, unloads, deletes it, and starts and cancels one download); needs internet and a few GB
+#   --card-check           also run the graphics card check (tools/card-check.py: the card, a small decision model, two small voices, speech to text; downloads about 1.2 to 2.4 GB of test
+#                          files into a temporary folder and deletes them; installs nothing). Its own result file is multiproxy-card-check.txt next to the report. It runs on its own
+#                          and never needs the Courier to be installed. Choose how it uses the PC with --card-path auto|cpu|vulkan|cuda (default auto).
 #   --with-claude          also install Claude through the Courier, start its sign-in (it never signs in, no account is used), try a made-up code, sign out, and remove it
 #   --with-copilot         the same for Copilot (its own steps: a sign-in code is asked for and cancelled)
 #   --and-uninstall        at the end run the real uninstall and check that nothing is left (a local run only)
@@ -52,6 +55,8 @@ WITH_VOICE=no
 ACCEPT_VOICE=no
 WITH_ENGINES=no
 WITH_CLAUDE=no
+CARD_CHECK=no
+CARD_PATH=auto
 WITH_COPILOT=no
 AND_UNINSTALL=no
 REMOTE=""
@@ -81,6 +86,8 @@ while [ $# -gt 0 ]; do
         --accept-voice-license) ACCEPT_VOICE=yes; shift ;;
         --with-engines) WITH_ENGINES=yes; shift ;;
         --with-claude) WITH_CLAUDE=yes; shift ;;
+        --card-check) CARD_CHECK=yes; shift ;;
+        --card-path) CARD_PATH="${2:?--card-path needs auto, cpu, vulkan or cuda}"; shift 2 ;;
         --with-copilot) WITH_COPILOT=yes; shift ;;
         --and-uninstall) AND_UNINSTALL=yes; shift ;;
         --remote) REMOTE="${2:?--remote needs the Courier's address, like 192.168.1.50:8110}"; shift 2 ;;
@@ -1056,6 +1063,27 @@ else
         person "Full uninstall" "run again with --and-uninstall, or run 'bash linux-check.sh --uninstall', then check there is no multiproxy-courier folder, service (systemctl --user status multiproxy-courier) or open port 8110 left"
     else
         person "Full uninstall" "run the check on the Courier's own machine with --and-uninstall: an uninstall cannot be checked from here"
+    fi
+fi
+
+FEAT=
+# ---------------------------------------------------------------- 15. the graphics card check (its own kit, tools/card-check.py)
+if [ "$CARD_CHECK" = yes ]; then
+    head_ "15. Graphics card check"
+    FEAT=card-check
+    CC_PY="$SELF_DIR/card-check.py"
+    CC_OUT="$(dirname "$REPORT")/multiproxy-card-check.txt"
+    if [ ! -f "$CC_PY" ]; then
+        skip "Graphics card check" "tools/card-check.py is not next to this script"
+    elif ! python_ok; then
+        skip "Graphics card check" "it needs Python 3.10 or newer"
+    elif [ "$DRY" = yes ]; then
+        python3 "$CC_PY" --dry-run --path "$CARD_PATH" 2>&1 | while read -r l; do say "  $l"; done
+        skip "Graphics card check" "dry run: nothing was downloaded"
+    else
+        python3 "$CC_PY" --yes --path "$CARD_PATH" --out "$CC_OUT" > "$WORK/card-check.out" 2>&1
+        grep -E '^\s*\[(pass|fail|skipped)\]' "$WORK/card-check.out" | while read -r l; do say "  $l"; done
+        if grep -q '^\s*\[fail\]' "$WORK/card-check.out"; then fail "Graphics card check" "at least one check failed: see $CC_OUT"; elif [ -f "$CC_OUT" ]; then pass "Graphics card check" "result file: $CC_OUT"; else fail "Graphics card check" "it did not write a result file"; fi
     fi
 fi
 

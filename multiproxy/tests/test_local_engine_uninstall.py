@@ -171,7 +171,7 @@ def test_the_popup_says_what_goes_and_what_stays_and_answers_only_when_a_button_
   console.log(JSON.stringify({ shown, a, b, c, d, noBox, handlersLeft: docHandlers.length }));""")
     s = got["shown"]
     assert s["title"] == "Uninstall the model engine (llama.cpp)?"
-    assert "frees about 1.5 GB" in s["body"] and "Your downloaded models stay." in s["body"] and "Any running model stops first." in s["body"]
+    assert s["body"] == "Frees about 1.5 GB and stops running models; your downloaded models stay. Loading a model installs it again."
     assert s["box"] == "Also delete my downloaded models (7.6 GB)" and s["go"] == "Uninstall" and s["hasBox"] and s["unticked"]
     assert got["a"] is None and got["b"] is None, "Cancel and Esc do nothing"
     assert got["c"] == {"deleteModels": False}, "the box is unticked by default"

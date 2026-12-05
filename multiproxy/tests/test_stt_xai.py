@@ -84,7 +84,7 @@ async def say(rig, **kw):
 async def test_with_the_switch_off_the_new_sentence_is_the_answer_and_nothing_goes_to_xai(rig):
     r = await say(rig)
     assert r.status_code == 501
-    assert r.json()["error"]["message"] == "Speech to text is off. Turn it on in MultiProxy on the Voice tab."
+    assert r.json()["error"]["message"] == "Speech to text off · Turn it on in MultiProxy in the Voice tab."
     assert rig.fake.calls == 0
 
 
@@ -111,13 +111,13 @@ async def test_a_language_that_is_not_a_short_code_is_not_passed_on(rig):
 
 
 @pytest.mark.parametrize("mode,status,sentence", [
-    ("401", 401, "xAI didn't accept the key. Check it on the Providers tab."),
-    ("403", 401, "xAI didn't accept the key. Check it on the Providers tab."),
-    ("429", 503, "xAI is busy right now. Try again in a moment."),
-    ("500", 503, "xAI is busy right now. Try again in a moment."),
-    ("400", 502, "xAI couldn't read that recording."),
-    ("garbage", 502, "xAI sent back something MultiProxy couldn't read."),
-    ("notext", 502, "xAI sent back something MultiProxy couldn't read."),
+    ("401", 401, "Key not accepted · xAI didn't accept the key. Check it in the Providers tab."),
+    ("403", 401, "Key not accepted · xAI didn't accept the key. Check it in the Providers tab."),
+    ("429", 503, "xAI is busy · xAI is busy right now. Try again in a moment."),
+    ("500", 503, "xAI is busy · xAI is busy right now. Try again in a moment."),
+    ("400", 502, "Couldn't read recording · xAI couldn't read that recording."),
+    ("garbage", 502, "Unexpected xAI reply · xAI sent back something MultiProxy couldn't read."),
+    ("notext", 502, "Unexpected xAI reply · xAI sent back something MultiProxy couldn't read."),
 ])
 async def test_each_failure_is_one_plain_sentence_in_the_openai_style(rig, mode, status, sentence):
     rig.cfg["stt_xai"] = True
@@ -133,7 +133,7 @@ async def test_a_slow_xai_gives_up_with_a_plain_sentence_and_no_second_try(rig, 
     rig.cfg["stt_xai"] = True
     rig.fake.mode = "slow"
     r = await say(rig)
-    assert r.status_code == 504 and r.json()["error"]["message"] == "xAI didn't answer in time. Try again."
+    assert r.status_code == 504 and r.json()["error"]["message"] == "No reply in time · xAI didn't answer in time. Try again."
     assert rig.fake.calls == 1
 
 
@@ -141,17 +141,17 @@ async def test_no_key_is_said_plainly_and_nothing_is_sent(rig):
     rig.cfg["stt_xai"] = True
     rig.state["key"] = None
     r = await say(rig)
-    assert r.status_code == 401 and r.json()["error"]["message"] == "There is no xAI key saved. Add it on the Providers tab."
+    assert r.status_code == 401 and r.json()["error"]["message"] == "xAI key needed · No xAI key is saved. Add it in the Providers tab."
     assert rig.fake.calls == 0
 
 
 async def test_a_nothing_at_all_request_and_an_unreachable_xai_are_plain_too(rig):
     rig.cfg["stt_xai"] = True
     r = await rig.client.post("/v1/audio/transcriptions", content=b"x", headers={"content-type": "text/plain"})
-    assert r.status_code == 400 and r.json()["error"]["message"] == "No recording came with that request."
+    assert r.status_code == 400 and r.json()["error"]["message"] == "Recording missing · No recording came with that request."
     rig.stt.url = "http://127.0.0.1:1/v1/stt"
     r = await say(rig)
-    assert r.status_code == 502 and r.json()["error"]["message"] == "MultiProxy couldn't reach xAI. Check your internet connection."
+    assert r.status_code == 502 and r.json()["error"]["message"] == "Can't reach xAI · Check your internet connection and try again."
 
 
 async def test_a_clip_that_is_too_long_or_too_big_is_refused_before_xai_hears_it(rig, monkeypatch):
@@ -161,7 +161,7 @@ async def test_a_clip_that_is_too_long_or_too_big_is_refused_before_xai_hears_it
     assert (await say(rig, seconds=59)).status_code == 200
     monkeypatch.setattr(stt_xai, "MAX_BYTES", 1000)
     r = await say(rig, seconds=1)
-    assert r.status_code == 413 and r.json()["error"]["message"] == "That recording is too big."
+    assert r.status_code == 413 and r.json()["error"]["message"] == "Recording too large · That recording is too big."
     assert rig.fake.calls == 1
 
 
@@ -170,7 +170,7 @@ async def test_thirty_clips_a_minute_then_a_plain_error_and_the_minute_passing_f
     for _ in range(stt_xai.PER_MINUTE):
         assert (await say(rig, seconds=0.1)).status_code == 200
     r = await say(rig, seconds=0.1)
-    assert r.status_code == 429 and r.json()["error"]["message"] == "Too many recordings in a minute. Wait a moment and try again."
+    assert r.status_code == 429 and r.json()["error"]["message"] == "Rate limit reached · Too many recordings in a minute. Wait a moment and try again."
     assert rig.fake.calls == stt_xai.PER_MINUTE
     rig.state["now"] += 61
     assert (await say(rig, seconds=0.1)).status_code == 200
@@ -224,7 +224,7 @@ async def tab(tmp_path):
 
 async def test_it_is_off_by_default_and_the_card_data_has_the_address_and_no_invented_numbers(tab):
     st = (await tab.client.get("/config/voice/overview")).json()["stt"]
-    assert st == {"on": False, "hasKey": False, "last": None, "address": "http://127.0.0.1:8123/v1/audio/transcriptions"}
+    assert {k: st[k] for k in ("on", "hasKey", "last", "address")} == {"on": False, "hasKey": False, "last": None, "address": "http://127.0.0.1:8123/v1/audio/transcriptions"} and st["choice"] == "off"
 
 
 async def test_turning_it_on_needs_the_saved_xai_key_and_turning_it_off_forgets_the_setting(tab):
@@ -239,13 +239,13 @@ async def test_turning_it_on_needs_the_saved_xai_key_and_turning_it_off_forgets_
 
 def test_the_card_has_the_confirm_wording_the_steps_and_a_greyed_switch_without_a_key():
     js = voice_ui.VOICE_JS
-    for text in ["Turn my voice into text with xAI",
+    for text in ["Turn my voice into text", "With xAI","Needs your xAI key.",
                  "Your voice recordings will be sent to xAI to be turned into text. xAI\\'s terms apply. Turn this on?",
-                 "Turn on</button>", "Add your xAI key", "No requests yet",
-                 "In SkyrimNet, open the speech settings and choose <b>External Whisper</b>.", "Paste this address:", "Press the push-to-talk key and speak."]:
+                 "Turn on</button>",          # (the "No requests yet" line left the card with "On a device", #816)
+                 "In SkyrimNet, open the speech settings and choose <b>External Whisper</b>.", "Paste the address above.", "Press the push-to-talk key and speak."]:
         assert text in js, text
-    assert "(s.hasKey ? '' : ' disabled')" in js
-    assert "el.checked = false; vcModal = { type: 'stt' }" in js             # turning on opens the dialog first
+    assert "tile('xai', 'With xAI', !s.hasKey, " in js                          # (the xAI choice is greyed without a key)
+    assert "if (choice === 'xai' || choice === 'inworld') { vcModal = { type: 'stt', who: choice }" in js          # turning it on opens the dialog first
 
 
 # --- the four safety fixes (security review 2026-10-24, SF1 to SF4) ---
@@ -266,7 +266,7 @@ async def test_a_third_clip_at_the_same_moment_is_refused_with_a_plain_sentence(
     results = await asyncio.gather(say(rig), say(rig), say(rig))
     assert sorted(r.status_code for r in results) == [429, 504, 504]
     refused = next(r for r in results if r.status_code == 429)
-    assert refused.json()["error"]["message"] == "Too many recordings at once. Wait a moment and try again."
+    assert refused.json()["error"]["message"] == "Too many requests · Too many recordings at once. Wait a moment and try again."
     assert rig.fake.calls == 2 and rig.stt._active == 0
     rig.fake.mode = "ok"
     assert (await say(rig)).status_code == 200                          # (the slots come back)
@@ -282,7 +282,7 @@ async def test_an_upload_that_arrives_too_slowly_is_cut_off(rig, monkeypatch):
         await asyncio.sleep(2)
         yield body[100:]
     r = await rig.client.post("/v1/audio/transcriptions", content=drip(), headers={"content-type": ctype})
-    assert r.status_code == 408 and r.json()["error"]["message"] == "That recording took too long to arrive. Try again."
+    assert r.status_code == 408 and r.json()["error"]["message"] == "Recording upload timed out · That recording took too long to arrive. Try again."
     assert rig.fake.calls == 0 and rig.stt._active == 0
 
 
@@ -290,7 +290,7 @@ async def test_a_13_mb_clip_is_too_big_and_a_real_one_is_far_below_the_cap(rig):
     rig.cfg["stt_xai"] = True
     assert stt_xai.MAX_BYTES == 12 * 1024 * 1024
     r = await post_raw(rig, wav(44100, 1, 2, seconds=1) + b"\x00" * (13 * 1024 * 1024))
-    assert r.status_code == 413 and r.json()["error"]["message"] == "That recording is too big."
+    assert r.status_code == 413 and r.json()["error"]["message"] == "Recording too large · That recording is too big."
     assert rig.fake.calls == 0
 
 
@@ -303,7 +303,7 @@ async def test_a_header_that_says_one_thing_and_a_size_that_says_another_is_refu
     rig.cfg["stt_xai"] = True
     for data in (forged(100, 8 * 1024 * 1024), forged(1000, 1000, byte_rate=5_000_000)):
         r = await post_raw(rig, data)
-        assert r.status_code == 400 and r.json()["error"]["message"] == "That recording isn't a valid sound file."
+        assert r.status_code == 400 and r.json()["error"]["message"] == "Invalid audio file · That recording isn't a valid sound file."
     assert rig.fake.calls == 0
     assert (await post_raw(rig, forged(88200, 88200))).status_code == 200      # an honest one still goes
     assert stt_xai.wav_seconds(forged(0, 88200)) == 1.0                         # (a streamed header: the real size counts)
@@ -334,7 +334,7 @@ async def test_a_deeply_nested_reply_from_xai_is_the_plain_sentence_and_no_trace
     rig.cfg["stt_xai"] = True
     rig.fake.mode = "nested"
     r = await say(rig)
-    assert r.status_code == 502 and r.json()["error"]["message"] == "xAI sent back something MultiProxy couldn't read."
+    assert r.status_code == 502 and r.json()["error"]["message"] == "Unexpected xAI reply · xAI sent back something MultiProxy couldn't read."
     assert "Traceback" not in r.text and not any("[[[[" in line for line in rig.logs)
 
 
@@ -346,10 +346,142 @@ def test_no_screen_or_help_page_says_multiproxy_does_not_save_the_recordings():
         assert "does not save" not in text and "doesn't save" not in text
 
 
-def test_the_voice_tab_card_links_to_its_help_page_and_the_page_is_under_voice_after_higgs():
+def test_the_speech_to_text_help_page_is_under_voice_after_higgs_and_the_card_has_no_second_help_link():
     import help_content
-    assert r"openHelp(\'speech-to-text\')" in voice_ui.VOICE_JS
+    card = voice_ui.VOICE_JS.split('function vcSttCard')[1].split('function vcSttCopy')[0]
+    assert 'openHelp(' not in card and 'How do I set this up?' not in card
     topics = help_content.load_topics()
     ids = [t["id"] for t in topics]
     assert "speech-to-text" in ids and ids.index("speech-to-text") == ids.index("higgs") + 1
     assert next(t for t in topics if t["id"] == "speech-to-text")["group"] == "Voice"
+
+
+def test_the_xai_tile_is_like_the_inworld_tile_only_the_key_icon_with_its_words_as_hover_and_the_inworld_card_has_the_card_parts():
+    js = voice_ui.VOICE_JS
+    assert "tile('xai', 'With xAI', !s.hasKey, '', s.hasKey ? '' : keyOnly('xai', 'xAI key needed · Needs your xAI key.'))" in js
+    assert "'Needs your xAI key. ' +" not in js, "no visible sentence beside the icon"
+    card = js[js.index("function vcInworldCard"):js.index("async function vcIwSet")]
+    assert 'class="card vc-c" id="vcInworldCard"' in card and '<h3 class="vc-ct">Inworld voice</h3>' in card and 'class="vc-ch"' in card and 'class="vc-bd"' in card and "<h2" not in card
+
+
+def _iw_run(body):
+    import json, os, subprocess, shutil
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("Node isn't installed")
+    harness = ("const vm = require('vm');\n"
+               "const ghost = new Proxy({}, { has: () => true, get: (t, k) => (k in t ? t[k] : (k === Symbol.unscopables ? undefined : (k in globalThis ? globalThis[k] : () => ''))), set: (t, k, v) => { t[k] = v; return true; } });\n"
+               "vm.createContext(ghost); ghost.document = { getElementById: () => null, addEventListener() {} }; ghost.window = { addEventListener() {} };\n"
+               "ghost.posts = []; ghost.lmPost = async (u, b) => { ghost.posts.push([u, b]); return {}; };\n"
+               "vm.runInContext(process.env.VC_JS, ghost);\n"
+               "(async () => { await vm.runInContext(process.env.VC_BODY, ghost); })();\n")
+    env = dict(os.environ, VC_JS=voice_ui.VOICE_JS, VC_BODY="(async () => { " + body + " })()")
+    r = subprocess.run([node, "-e", harness], capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
+    assert r.returncode == 0, r.stderr[:800]
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_the_inworld_voice_choice_asks_once_cancel_keeps_the_choice_and_an_accepted_one_never_asks_again():
+    first = _iw_run("vcOv = { inworld: { on: false, confirmed: false, hasKey: true } }; vcModalDraw = () => {}; vcRender = () => {}; await vcIwSet(true); console.log(JSON.stringify({ modal: vcModal, posts: posts }));")
+    assert first == {"modal": {"type": "iw"}, "posts": []}, "the first time it asks and sends nothing"
+    sure = _iw_run("vcOv = { inworld: { on: false, confirmed: false, hasKey: true } }; vcLoad = async () => {}; vcCloseModal = () => {}; await vcIwConfirm(); console.log(JSON.stringify({ posts: posts }));")
+    assert sure == {"posts": [["/config/voice/inworld", {"on": True, "confirm": True}]]}
+    again = _iw_run("vcOv = { inworld: { on: false, confirmed: true, hasKey: true } }; vcLoad = async () => {}; await vcIwSet(true); console.log(JSON.stringify({ modal: vcModal || null, posts: posts }));")
+    assert again["modal"] is None and again["posts"] == [["/config/voice/inworld", {"on": True, "confirm": True}]]
+    off = _iw_run("vcOv = { inworld: { on: true, confirmed: true, hasKey: true } }; vcLoad = async () => {}; await vcIwSet(false); console.log(JSON.stringify({ posts: posts }));")
+    assert off == {"posts": [["/config/voice/inworld", {"on": False}]]}
+    words = voice_ui.VOICE_JS
+    assert ("Send your NPCs" + chr(92) + "' lines to Inworld?") in words and ("will be sent to Inworld. Inworld" + chr(92) + "'s terms apply. Continue?") in words and 'onclick="vcIwConfirm()">Continue' in words
+
+
+# --- what the game really sends (2026-12-01: in the game the audio was not in a part named `file`, and the request came to `/`) ---
+
+async def sent_to_xai(rig):
+    rig.cfg["stt_xai"] = True
+    return rig.fake.seen["raw"]
+
+
+@pytest.mark.parametrize("path, parts", [
+    ("/v1/audio/transcriptions", [("audio", "SOUND", "clip.wav", "audio/wav"), ("model", "openai/whisper-1", None, None)]),          # another name for the audio part
+    ("/", [("file", "SOUND", "blob", "application/octet-stream"), ("model", "openai/whisper-1", None, None)]),                           # `file`, another filename, the bare address
+    ("/", [("speech", "SOUND", "recording.wav", None), ("language", "en", None, None)]),                                                  # an audio filename, no type
+    ("/", [("model", "openai/whisper-1", None, None), ("data", "SOUND", None, "application/octet-stream")]),                             # the one binary part, after the text
+    ("/", [("data", "SOUND", None, None)]),                                                                                              # the one binary part, nothing to tell it by
+], ids=["audio part", "file with another name", "audio filename", "the binary part", "only part"])
+async def test_the_audio_is_taken_from_whichever_part_holds_it(rig, path, parts):
+    rig.cfg["stt_xai"] = True
+    sound = wav(44100, 1, 2, seconds=2.5)
+    body, ctype = form([(n, sound if v == "SOUND" else v, f, t) for n, v, f, t in parts])
+    r = await rig.client.post(path, content=body, headers={"content-type": ctype})
+    assert r.status_code == 200 and r.json() == {"text": WORDS} and rig.fake.calls == 1
+    assert sound in rig.fake.seen["raw"] and not [l for l in rig.logs if "failed" in l]
+
+
+@pytest.mark.parametrize("ctype", ["audio/wav", "audio/x-wav", "application/octet-stream"])
+async def test_a_body_that_is_itself_the_sound_is_taken_whole(rig, ctype):
+    rig.cfg["stt_xai"] = True
+    sound = wav(44100, 1, 2, seconds=2.5)
+    r = await rig.client.post("/", content=sound, headers={"content-type": ctype})
+    assert r.status_code == 200 and r.json() == {"text": WORDS} and sound in rig.fake.seen["raw"]
+    assert any("2.5 s of sound" in l for l in rig.logs)
+
+
+async def test_a_request_with_no_sound_says_what_was_missing_in_one_line_with_the_shape_and_nothing_private(rig):
+    rig.cfg["stt_xai"] = True
+    secret = "never-in-a-log-" + WORDS
+    body, ctype = form([("model", "openai/whisper-1", None, None), ("prompt", secret, None, None), ("file", b"", "audio.wav", "audio/wav")])
+    r = await rig.client.post("/", content=body, headers={"content-type": ctype})
+    assert r.status_code == 400 and r.json()["error"]["message"] == "Recording missing · No recording came with that request." and rig.fake.calls == 0
+    [line] = [l for l in rig.logs if "failed" in l]
+    assert line.startswith("Speech to text via xAI failed: the request had no sound in it (POST /, content type multipart/form-data, ")
+    assert "parts: model (" in line and "file (audio.wav, audio/wav, 0 bytes)" in line and "no_file" not in line
+    assert secret not in line and KEY not in line and WORDS not in line
+    r = await rig.client.post("/", content=b"", headers={"content-type": "application/json"})
+    assert r.status_code == 400 and rig.logs[-1].endswith("(POST /, content type application/json, 0 bytes, raw body of 0 bytes).")
+    r = await rig.client.post("/", content=b'{"a": 1}', headers={"content-type": "application/json"})
+    assert "raw body" not in rig.logs[-1] and rig.logs[-1].endswith("(POST /, content type application/json, 8 bytes, JSON with keys: a (number)).")
+
+
+# --- a recording sent as JSON (2026-12-01: the game's body was one JSON message of about 2.4 MB at `/`) ---
+
+def b64(sound):
+    import base64
+    return base64.b64encode(sound).decode()
+
+
+@pytest.mark.parametrize("path, make", [
+    ("/", lambda s: {"model": "openai/whisper-1", "input_audio": {"data": b64(s), "format": "wav"}, "language": "en", "prompt": "names"}),
+    ("/v1/audio/transcriptions", lambda s: {"input_audio": {"data": b64(s), "format": "wav"}}),
+    ("/", lambda s: {"model": "x", "audio": b64(s)}),
+    ("/", lambda s: {"file": {"data": b64(s)}}),
+    ("/", lambda s: {"audio": "data:audio/wav;base64," + b64(s)}),
+    ("/", lambda s: {"a": {"b": {"c": {"blob": b64(s)}}}, "model": "m", "note": "x" * 100}),
+], ids=["openrouter", "openrouter on the full path", "audio string", "file object", "data url", "buried"])
+async def test_a_recording_sent_as_json_is_read_and_answered(rig, path, make):
+    rig.cfg["stt_xai"] = True
+    sound = wav(44100, 1, 2, seconds=2.5)
+    r = await rig.client.post(path, content=json.dumps(make(sound)).encode(), headers={"content-type": "application/json"})
+    assert r.status_code == 200 and r.json() == {"text": WORDS} and rig.fake.calls == 1
+    assert sound in rig.fake.seen["raw"] and not [l for l in rig.logs if "failed" in l]
+    assert any("2.5 s of sound" in l for l in rig.logs)
+
+
+async def test_json_language_is_passed_on_and_a_raw_base64_body_is_taken(rig):
+    rig.cfg["stt_xai"] = True
+    sound = wav(44100, 1, 2, seconds=2.5)
+    r = await rig.client.post("/", content=json.dumps({"input_audio": {"data": b64(sound), "format": "wav"}, "language": "en"}).encode(), headers={"content-type": "application/json"})
+    assert r.status_code == 200 and stt_xai.parse_form(rig.fake.seen["ctype"], rig.fake.seen["raw"])["language"][2] == b"en"
+    r = await rig.client.post("/", content=b64(sound).encode(), headers={"content-type": "text/plain"})
+    assert r.status_code == 200 and r.json() == {"text": WORDS} and sound in rig.fake.seen["raw"]
+
+
+async def test_json_with_no_sound_is_a_400_and_logs_only_the_shape(rig):
+    rig.cfg["stt_xai"] = True
+    secret = "never-in-a-log-" + WORDS
+    body = json.dumps({"model": "m", "text": secret, "options": {"a": 1, "b": 2}, "list": [1, 2]}).encode()
+    r = await rig.client.post("/", content=body, headers={"content-type": "application/json"})
+    assert r.status_code == 400 and rig.fake.calls == 0
+    [line] = [l for l in rig.logs if "failed" in l]
+    assert "JSON with keys: model (text of 1" in line and "options (object with a, b)" in line and "list (list of 2)" in line
+    assert secret not in line and KEY not in line

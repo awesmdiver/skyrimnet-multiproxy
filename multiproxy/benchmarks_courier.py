@@ -41,30 +41,30 @@ OWNER_HEADER = "X-MultiProxy-Instance"
 TOKEN_HEADER = "X-Benchmark-Job-Token"
 
 # Said to the main PC (it may show them; the design side words the page).
-REFUSE_BUSY_BENCHMARK = "{pc} is already running a benchmark. Wait for it to finish, or cancel it."
-REFUSE_BUSY_CHAT = "{pc} is answering the game right now. Wait until it has been quiet for a couple of minutes, or choose Take over."
-REFUSE_BUSY_TRANSFER = "{pc} is receiving a file right now. Wait for it to finish, then try again."
-REFUSE_NO_SPACE = "{pc} doesn't have enough free space to save the results."
-REFUSE_MODEL_MISSING = "{name} isn't on {pc} yet."
-REFUSE_NO_JOB = "{pc} has no benchmark with that ID."
-REFUSE_EXPIRED = "{pc} no longer has the results of that benchmark."
-REFUSE_OWNER = "That benchmark belongs to another PC."
-REFUSE_TOKEN = "That benchmark's key doesn't match."
-REFUSE_REUSED = "That request ID was already used for a different benchmark plan."
-REFUSE_ENDED = "That benchmark has already ended."
-REFUSE_NO_RUN = "{pc} has no results with that ID."
-REFUSE_NOT_READY = "Those results aren't finished yet."
-REFUSE_GONE = "Those results were already collected."
-REFUSE_HASHES = "The checksums don't match the results on {pc}, so nothing was deleted."
-REFUSE_NEED_HASHES = "To delete the results, send the checksum of every file you received."
-REFUSE_BAD_NAME = "{pc} has no result file with that name."
-REFUSE_TOO_BIG = "Those results are too big to send."
-REFUSE_NO_SPACE_MODELS = "{pc} needs {need} free for the models and some spare, but has {have}."
-REFUSE_NO_FOLDER = "{pc} hasn't picked a folder for models yet."
-REFUSE_NOT_IN_PLAN = "This benchmark does not need that model."
-REFUSE_NOT_RECEIVING = "{pc} isn't taking models for that benchmark any more."
-DISK_FULL_LINE = "{pc} ran out of disk space while receiving a model, so the test was stopped."
-UNSAFE_LINE = "{pc} stopped the test: a folder it was receiving a model into was changed by something else."
+REFUSE_BUSY_BENCHMARK = "Benchmark already running · `{pc}` is already running a benchmark. Wait for it to finish, or cancel it."
+REFUSE_BUSY_CHAT = "Device busy with game · `{pc}` is answering the game right now. Wait until it's quiet, or choose **Take over**."
+REFUSE_BUSY_TRANSFER = "Device busy with copy · `{pc}` is receiving a file right now. Wait for it to finish, then try again."
+REFUSE_NO_SPACE = "Not enough disk space · `{pc}` doesn't have enough free space to save the results."
+REFUSE_MODEL_MISSING = "Model not on device · `{name}` isn't on `{pc}` yet."
+REFUSE_NO_JOB = "Benchmark not found · `{pc}` has no benchmark with that ID."
+REFUSE_EXPIRED = "Results not found · `{pc}` no longer has the results of that benchmark."
+REFUSE_OWNER = "Belongs to another PC · That benchmark belongs to another PC."
+REFUSE_TOKEN = "Benchmark key mismatch · That benchmark's key doesn't match."
+REFUSE_REUSED = "Request ID already used · That request ID was already used for a different benchmark plan."
+REFUSE_ENDED = "Benchmark already ended · That benchmark has already ended."
+REFUSE_NO_RUN = "Results not found · `{pc}` has no results with that ID."
+REFUSE_NOT_READY = "Results not ready · Those results aren't finished yet."
+REFUSE_GONE = "Results already collected · Those results were already collected."
+REFUSE_HASHES = "Safety check mismatch · Checksums don't match the results on `{pc}`, so nothing was deleted."
+REFUSE_NEED_HASHES = "Safety checks needed · Send the checksum of every received file to delete the results."
+REFUSE_BAD_NAME = "File not found · `{pc}` has no result file with that name."
+REFUSE_TOO_BIG = "Results too large · Those results are too big to send."
+REFUSE_NO_SPACE_MODELS = "Not enough disk space · `{pc}` needs {need} free for the models and spare room, but has {have}."
+REFUSE_NO_FOLDER = "Models folder needed · `{pc}` hasn't picked a folder for models yet."
+REFUSE_NOT_IN_PLAN = "Model not needed · This benchmark doesn't need that model."
+REFUSE_NOT_RECEIVING = "Not accepting models · `{pc}` isn't taking models for that benchmark anymore."
+DISK_FULL_LINE = "Not enough disk space · `{pc}` ran out of disk space while receiving a model, so the test stopped."
+UNSAFE_LINE = "Folder changed during transfer · `{pc}` stopped the test because another program changed the models folder."
 SPARE_MIN_BYTES = 2 * 1024 ** 3
 SPARE_FRACTION = 0.10
 KEPT_FOLDER = "sent-from-main-pc"            # under <models>/models: where a model the person asked to keep goes
@@ -435,10 +435,10 @@ class CourierBenchmarks:
 
     @staticmethod
     def _reason_line(reason: str) -> str:
-        return {"lost_contact": "The main PC stopped answering, so the test was stopped.", "low_battery": "The test stopped because the battery was low.",
-                "slept": "This PC went to sleep during the test.", "courier_stopped": "The Courier was closed during the test.",
-                "courier_restarted": "The Courier was restarted during the test.", "memory_not_recovered": "The PC's memory did not free up after a model. The rest of the tests were cancelled.",
-                "cleanup_failed": "A model's engine did not stop fully. The rest of the tests were cancelled."}.get(reason, "")
+        return {"lost_contact": "Main PC stopped answering · The main PC stopped answering, so the test was stopped.", "low_battery": "Battery too low · The test stopped because the battery got low.",
+                "slept": "PC went to sleep · This PC went to sleep during the test.", "courier_stopped": "Courier was closed · Courier was closed during the test.",
+                "courier_restarted": "Courier was restarted · Courier was restarted during the test.", "memory_not_recovered": "Memory didn't free up · The PC's memory didn't free up after a model, so the remaining tests were cancelled.",
+                "cleanup_failed": "Engine didn't stop cleanly · A model's engine didn't stop fully, so the remaining tests were cancelled."}.get(reason, "")
 
     async def _watch(self, job: dict) -> None:
         """Every tick while the job is active: the lease, the battery, a sleep, a cancel asked while preparing. The first problem found ends the run (everything measured is kept)."""

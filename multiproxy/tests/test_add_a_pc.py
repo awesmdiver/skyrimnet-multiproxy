@@ -247,7 +247,7 @@ def test_the_screen_asks_for_a_warning_after_a_minute_and_no_address_says_so(tmp
         none = add_a_pc.AddAPc(FakeRemotes(), logging.getLogger("t"), program_dir=tmp_path, ips_fn=lambda: [])
         with pytest.raises(other_pcs.OtherPcsError) as e:
             await none.new_address()
-        assert "home network address" in str(e.value)
+        assert "Home-network address not found" in str(e.value)
     run(go())
 
 

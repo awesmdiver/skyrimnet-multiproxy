@@ -22,7 +22,7 @@ def setup(app: FastAPI, remotes) -> None:
         """install | update | cancel | signin | signout | test | uninstall for Claude on that device: {"id": "<PC>"} (signin also {"code": "<the code>"}). signin-start asks that device to run
         the sign-in itself and answers with the sign-in link in its status; signin-code {"code"} passes the one-time code from the sign-in page; signin-cancel stops it."""
         if action not in ACTIONS:
-            return JSONResponse({"detail": "That isn't something Claude can do on another device."}, status_code=404)
+            return JSONResponse({"detail": "Not supported on remote · Claude can't do that action on another device."}, status_code=404)
         data = await request.json()
         body = {"code": str(data.get("code") or "")} if action in ("signin", "signin-code") else {}
         try:

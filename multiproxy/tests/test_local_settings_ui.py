@@ -14,6 +14,9 @@ import pytest
 
 import local_engine_flags as flags
 import local_settings_ui as ui
+import steps_ui
+
+LS_ALL = steps_ui.JS + "\n" + ui.LOCAL_SETTINGS_JS          # (mpWarn draws the warning lines)
 
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="Node isn't installed")
@@ -57,7 +60,7 @@ console.log(JSON.stringify(out));
 
 def node_run(cases: dict, js=None) -> dict:
     import os
-    env = dict(os.environ, LS_JS=js or ui.LOCAL_SETTINGS_JS, LS_CASES=json.dumps(cases))
+    env = dict(os.environ, LS_JS=js or LS_ALL, LS_CASES=json.dumps(cases))
     r = subprocess.run([NODE, "-e", HARNESS], capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
     assert r.returncode == 0, r.stderr[:1500]
     return json.loads(r.stdout)
@@ -85,7 +88,7 @@ class TestTheWordsOfTheMockup:
                       "Share the card", "Leaves more graphics memory free for the game.", "Custom", "You changed something below.",
                       "Graphics card layers", "--n-gpu-layers", "Automatic fits the model into your free space.",
                       "Automatic (recommended)", "All", "Pick a number", "None (processor only)",
-                      "Memory to keep free for the game", "--fit-target", "Fit in graphics memory", "Leaves room for Skyrim (it peaked at 3.6 GB). Needs Automatic layers.",
+                      "Memory to keep free for the game", "--fit-target", "Fit in graphics memory", "Leaves room for Skyrim. Needs Automatic layers.",
                       "Memory per conversation", "--ctx-size", "tokens (about 48 pages)", "Shared: each of the 2 requests gets about 24 pages.",
                       "Requests at the same time", "--parallel", "1 is fastest. More lets several NPCs talk at once.",
                       "Speed boost for long prompts", "--flash-attn", "Usually faster and lighter.",
@@ -103,7 +106,7 @@ class TestTheWordsOfTheMockup:
 
     def test_the_advanced_card(self):
         h = node_run({"h": f"lsAdvancedHtml({S()})"})["h"]
-        for words in ("Advanced: your own flags", "this device",
+        for words in ("Advanced: your own flags",
                       "If the boxes above don't cover what you need, pass extra commands to llama-server here. You can also paste a command line from someone else. MultiProxy uses your exact text.",
                       "Paste llama-server flags here to fill the boxes above.", "The command MultiProxy will run", "Copy command", "Clear", "Save", "Save and restart running models",
                       "Takes effect the next time a model starts."):
@@ -122,12 +125,12 @@ class TestTheWordsOfTheMockup:
     def test_the_decision_engine_card_moved_to_the_decisions_tab(self):
         import decision_ui
         assert "lsDecisionHtml" not in ui.LOCAL_SETTINGS_JS and "Managed by MultiProxy" not in ui.LOCAL_SETTINGS_JS
-        assert "The decision models have a few settings that must stay exactly as MultiProxy sets them" in decision_ui.DECISION_JS
+        # (its "The decision models have a few settings..." paragraph left the Decisions tab with the per-device blocks, #812)
 
     def test_the_engine_did_not_start_card(self):
         f = {"failed": True, "id": "kev-4b", "name": "Kev 4B", "message": "m", "engineLines": ["error: invalid value for --cache-type-v: iq9_9"], "usedExtraFlags": True, "canStartWithoutExtras": True, "cameFromExtraFlags": True}
         h = node_run({"h": f"lsFailHtml({json.dumps(f)})", "plain": f"lsFailHtml({json.dumps(dict(f, usedExtraFlags=False, canStartWithoutExtras=False, cameFromExtraFlags=False, engineLines=[]))})"})
-        for words in ("Kev 4B did not start.", "llama-server said:", "error: invalid value for --cache-type-v: iq9_9", "Your extra flags caused this error.", "Start without the extra flags", "Edit the flags"):
+        for words in ('<b class="mp-wl-lead">Model didn\'t start</b>', '<code class="mp-wl-v">Kev 4B</code> didn\'t start. llama-server said:', "error: invalid value for --cache-type-v: iq9_9", "Your extra flags caused this error.", "Start without the extra flags", "Edit the flags"):
             assert words in h["h"], words
         assert "Start without" not in h["plain"] and "That came from" not in h["plain"] and "Edit the flags" not in h["plain"], "no extra flags in that start: no such choices"
         assert "m" in h["plain"]
@@ -167,7 +170,7 @@ class TestTheStates:
         assert "ls-dim" not in on.split("Memory per conversation")[0].split("Memory to keep free")[1] and " disabled" not in on.split('id="lsFit"')[1].split(">")[0]
 
     def test_the_worked_out_default_and_what_it_came_from(self):
-        assert "Leaves room for Skyrim (it peaked at 3.6 GB)." in device()
+        assert "Leaves room for Skyrim." in device() and "peaked" not in device(), "Skyrim's highest memory use is said once, on the Graphics memory card"
         assert "a guess until the game has been measured" in device(state=state(skyrimPeakMb=None))
         assert "No game here, so it keeps 1 GB." in device(state=state(hasGame=False, skyrimPeakMb=None))
         h = device(draft=dict(DRAFT, fitTargetMb=2048))
@@ -192,14 +195,15 @@ class TestTheStates:
         assert "Add a model to see this." in device(est=dict(EST, totalMb=None, summary=""))
 
     def test_messages_are_as_the_checks_module_gave_them(self):
-        checks = [{"level": "error", "code": "per-request-floor", "text": "Each request gets only 2,730 tokens. Raise it."},
-                  {"level": "warning", "code": "memory-too-big", "text": "These settings need about 26 of 24 GB of graphics memory. They probably won't fit.", "strong": True},
-                  {"level": "warning", "code": "per-request-low", "text": "Each request gets 8,192 tokens."},
+        checks = [{"level": "error", "code": "per-request-floor", "text": "Memory per request too small · `Kev 4B`: Only 2,730 tokens. Raise it."},
+                  {"level": "warning", "code": "memory-too-big", "text": "Settings may not fit · Needs about 26 of 24 GB of graphics memory.", "strong": True},
+                  {"level": "warning", "code": "per-request-low", "text": "Long scenes may not fit · Each request gets 8,192 tokens."},
                   {"level": "info", "code": "total-grows", "text": "3 requests don't divide it."},
                   {"level": "info", "code": "fit-target-ignored", "text": "HIDDEN"}, {"level": "info", "code": "extra-flags-untested", "text": "HIDDEN2"}]
         h = device(est=dict(EST, checks=checks)).replace("&#39;", "'")
-        assert "🛑 Each request gets only 2,730 tokens. Raise it." in h and "ls-callout err" in h
-        assert "⚠️ <b>These settings need about 26 of 24 GB of graphics memory. They probably won't fit.</b>" in h and "⚠️ Each request gets 8,192 tokens." in h
+        assert '<b class="mp-wl-lead">Memory per request too small</b>' in h and '<code class="mp-wl-v">Kev 4B</code>: Only 2,730 tokens. Raise it.' in h and "mp-wl bad" in h and "ls-callout err" in h
+        assert '<b class="mp-wl-lead">Settings may not fit</b>' in h and "Needs about 26 of 24 GB of graphics memory." in h
+        assert '<b class="mp-wl-lead">Long scenes may not fit</b>' in h and "Each request gets 8,192 tokens." in h
         assert "3 requests don't divide it." in h and "HIDDEN2" not in h and "HIDDEN" not in h.split('id="lsMsgs"')[1]
 
     def test_saved_says_so_and_offers_the_restart(self):
@@ -208,19 +212,20 @@ class TestTheStates:
         assert "Restart running models now" not in device(note="Saved. Running models are restarting with them.", restartOffer=False)
 
     def test_a_refused_save_shows_the_reason_and_keeps_the_boxes(self):
-        h = device(err={"text": "The smaller cache needs flash attention. Set it to Auto or On.", "checks": []}, dirty=True)
-        assert "🛑 The smaller cache needs flash attention." in h and 'id="lsSave" onclick="lsSave(\'save\')">Save<' in h.replace("&#39;", "'").replace(' disabled', '') or "lsSave" in h
+        h = device(err={"text": "Flash attention needed · A smaller cache needs flash attention. Set it to **Auto** or **On**.", "checks": []}, dirty=True)
+        assert '<b class="mp-wl-lead">Flash attention needed</b>' in h and "Set it to <b>Auto</b> or <b>On</b>." in h and "mp-wl bad" in h and 'id="lsSave" onclick="lsSave(\'save\')">Save<' in h.replace("&#39;", "'").replace(' disabled', '') or "lsSave" in h
 
     def test_save_is_greyed_out_until_something_changed(self):
         assert 'id="lsSave" onclick="lsSave(\'save\')" disabled' in device().replace("&#39;", "'")
         assert " disabled" not in device(dirty=True).split('id="lsSave"')[1].split(">")[0]
 
     def test_what_was_reset_after_an_engine_update_is_listed(self):
-        h = device(state=state(reset=[{"was": "--no-mmap", "reason": "No longer allowed."}]))
-        assert "The engine was updated, so 1 of your settings went back to its default" in h and "--no-mmap (No longer allowed)" in h
+        h = device(state=state(reset=[{"was": "--no-mmap", "reason": "No longer allowed.", "line": "Flag no longer allowed · `--no-mmap` is no longer allowed."}]))
+        assert '<b class="mp-wl-lead">Settings reset after update</b>' in h and "Engine updated, so 1 setting returned to default:" in h
+        assert '<b class="mp-wl-lead">Flag no longer allowed</b>' in h and '<code class="mp-wl-v">--no-mmap</code> is no longer allowed.' in h
         two = device(state=state(reset=[{"was": "a", "reason": "x."}, {"was": "b", "reason": "y."}]))
-        assert "2 of your settings went back to their defaults" in two
-        assert "The engine was updated" not in device()
+        assert "2 of your settings returned to their defaults:" in two and "<li>a (x)</li>" in two
+        assert "Settings reset after update" not in device()
 
     def test_the_dot_is_a_status_never_a_decoration(self):
         assert 'class="ls-dot "' in device()
@@ -258,13 +263,14 @@ class TestAdvancedAnswers:
         h = node_run({"h": f"lsParseHtml({json.dumps(p)}, true)"})["h"]
         assert "Understood and filled in above:" in h and "graphics card layers, memory per conversation, requests at the same time, flash attention, smaller cache." in h and ">Undo<" in h
         assert "Kept as extra flags (MultiProxy has not tested these):" in h and "<code>--threads 8</code> · <code>--rope-scaling yarn</code>" in h and "They are passed to llama-server as they are." in h
-        assert "Not used (MultiProxy sets these itself):" in h and "<code>--host</code>, <code>--port</code>, <code>-m</code>" in h
-        assert "Not available in this version of llama.cpp:" in h and "<code>--no-mmap</code> (the engine now spells this differently; use <code>-lm none</code> instead)" in h
+        assert '<b class="mp-wl-lead">Flags managed by MultiProxy</b>' in h and '<code class="mp-wl-v">--host</code>, <code class="mp-wl-v">--port</code>, <code class="mp-wl-v">-m</code>' in h
+        assert '<b class="mp-wl-lead">Flag name changed</b>' in h and "<code class=\"mp-wl-v\">--no-mmap</code> isn't in this llama.cpp version—use <code class=\"mp-wl-v\">-lm none</code> instead." in h
         assert "⚠️" in h
 
     def test_flags_that_are_not_allowed_say_why_and_there_is_no_undo_without_anything_filled_in(self):
         h = node_run({"h": f"lsParseHtml({json.dumps(self.parse('--api-key abc -np 0 --threads 4'))}, false)"})["h"]
-        assert "Not allowed:" in h and "that would open a way into or out of this device" in h.lower() and "Not understood:" in h and "That needs a whole number from 1 up".lower() in h.lower()
+        assert '<b class="mp-wl-lead">Flag not allowed</b>' in h and "would open a way into or out of this device" in h
+        assert '<b class="mp-wl-lead">Flag value not understood</b>' in h and "needs a whole number from 1 up" in h
         assert ">Undo<" not in h and "Understood and filled in above" not in h
 
     def test_nothing_pasted_nothing_shown(self):
@@ -312,7 +318,7 @@ def save_paths(code: str, st=None, save_status=200, save_reply=None):
         })().catch(e => { console.error(e); process.exit(1); });
     """)
     import os
-    env = dict(os.environ, LS_JS=ui.LOCAL_SETTINGS_JS, LS_PRELUDE=prelude, LS_CODE=code)
+    env = dict(os.environ, LS_JS=LS_ALL, LS_PRELUDE=prelude, LS_CODE=code)
     r = subprocess.run([NODE, "-e", harness], capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
     assert r.returncode == 0, r.stderr[:1500]
     return json.loads(r.stdout)
@@ -405,7 +411,7 @@ class TestThePageGetsIt:
         assert "lsModelTag(m.id)" in html
 
     def test_no_narrow_text_columns_and_only_theme_colours(self):
-        css = re.sub(r"@media \(max-width:\d+px\)", "", ui.LOCAL_SETTINGS_CSS).replace("#lsDeviceCard { max-width:1100px }", "")     # the one cap: the whole card (two columns), never a text column
+        css = re.sub(r"@media \(max-width:\d+px\)", "", ui.LOCAL_SETTINGS_CSS).replace("#lsDeviceCard { max-width:none }", "")     # the one cap: the whole card (two columns), never a text column
         assert "max-width" not in css
         assert not re.search(r"#[0-9a-fA-F]{3,6}\b", ui.LOCAL_SETTINGS_CSS.replace("#60a5fa", "")), "theme variables only"
 

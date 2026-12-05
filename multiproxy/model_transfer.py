@@ -81,7 +81,7 @@ class ModelSender:
     def _installed(self, model_id: str) -> "local_models.Installed":
         m = next((x for x in self.local.installed() if x.id == model_id), None)
         if not m:
-            raise other_pcs.OtherPcsError(404, "This device doesn't have that model, so it can't be sent.")
+            raise other_pcs.OtherPcsError(404, "Model not on device · This device doesn't have that model, so it can't be sent.")
         return m
 
     def jobs_for(self, pc: str) -> list[dict]:
@@ -99,7 +99,7 @@ class ModelSender:
             return live
         files = offered_files(m)
         if not files:
-            raise other_pcs.OtherPcsError(404, "That model's files can't be found on this device.")
+            raise other_pcs.OtherPcsError(404, "Model files not found · That model's files couldn't be found on this device.")
         job = SendJob(r.id, m.id, m.name, sum(f["size"] for f in files))
         self.jobs[(r.id, m.id)] = job
         job.task = asyncio.create_task(self._run(r, m, files, job))

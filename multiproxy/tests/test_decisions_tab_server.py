@@ -76,12 +76,33 @@ async def test_a_device_that_does_not_fit_is_refused_before_anything_moves(rig):
     assert rig.handles.settings()["location"] == "this"
 
 
-async def test_the_one_click_picks_kev_4b_when_the_card_is_big_enough(rig):
-    rig.cfg["decisions"] = {"model": "lev"}                       # (the saved choice the Model box showed before: not installed anywhere, so the recommended one wins)
+async def test_the_one_click_picks_kev_4b_when_nothing_was_chosen_and_the_card_is_big_enough(rig):
+    rig.cfg.pop("decisions", None)
     await one_click(rig)
     assert rig.handles.settings()["model"] == "kev-4b"
     job = rig.handles.remote.jobs[PC]
     assert await until(lambda: job.state != "running", 30) and job.state == "done"
+
+
+async def test_a_model_the_person_chose_is_never_replaced_by_the_recommended_one(rig):
+    rig.cfg["decisions"] = {"model": "lev"}
+    await one_click(rig)
+    assert rig.handles.settings()["model"] == "lev"
+
+
+@pytest.mark.parametrize("key", ["kev-4b", "laya", "lev"])
+async def test_set_it_up_installs_the_model_named_and_keeps_it_chosen(rig, key):
+    rig.cfg.pop("decisions", None)
+    await one_click(rig, model=key, recommended=False)
+    assert rig.handles.settings()["model"] == key and rig.cfg["decisions"]["model"] == key
+    job = rig.handles.remote.jobs[PC]
+    assert await until(lambda: job.state != "running", 30)
+
+
+async def test_picking_the_usual_model_in_the_box_counts_as_a_choice(rig):
+    r = await rig.client.post("/config/decisions/settings", json={"model": "kev-4b"})
+    assert r.status_code == 200 and rig.cfg["decisions"]["model"] == "kev-4b"
+    assert (await rig.client.get("/config/decisions/status")).json()["modelChosen"] is True
 
 
 async def test_the_one_click_picks_laya_for_a_card_under_4_gb(rig):

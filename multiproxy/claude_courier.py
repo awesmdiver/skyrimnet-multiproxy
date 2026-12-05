@@ -70,19 +70,19 @@ SECRET_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}")
 
 # The one short line for each thing that can go wrong (the design side runs the wording through Gemini; `docs` quote them).
 # A backquoted word is a command: the dashboard shows it in code style. `<PC>` is the other device's name: the dashboard fills it in when it shows the line (claude_ui.ccWarn).
-LINE_REFUSED = "The sign-in code was refused. Make a new one with `claude setup-token` and paste it again."
-LINE_EXPIRED = "The sign-in code has expired. Make a new one with `claude setup-token` and paste it again."
-LINE_CUT_OFF = "That sign-in code looks cut off. Copy all of it again, even if it runs over two lines."
-LINE_NOT_A_CODE = "That doesn't look like a sign-in code. Run `claude setup-token`, approve the sign-in and paste what the terminal shows."
-LINE_API_KEY = "That is an API key, not a sign-in code. Run `claude setup-token` and paste what the terminal shows."
-LINE_NOT_INSTALLED = "Claude isn't installed on <PC> yet."
-LINE_NEEDS_SIGN_IN = "Claude on <PC> needs a sign-in."
-LINE_DOWNLOAD = "Couldn't download Claude. Check that <PC> is online, then try again."
-LINE_CHECKSUM = "The download failed a security check, so it was deleted. Try again."
-LINE_SIGNATURE = "The download didn't pass Anthropic's security check, so it was deleted."
-LINE_WONT_START = "Claude was downloaded but won't start on <PC>."          # (the reason, from what the program printed, comes from `explain_start_failure`; antivirus is only ever named on Windows when it printed nothing)
-LINE_BUSY = "Claude is busy on <PC> right now. Try again in a moment."
-LINE_UNREACHABLE = "Claude on <PC> couldn't reach Anthropic."
+LINE_REFUSED = "Sign-in code refused · Make a new code with `claude setup-token` and paste it again."
+LINE_EXPIRED = "Sign-in code expired · Make a new code with `claude setup-token` and paste it again."
+LINE_CUT_OFF = "Sign-in code looks incomplete · Copy the whole code again, even if it spans two lines."
+LINE_NOT_A_CODE = "Not a sign-in code · Run `claude setup-token`, approve sign-in, and paste what the terminal shows."
+LINE_API_KEY = "API key pasted by mistake · Run `claude setup-token` and paste the sign-in code instead of an API key."
+LINE_NOT_INSTALLED = "Claude not installed · Claude isn't installed on `<PC>` yet."
+LINE_NEEDS_SIGN_IN = "Sign-in needed · Claude on `<PC>` needs a sign-in."
+LINE_DOWNLOAD = "Couldn't download Claude · Check that `<PC>` is online, then try again."
+LINE_CHECKSUM = "Download failed safety check · The download didn't pass its security check, so it was removed. Try again."
+LINE_SIGNATURE = "Download failed safety check · Didn't pass Anthropic's security check, so it was removed."
+LINE_WONT_START = "Claude won't start · Downloaded, but Claude won't start on `<PC>`."          # (the reason, from what the program printed, comes from `explain_start_failure`; antivirus is only ever named on Windows when it printed nothing)
+LINE_BUSY = "Claude is busy · Claude is busy on `<PC>` right now. Try again in a moment."
+LINE_UNREACHABLE = "Can't reach Anthropic · Claude on `<PC>` couldn't reach Anthropic."
 
 # Variables that would send the program somewhere else, or make it use another login (the order is in Anthropic's authentication page).
 _STRIP_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CODE_OAUTH")
@@ -105,14 +105,14 @@ TOKEN_CHARS_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 ENTER_PROMPT_RE = re.compile(r"press\s+(enter|return|any key)\b[^?\[\]]{0,40}$", re.I)      # "Press Enter to continue": answered once. A question (ends in ?) or a choice ([y/N]) never is
 CODE_RE = re.compile(r"^[^\s\x00-\x1f\x7f]{8,2000}$")
 
-LINE_NO_TERMINAL = "You can't sign in to Claude from <PC>. Use the other way."
-LINE_NO_LINK = "We couldn't get a sign-in link from Claude on <PC>. Try again, or use the other way."
-LINE_BAD_LINK = "Claude on <PC> gave a sign-in link that didn't come from Anthropic, so it was blocked. Use the other way."
-LINE_LINK_RAN_OUT = "The sign-in took too long and was stopped. Press Sign in to start again."
-LINE_CODE_NOT_ACCEPTED = "Claude didn't accept that code. Press Sign in to get a new link."
-LINE_CODE_OTHER_LINK = "That code is from a different sign-in. Open the page again from this row, or press Cancel and Sign in to start again."
-LINE_NO_CODE_YET = "There's no sign-in waiting. Press Sign in first."
-LINE_SIGNIN_ENDED = "The sign-in didn't finish. Press Sign in to try again."
+LINE_NO_TERMINAL = "Sign-in unavailable here · You can't sign in to Claude from `<PC>`. Use the other sign-in option."
+LINE_NO_LINK = "Couldn't get sign-in link · Try again on `<PC>`, or use the other sign-in option."
+LINE_BAD_LINK = "Sign-in link blocked · Claude on `<PC>` gave a link not from Anthropic, so it was blocked. Use the other option."
+LINE_LINK_RAN_OUT = "Sign-in timed out · Sign-in took too long and was stopped. Press **Sign in** to start again."
+LINE_CODE_NOT_ACCEPTED = "Code not accepted · Claude didn't accept that code. Press **Sign in** to get a new link."
+LINE_CODE_OTHER_LINK = "Code from another sign-in · Reopen the page from this row, or press **Cancel** and **Sign in** to start again."
+LINE_NO_CODE_YET = "No sign-in waiting · Press **Sign in** first."
+LINE_SIGNIN_ENDED = "Sign-in didn't finish · Press **Sign in** to try again."
 
 
 class ClaudeError(Exception):
@@ -313,27 +313,27 @@ def explain_start_failure(name: str, folder: Any, check: "StartCheck", platform:
     text = check.output or ""
     err = check.error
     if check.timed_out:
-        return f"{name} didn't start within {int(VERSION_TIMEOUT)} seconds on <PC>. Try again: the first start of a new program can be slow."
+        return f"{name} timed out starting · {name} didn't start in time on `<PC>`. Try again—a new program's first start can take longer."
     m = _MISSING_LIB_RE.search(text)
     if m:
         lib = m.group(1)
         pk = _LIB_PACKAGES.get(lib)
-        fix = (f" On Debian or Ubuntu: `sudo apt install {pk[0]}`. On Fedora: `sudo dnf install {pk[1]}`. On Arch: `sudo pacman -S {pk[2]}`." if pk else "")
-        return f"{name} can't start on <PC>: a system library is missing ({lib}).{fix} Then press Install again."
+        fix = (f" Debian/Ubuntu: `sudo apt install {pk[0]}`; Fedora: `sudo dnf install {pk[1]}`; Arch: `sudo pacman -S {pk[2]}`." if pk else "")
+        return f"Missing system library · {name} on `<PC>` needs `{lib}`.{fix} Then press **Install**."
     if _OLD_GLIBC_RE.search(text):
-        return f"{name} needs a newer Linux than <PC> has (its system libraries are too old). Update the system, then press Install again."
+        return f"Linux version too old · {name} needs newer system libraries than `<PC>` has. Update Linux, then press **Install**."
     if _WRONG_BUILD_RE.search(text) or (err is not None and getattr(err, "errno", None) == 8):
-        return f"This download of {name} is built for a different kind of computer than <PC>. Press Install again, or ask for help with this one."
+        return f"Wrong computer build · This {name} download is for another computer type than `<PC>`. Press **Install** again or ask for help."
     if err is not None and getattr(err, "errno", None) in (1, 13):
-        return f"{name} isn't allowed to run from its folder on <PC>. The folder might be set to block programs."
+        return f"Folder blocks programs · {name} isn't allowed to run from its folder on `<PC>`."
     lines = [clean for clean in (re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", x).strip() for x in text.splitlines()) if clean]
     if lines:
         first = lines[0][:110]
-        return f"{name} was downloaded but won't start on <PC>: {first}"
+        return f"{name} won't start · Downloaded on `<PC>`, but won't start: {first}"
     if plat == "win32":
-        return f"{name} was downloaded but won't start on <PC>, and printed nothing. Antivirus software might have blocked it. Allow the folder `{folder}`, then press Install again."
-    code = f" (exit code {check.returncode})" if check.returncode is not None else ""
-    return f"{name} was downloaded but didn't start on <PC>, and printed nothing{code}. The Courier's log has more."
+        return f"{name} may be blocked · Downloaded on `<PC>` but won't start. Antivirus may block it—allow `{folder}`, then press **Install**."
+    code = f" with code `{check.returncode}`" if check.returncode is not None else ""
+    return f"{name} didn't start · Downloaded on `<PC>` but exited{code}. Check Courier's log for more."
 
 
 def is_version(text: str) -> bool:
@@ -459,7 +459,7 @@ def _content_parts(content: Any) -> list:
 PICTURE_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
 MAX_PICTURE_BYTES = 5 * 1024 * 1024
 MAX_PICTURES = 100
-LINE_NO_PICTURES = "The Claude subscription can't look at pictures. Pick another AI for Vision on the Routing page."   # (= no_pictures_line("Claude"))
+LINE_NO_PICTURES = "Vision not supported · The Claude subscription can't look at pictures. Pick another AI for Vision on the Routing page."   # (= no_pictures_line("Claude"))
 _DATA_URL = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", re.S)
 
 
@@ -489,7 +489,7 @@ def picture_block(part: dict) -> dict:
 
 def no_pictures_line(name: str) -> str:
     """The plain sentence for a subscription route that cannot be given a picture ("Claude", "Codex", "Grok", "Copilot")."""
-    return f"The {name} subscription can't look at pictures. Pick another AI for Vision on the Routing page."
+    return f"Vision not supported · The {name} subscription can't look at pictures. Pick another AI for Vision on the Routing page."          # (Gemini, 2026-12-04; sent to SkyrimNet, so no bold marks)
 
 
 def has_picture(messages: list) -> bool:
@@ -571,7 +571,7 @@ def cap_cache_markers(body: dict, limit: int = MAX_CACHE_MARKERS) -> tuple:
     return found, min(found, limit)
 
 
-def upstream_message(raw: str, fallback: str = "Anthropic refused the request.") -> str:
+def upstream_message(raw: str, fallback: str = "Request refused · Anthropic refused the request.") -> str:
     """Anthropic's own message out of an error body, the way the main device's own Claude says it (multiproxy._extract_upstream_error_message)."""
     text = (raw or "").strip()
     if not text:
@@ -765,7 +765,7 @@ class ClaudeHost:
     # ---- install / update -----------------------------------------------------------------------------------------------
     def start_install(self, updating: bool = False) -> Install:
         if self.install_job and self.install_job.state == "running":
-            raise ClaudeError(409, "Claude is already installing on <PC>.")
+            raise ClaudeError(409, "Already installing · Claude is already installing on `<PC>`.")
         if updating and not self.installed():
             raise ClaudeError(409, LINE_NOT_INSTALLED)
         job = Install(updating)
@@ -1246,7 +1246,7 @@ class ClaudeHost:
                 return ClaudeError(503, LINE_EXPIRED, "expired")
             return ClaudeError(503, LINE_REFUSED, "refused")
         if status == 429 or "limit" in low or "credit balance" in low:
-            return ClaudeError(status or 429, mask(upstream_message(text, "You reached Claude's limit."), self._token()), "limit")
+            return ClaudeError(status or 429, mask(upstream_message(text, "Claude limit reached · You've reached Claude's usage limit."), self._token()), "limit")
         return ClaudeError(status or 502, LINE_UNREACHABLE, "unreachable")
 
     async def _capture(self, token: str) -> None:
@@ -1370,7 +1370,7 @@ class ClaudeHost:
             model = model[7:]
         messages = [m for m in (body.get("messages") or []) if isinstance(m, dict)]
         if not any(m.get("role") != "system" for m in messages):
-            raise ClaudeError(400, "That request has no message to answer.")
+            raise ClaudeError(400, "Message needed · That request has no message to answer.")
         try:
             check_pictures(messages)                       # a picture Claude cannot be given is said so, never dropped
         except PictureNotPassed:

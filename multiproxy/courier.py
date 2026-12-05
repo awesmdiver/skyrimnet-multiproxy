@@ -26,8 +26,11 @@ The door (one port, home network only, the pairing code on every single request)
     POST /courier/v1/voice/take                  {"take": "quickest|standard|more|most"}  how the chosen voice sounds (Breeze): a file already here is switched to now; another is downloaded first
     POST /courier/v1/voice/cancel|start|stop|restart|uninstall   (uninstall takes {"model": "<key>"} to remove just that voice and {"alsoClips": true})
     POST /courier/v1/voice/speak                  one line in, the audio streamed back (the relay: the engine itself listens to this device only)
+    POST /courier/v1/voice/free                   {"voice"}  a line took too long: let it go and, if the engine still won't take a line, restart the voice once
+    POST /courier/v1/voice/preview                {"text"}  what this device's engine would be given for a line (Quick Test); nothing is spoken or kept
+    POST /courier/v1/voice/sample                 {"text", "tag", "strength", "seed", "ref_b64", "words"}  one Hear emotions sample made on this device's Breeze, the sound back whole (Breeze only; bounded)
     GET  /courier/v1/voice/clips[/audio?voice=&which=]   the player's own voice clips kept on this device (list; one clip's sound)
-    POST /courier/v1/voice/clips/add|remove       {"voice", "kind": "yours"|"skyrimnet", "dataB64"} / {"voice"}
+    POST /courier/v1/voice/clips/add|remove       {"voice", "kind": "yours"|"skyrimnet", "dataB64", "words"?, "replace"?} / {"voice"}
     POST /courier/v1/voice/clips/words            {"voice", "words"}  (change the words a clip says; typed words win over ones the voice worked out)
     GET  /courier/v1/decisions/status|fit|log     the local decision model on this device: its state, what installing it needs (and what is already here), its log
     POST /courier/v1/decisions/install            {"source": "kept"|"internet"}   POST .../settings {"model", "runOn", "limitSeconds"}
@@ -38,6 +41,9 @@ The door (one port, home network only, the pairing code on every single request)
     POST /courier/v1/claude/signin/start|code|cancel   sign Claude in from the main device: this device runs `claude setup-token` itself, hands back the sign-in link, takes the one-time code
     GET  /courier/v1/copilot/status                    GitHub Copilot's program on this device (copilot_courier.py)   POST .../copilot/install|update|cancel|signin|cancelsignin|signout|test|uninstall
     POST /courier/v1/decisions/answer             {state, questions, limit} in, {answers, usage} out (the relay: the model itself listens to this device only)
+    GET  /courier/v1/stt/status|log|fit?model=    speech to text on this device (stt_courier.py): its engines, its log, whether a model fits here
+    POST /courier/v1/stt/install|cancel|uninstall|use {"model"}   POST .../stop|restart
+    POST /courier/v1/stt/transcribe               {soundB64, language, prompt} in (a clip MultiProxy already checked), {"text"} out
     GET  /courier/v1/gpu                          which graphics card each local AI is kept on: {cards, ais}   POST {"ai": "local:<model>"|"decisions"|"voice", "cardId": id|null}
     POST /courier/v1/models-folder                {"path": "..."}  choose where downloaded models are saved (checked: made and written to)
     POST /courier/v1/pairing/new                  a new pairing code (every other connection is dropped)
@@ -177,6 +183,7 @@ import gpu_choice_wiring
 import local_engine_sync
 import local_models
 import voice_courier
+import stt_courier
 import voice_downloads
 from voice_engine import VoiceEngineError
 import courier_system as system
@@ -188,7 +195,7 @@ from local_models import LocalModelError
 # The build number: an integer bumped BY HAND whenever the Courier's abilities or protocol change (a new voice, a new route, a changed answer). The main device
 # compares it with the oldest it supports (other_pcs.MIN_COURIER_BUILD) and tells the player which device to update. A Courier built before this number existed
 # sends none, which counts as older. (Keep it a plain `COURIER_BUILD = <integer>` line: the updater, the signer and the build scripts read it from the file.)
-COURIER_BUILD = 22
+COURIER_BUILD = 41
 # The one number a person sees: 1.<build> (the 1 is the major number and changes only with a revamp). Computed, never written twice.
 COURIER_MAJOR = 1
 COURIER_VERSION = f"{COURIER_MAJOR}.{COURIER_BUILD}"
@@ -346,6 +353,9 @@ class Courier:
             lambda: (self.local.folder or settings.path.parent / "models") / "decisions", settings, self.log, self.local,
             ensure_folder=lambda: self.local.set_folder(str(settings.path.parent / "models")), changed=self.signal_change,
             gpu_choice_fn=gpu_choice_wiring.choice_fn(settings.load_cfg, gpu_choice_wiring.DECISIONS), cards_fn=cards_fn, redact=lambda s: mask_log_line(s, settings.code))
+        self.stt = stt_courier.CourierStt(settings, self.voice.engine, self.voice.store, lambda: self.voice.engine.folder, self.log, changed=self.signal_change)      # speech to text here
+        self.local.engine_users = [*getattr(self.local, "engine_users", []), lambda: "decision model" if self.decisions.engine.uses_engine() else ""]          # (engine Uninstall is refused while it runs)
+        self.local.neighbours += [self.decisions.engine.on_card, self.voice.engine.on_card, self.stt.stt.on_card]      # the chat engine can't see their graphics memory (local_models.others_on_card)
         self.claude = claude_courier.ClaudeHost(settings.path.parent / "claude", self.log, changed=self.signal_change)      # Anthropic's Claude program on this device (claude_courier.py)
         self.copilot = copilot_courier.CopilotHost(settings.path.parent / "copilot", self.log, changed=self.signal_change)      # GitHub's Copilot program on this device (copilot_courier.py)
         self.update = courier_update.UpdateManager(self, Path(__file__).resolve().parent, COURIER_BUILD, self.log)      # a signed Courier update from the main device (courier_update.py)
@@ -374,6 +384,7 @@ class Courier:
         self.addresses: list[str] = []
         self.error = ""
         self.started_at = time.time()
+        self.cpu = system.CpuMeter()          # how busy this PC's processor is, smoothed (the report's cpu_percent; Courier 39)
         self.clients: set[_Client] = set()
         self.last_seen = 0.0
         self.last_seen_ip = ""
@@ -458,7 +469,7 @@ class Courier:
             if isinstance(s, Exception):
                 self.log.error(f"{a.name}: reading its state failed: {s}")
                 s = {"id": a.id, "name": a.name, "installed": False, "running": False, "version": None, "state": "error",
-                     "error": "Couldn't check this program's status.", "capabilities": dict(a.capabilities), "notes": [], "models": [], "downloads": []}
+                     "error": "Status unavailable · Couldn't check this program's status right now.", "capabilities": dict(a.capabilities), "notes": [], "models": [], "downloads": []}
             if s["id"] == "llamacpp":                       # models copied from the main device show beside real downloads
                 s = {**s, "capabilities": {**s["capabilities"], "receive": True}, "downloads": list(s["downloads"]) + self.transfers.downloads_json()}
             if s["installed"] or s["id"] == "llamacpp":
@@ -474,11 +485,13 @@ class Courier:
                         "benchmarks": benchmarks_courier.capabilities_block(), "paired_name": self.settings.paired_name(), "connected_to": (self.connected()[1] or None) if self.connected()[0] else None},
             "gpus": gpus,
             "pc_memory": system.read_pc_memory(),
+            "cpu_percent": self.cpu.read(),          # the whole processor, the average of the last few readings (Courier 39; older Couriers send none)
             "disk": system.read_disk(self.models_dir()),
             "power": system.read_power(),
             "programs": programs,
             "voice": voice,
             "decisions": decisions,
+            "stt": self.stt.status_json(),
             "claude": self.claude.status_json(),
             "copilot": self.copilot.status_json(),
             "gpu_choice": gpu_block,
@@ -523,6 +536,9 @@ class Courier:
         sig.append([d.get("state"), d.get("detail"), d.get("installed"), d.get("runOn"), (d.get("install") or {}).get("state"), (d.get("install") or {}).get("step"),
                     ((d.get("install") or {}).get("percent") or 0) // 5, (d.get("receiving") or {}).get("state"), ((d.get("receiving") or {}).get("percent") or 0) // 5,
                     d.get("settings")])
+        t = rep.get("stt") or {}
+        sig.append([t.get("state"), t.get("running"), t.get("local"), [[x.get("key"), x.get("installed"), (x.get("job") or {}).get("state"), ((x.get("job") or {}).get("percent") or 0) // 5]
+                                                                       for x in t.get("rows") or []]])
         c = rep.get("claude") or {}
         sig.append([c.get("state"), c.get("version"), c.get("updateAvailable"), c.get("warning"), (c.get("install") or {}).get("state"), (c.get("install") or {}).get("step"),
                     ((c.get("install") or {}).get("percent") or 0) // 5, [m.get("id") for m in c.get("models") or []], c.get("busy"), (c.get("signin") or {}).get("state")])
@@ -638,7 +654,7 @@ class Courier:
         """Every request, and the live connection's upgrade, comes through here: home network only, AND the pairing code."""
         ip = request.remote or ""
         if other_pcs.ip_class(ip) not in ("private", "loopback"):
-            return _err(403, "Connection refused: Courier only connects to devices on your private network or Tailscale.")
+            return _err(403, "Connection refused · Courier only connects to devices on your private network or Tailscale.")
         window = self._bad.setdefault(ip, deque())
         now = time.monotonic()
         while window and now - window[0] > 60:
@@ -649,12 +665,12 @@ class Courier:
         if not matches and given.strip():
             self._note_wrong_code(ip)                    # said in the log and the status, even when the minute's limit is already reached
         if len(window) >= other_pcs.MAX_BAD_CODES:
-            return _err(429, "Too many wrong codes. Wait a minute and try again.", headers={"Retry-After": "60"})
+            return _err(429, "Too many wrong codes · Wait a moment, then try entering the pairing code again.", headers={"Retry-After": "60"})
         if not matches:
             window.append(now)
             if not given.strip():
                 self._note_no_code(ip)
-            return _err(403, "Wrong pairing code. Check the code shown on your Courier device.")
+            return _err(403, "Wrong pairing code · Check the code shown on your Courier device and try again.")
         if other_pcs.ip_class(ip) != "loopback":
             self._note_right_code(ip)
         if other_pcs.ip_class(ip) != "loopback":            # this device's own status command / ready window isn't "the main device"
@@ -684,7 +700,7 @@ class Courier:
             except file_transfer.TransferError as e:
                 return self._transfer_reply(e)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
-                return _err(502, "The program didn't answer. Try starting it again on the Other devices tab.")
+                return _err(502, "Program didn't answer · Try starting it again in the **Other devices** tab.")
         return handler
 
     # ---- benchmarks run for the main device (benchmarks_courier.py) ---------------------------------------------------------
@@ -744,21 +760,21 @@ class Courier:
         async def handler(request: web.Request):
             try:
                 if request.headers.get("Origin") is not None or request.headers.get("Sec-Fetch-Site", "none").lower() != "none":
-                    raise benchmarks_courier.BenchError(403, "browser_request", "Refused because this request looks like it came from a web page.")
+                    raise benchmarks_courier.BenchError(403, "browser_request", "Request refused · Refused because this request looks like it came from a web page.")
                 if not self._host_ok(request):
-                    raise benchmarks_courier.BenchError(403, "bad_host", "The request used an address this device doesn't recognize.")
+                    raise benchmarks_courier.BenchError(403, "bad_host", "Address not recognized · The request used an address this device doesn't recognize.")
                 owner = request.headers.get(benchmarks_courier.OWNER_HEADER, "")
                 if not benchmarks_remote_plan.OWNER_ID.match(owner):
-                    raise benchmarks_courier.BenchError(400, "bad_owner", "The request didn't say which PC it came from.", field=benchmarks_courier.OWNER_HEADER)
+                    raise benchmarks_courier.BenchError(400, "bad_owner", "Sender not identified · The request didn't say which PC it came from.", field=benchmarks_courier.OWNER_HEADER)
                 raw = b""
                 if cap:
                     if not request.headers.get("Content-Type", "").lower().startswith("application/json"):
-                        raise benchmarks_courier.BenchError(415, "bad_content_type", "The request must be JSON.")
+                        raise benchmarks_courier.BenchError(415, "bad_content_type", "Invalid request format · The request must be JSON.")
                     if (request.content_length or 0) > cap:
-                        raise benchmarks_courier.BenchError(413, "too_big", "The request is too big.")
+                        raise benchmarks_courier.BenchError(413, "too_big", "Request too large · The request is too big.")
                     raw = await request.content.read(cap + 1)
                     if len(raw) > cap:
-                        raise benchmarks_courier.BenchError(413, "too_big", "The request is too big.")
+                        raise benchmarks_courier.BenchError(413, "too_big", "Request too large · The request is too big.")
                 request["bench_owner"], request["bench_raw"] = owner, raw
                 return await fn(request)
             except benchmarks_courier.BenchError as e:
@@ -770,9 +786,9 @@ class Courier:
         try:
             data = json.loads(request["bench_raw"].decode("utf-8") or "{}")
         except (ValueError, UnicodeDecodeError, RecursionError):
-            raise benchmarks_courier.BenchError(400, "bad_plan", "The request must be JSON.")
+            raise benchmarks_courier.BenchError(400, "bad_plan", "Invalid request format · The request must be JSON.")
         if not isinstance(data, dict):
-            raise benchmarks_courier.BenchError(400, "bad_plan", "The request must be a JSON object.")
+            raise benchmarks_courier.BenchError(400, "bad_plan", "Invalid request format · The request must be a JSON object.")
         return data
 
     async def _h_bench_start(self, request: web.Request) -> web.Response:
@@ -812,7 +828,7 @@ class Courier:
         except ValueError:
             offset = -1
         if offset < 0:
-            raise benchmarks_courier.BenchError(400, "bad_offset", "The chunk's position is missing.")
+            raise benchmarks_courier.BenchError(400, "bad_offset", "Copy data incomplete · The chunk's position is missing.")
         return web.json_response(await self.benchmarks.transfer_chunk(request["bench_owner"], self._bench_token(request), request.match_info["job_id"], request.match_info["tid"], offset,
                                                                     request.content.iter_chunked(1024 * 1024)))
 
@@ -829,14 +845,14 @@ class Courier:
     def _adapter(self, request: web.Request) -> Adapter:
         a = next((x for x in self.adapters if x.id == request.match_info["program"]), None)
         if not a:
-            raise AdapterError(404, "This device doesn't have that program installed.")
+            raise AdapterError(404, "Program not installed · That program isn't installed on this device.")
         return a
 
     # ---- files sent from the main device (file_transfer.py) --------------------------------------------------------
     def _transfer_dest(self, spec: dict) -> Path:
         folder = self.local.folder
         if not folder:
-            raise file_transfer.TransferError(409, "{pc} hasn't picked a folder for models yet.")
+            raise file_transfer.TransferError(409, "Models folder needed · `{pc}` hasn't picked a folder for models yet.")
         return Path(folder) / "models" / str(spec["model"]) / str(spec["file"])
 
     def _transfer_file_done(self, inc) -> None:
@@ -881,7 +897,7 @@ class Courier:
         except ValueError:
             offset = -1
         if offset < 0:
-            return _err(400, "The chunk's position is missing.")
+            return _err(400, "Copy data incomplete · The chunk's position is missing.")
         try:
             done = await self.transfers.chunk(request.match_info["tid"], offset, request.content.iter_chunked(1024 * 1024))
             return web.json_response({"offset": done})
@@ -930,9 +946,9 @@ class Courier:
         try:
             body = await request.json()
         except ValueError:
-            raise AdapterError(400, "Received an invalid request.")
+            raise AdapterError(400, "Invalid request · The device received a request it couldn't understand.")
         if not isinstance(body, dict):
-            raise AdapterError(400, "Received an invalid request.")
+            raise AdapterError(400, "Invalid request · The device received a request it couldn't understand.")
         return body
 
     async def _h_report(self, request: web.Request) -> web.Response:
@@ -944,7 +960,7 @@ class Courier:
             n = int(request.query.get("lines", LOG_DEFAULT_LINES))
         except ValueError:
             n = LOG_DEFAULT_LINES
-        lines = read_log_tail(self.settings.path.parent / "courier.log", max(1, min(n, LOG_MAX_LINES)), code=self.settings.code)
+        lines = read_log_tail(courier_log_path(self.settings.path.parent), max(1, min(n, LOG_MAX_LINES)), code=self.settings.code)
         return web.json_response({"lines": lines, "name": other_pcs.short_hostname()})
 
     async def _h_memory(self, request: web.Request) -> web.Response:
@@ -962,7 +978,7 @@ class Courier:
             self.signal_change()
             return web.json_response({"ok": True})
         if not model:
-            raise AdapterError(400, "You didn't choose a model.")
+            raise AdapterError(400, "No model chosen · Pick a model first.")
         if action == "load":
             await a.load(model, wait=wait)
         elif action == "unload":
@@ -979,7 +995,7 @@ class Courier:
         elif action == "cancel":
             await a.cancel_download(model)
         else:
-            raise AdapterError(404, "Didn't recognize that command.")
+            raise AdapterError(404, "Command not recognized · MultiProxy didn't recognize that command.")
         a.refresh()
         self.signal_change()
         return web.json_response({"ok": True})
@@ -989,7 +1005,7 @@ class Courier:
         named by the route, never by a path in the request. The Courier's own folder is protected: this can never remove the Courier."""
         a = self._adapter(request)
         if a.id != "llamacpp":
-            raise AdapterError(400, f"{a.name} wasn't installed by MultiProxy, so it can't be removed from here.")
+            raise AdapterError(400, f"Can't remove from here · {a.name} wasn't installed by MultiProxy, so it can't be removed here.")
         freed = await a.uninstall(protected=(self.settings.path.parent,))
         a.refresh()
         self.signal_change()
@@ -998,14 +1014,14 @@ class Courier:
     async def _h_engine_get(self, request: web.Request) -> web.Response:
         a = self._adapter(request)
         if a.id != "llamacpp":
-            raise AdapterError(400, f"{a.name} has no engine to update from here.")
+            raise AdapterError(400, f"No engine to update · {a.name} doesn't have an engine that updates from here.")
         return web.json_response(await a.engine_info())
 
     async def _h_engine_post(self, request: web.Request) -> web.Response:
         """The main device's player pressed Update, or picked another version. Nothing here ever changes the engine on its own."""
         a = self._adapter(request)
         if a.id != "llamacpp":
-            raise AdapterError(400, f"{a.name} has no engine to update from here.")
+            raise AdapterError(400, f"No engine to update · {a.name} doesn't have an engine that updates from here.")
         body = await self._body(request)
         action = str(body.get("action") or "")
         if action == "update":
@@ -1013,7 +1029,7 @@ class Courier:
         elif action == "use":
             await a.engine_use(str(body.get("kind") or ""))
         else:
-            raise AdapterError(400, "Didn't recognize that command.")
+            raise AdapterError(400, "Command not recognized · MultiProxy didn't recognize that command.")
         a.refresh()
         self.signal_change()
         return web.json_response({"ok": True})
@@ -1024,13 +1040,13 @@ class Courier:
             on = bool(body["keep_awake"])
             self.settings.set(keep_awake=on)
             if not self.keep_awake.set(on):
-                raise AdapterError(502, "Couldn't change the sleep settings on this device.")
+                raise AdapterError(502, "Sleep setting not changed · MultiProxy couldn't change the sleep settings on this device.")
         if "start_with_windows" in body:
             on = bool(body["start_with_windows"])
             if not (self.startup and self.startup.supported):
-                raise AdapterError(400, "The system installer manages auto-start on this device.")
+                raise AdapterError(400, "Managed by system installer · Auto-start on this device is managed by the system installer.")
             if not self.startup.set(on):
-                raise AdapterError(502, "Couldn't update the Start with Windows setting.")
+                raise AdapterError(502, "Auto-start not updated · Couldn't update the **Start with Windows** setting.")
             self.settings.set(start_with_windows=on)
         if "private_networks" in body:
             try:
@@ -1057,7 +1073,7 @@ class Courier:
         try:
             folder = courier_models.check_folder(text)
         except courier_models.FolderProblem as e:
-            raise AdapterError(400, f"Couldn't use that folder on {other_pcs.short_hostname()}: {e}.")
+            raise AdapterError(400, f"{e.lead} · Couldn't use that folder on `{other_pcs.short_hostname()}`: {e}.")
         self.local.set_folder(str(folder))
         self.settings.set(models_folder_chosen=True)
         return folder
@@ -1071,9 +1087,9 @@ class Courier:
         if extra:
             p = Path(os.path.expandvars(extra)).expanduser()
             if not p.is_absolute() or not p.is_dir():
-                raise AdapterError(400, f"Couldn't find that folder on {other_pcs.short_hostname()}.")
+                raise AdapterError(400, f"Folder not found · Couldn't find that folder on `{other_pcs.short_hostname()}`.")
             if not safe_paths.is_local_fixed(p):
-                raise AdapterError(400, f"Couldn't use that folder on {other_pcs.short_hostname()}: {safe_paths.NOT_LOCAL_FRAGMENT}.")
+                raise AdapterError(400, f"{safe_paths.NOT_LOCAL_LEAD} · Couldn't use that folder on `{other_pcs.short_hostname()}`: {safe_paths.NOT_LOCAL_FRAGMENT}.")
             known.append(("folder", p))
         searched = [{"source": src, "path": str(f), "exists": bool(f and Path(f).is_dir())} for src, f in known if f]
         items = await asyncio.to_thread(courier_models.find, [(src, f) for src, f in known if f])
@@ -1098,20 +1114,20 @@ class Courier:
         body = await self._body(request)
         paths = body.get("paths")
         if not isinstance(paths, list) or not paths:
-            raise AdapterError(400, "You didn't choose any model files.")
+            raise AdapterError(400, "No files chosen · Choose at least one model file first.")
         added, problems = [], []
         have = self._added_paths()
         for raw in paths[:200]:
             path = str(raw)
             if not Path(path).is_absolute():
-                problems.append({"path": path, "message": "Type a full folder path on that device."})
+                problems.append({"path": path, "message": "Full folder path needed · Type a full folder path on that device."})
                 continue
             if os.path.normcase(path) in have:
-                problems.append({"path": path, "message": "That model is already added."})
+                problems.append({"path": path, "message": "Model already added · That model is already in your list."})
                 continue
             item = await asyncio.to_thread(courier_models.describe, path)
             if not item:
-                problems.append({"path": path, "message": "That file won't work. Pick a supported model file."})
+                problems.append({"path": path, "message": "Unsupported model file · That file won't work. Pick a supported model file."})
                 continue
             try:
                 m = self.local.add_custom(path, item["mmproj"] or "")
@@ -1198,6 +1214,10 @@ class Courier:
                 if vm.take(key) is not None and body.get("again") is True:
                     await asyncio.to_thread(self.voice.store.discard, vm.with_take(key).file.name)
                 await eng.choose_take(key)                    # (this device downloads a file it does not have by itself, from the pinned address)
+            elif action == "streaming":
+                body = await self._body(request) if request.can_read_body else {}
+                if eng.set_inworld_door(bool(body.get("on"))):          # streaming voice (voice_inworld.py): Breeze is written with a streaming entry at its next start
+                    await eng.restart()
             elif action == "uninstall":
                 body = await self._body(request) if request.can_read_body else {}
                 await eng.uninstall(keep_clips=not bool(body.get("alsoClips")), model_key=str(body.get("model") or "") or None)
@@ -1218,10 +1238,42 @@ class Courier:
                 return default
         return web.json_response(self.voice.engine.output_since(num("since", 0), num("limit", 200)))
 
+    async def _h_voice_free(self, request: web.Request) -> web.Response:
+        """POST /courier/v1/voice/free {"voice"}: the main device says a line it sent here took too long. The stuck line is let go and, if the engine still won't take
+        a line, the voice is restarted once (VoiceEngine.free_stuck). Answers {"done": "cancelled"|"restarted"|"failed"|"nothing", "detail"}."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        voice = str((body or {}).get("voice") or "")[:80]
+        from voice_engine import voice_key_of
+        out = await self.voice.engine.free_stuck(f"the main device says a line for voice {voice_key_of(voice)} took too long")
+        self.voice.invalidate()
+        return web.json_response(out)
+
     async def _h_voice_speak(self, request: web.Request) -> web.StreamResponse:
         self._speaking += 1
         try:
             return await self.voice.speak(request)
+        finally:
+            self._speaking -= 1
+
+    async def _h_voice_preview(self, request: web.Request) -> web.Response:
+        if (request.content_length or 0) > 256 * 1024:
+            return _err(413, "Request too large · That voice preview request is too big.")
+        try:
+            body = await request.json()
+        except ValueError:
+            return _err(400, "Not a voice request · That wasn't a valid voice request.")
+        return web.json_response(self.voice.preview(body if isinstance(body, dict) else {}))
+
+    async def _h_voice_sample(self, request: web.Request) -> web.Response:
+        if (request.content_length or 0) > voice_courier.SAMPLE_MAX_BODY:
+            return _err(413, "Request too large · That voice preview request is too big.")
+        body = await self._body(request)
+        self._speaking += 1
+        try:
+            return await self.voice.sample(body)
         finally:
             self._speaking -= 1
 
@@ -1231,13 +1283,13 @@ class Courier:
     async def _h_voice_clips_audio(self, request: web.Request) -> web.Response:
         data = await asyncio.to_thread(self.voice.clips_audio, request.query.get("voice", ""), request.query.get("which", ""))
         if data is None:
-            return _err(404, "That voice doesn't have a sample clip.")
+            return _err(404, "No sample clip · That voice doesn't have a sample clip.")
         return web.json_response({"wavB64": base64.b64encode(data).decode("ascii")})
 
     async def _h_voice_clips_add(self, request: web.Request) -> web.Response:
         body = await self._body(request)
         try:
-            return web.json_response(await asyncio.to_thread(self.voice.clips_add, str(body.get("voice") or ""), str(body.get("kind") or "yours"), str(body.get("dataB64") or ""), str(body["words"]) if body.get("words") is not None else None))
+            return web.json_response(await asyncio.to_thread(self.voice.clips_add, str(body.get("voice") or ""), str(body.get("kind") or "yours"), str(body.get("dataB64") or ""), str(body["words"]) if body.get("words") is not None else None, body.get("replace") is True))
         except VoiceEngineError as e:
             return self._voice_err(e)
 
@@ -1385,6 +1437,29 @@ class Courier:
     async def _h_decisions_answer(self, request: web.Request) -> web.Response:
         return await self.decisions.answer(request)
 
+    # ---- speech to text on this device (stt_courier.py) ------------------------------------------------------------------------------
+    async def _h_stt_status(self, request: web.Request) -> web.Response:
+        return web.json_response(self.stt.status_json())
+
+    async def _h_stt_log(self, request: web.Request) -> web.Response:
+        return web.json_response({"log": self.stt.stt.log_tail()})
+
+    async def _h_stt_fit(self, request: web.Request) -> web.Response:
+        try:
+            return web.json_response(await self.stt.fit(request.query.get("model", "")))
+        except LocalModelError as e:
+            return _err(e.status, e.message)
+
+    async def _h_stt_action(self, request: web.Request) -> web.Response:
+        body = await self._body(request) if request.can_read_body else {}
+        try:
+            return web.json_response(await self.stt.act(request.match_info["action"], str(body.get("model") or "")))
+        except LocalModelError as e:
+            return _err(e.status, e.message)
+
+    async def _h_stt_transcribe(self, request: web.Request) -> web.Response:
+        return await self.stt.transcribe(request)
+
     async def _h_engine_settings_get(self, request: web.Request) -> web.Response:
         return web.json_response(self.engine_receiver.status())
 
@@ -1494,7 +1569,7 @@ class Courier:
             if ours and all(p.get("state") == "stopped" for p in ours):
                 # every program that could have it is off, so of course no model is listed: say that, and never start one for a request
                 raise AdapterError(503, NOT_SERVING.format(program=ours[0]["name"]))
-            raise AdapterError(404, f"This device doesn't have a model named '{name}'.")
+            raise AdapterError(404, f"Model not found · This device doesn't have a model named `{name}`.")
         return sorted(hits, key=lambda h: h[0])[0][1], name
 
     async def _h_models(self, request: web.Request) -> web.Response:
@@ -1509,9 +1584,9 @@ class Courier:
         try:
             body = await request.json()
         except ValueError:
-            raise AdapterError(400, "Received something unexpected instead of a request.")
+            raise AdapterError(400, "Invalid request · Received something unexpected instead of a request.")
         if not isinstance(body, dict):
-            raise AdapterError(400, "Received something unexpected instead of a request.")
+            raise AdapterError(400, "Invalid request · Received something unexpected instead of a request.")
         if self.copilot.handles(str(body.get("model") or "")):
             try:
                 return await self.copilot.chat(request, body)
@@ -1543,7 +1618,7 @@ class Courier:
                 await resp.write_eof()
                 return resp
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            return _err(502, f"{adapter.name} failed to respond: {e}")
+            return _err(502, f"{adapter.name} failed to respond · {adapter.name} failed to respond: {str(e).rstrip('.')}.")
         finally:
             await session.close()
             adapter.inflight -= 1
@@ -1637,8 +1712,11 @@ class Courier:
         app.router.add_get("/courier/v1/voice/output", g(self._h_voice_output))
         app.router.add_post("/courier/v1/voice/license", g(self._h_voice_license))
         app.router.add_post("/courier/v1/voice/install", g(self._h_voice_install))
-        app.router.add_post("/courier/v1/voice/{action:cancel|start|stop|restart|uninstall|select|take}", g(self._h_voice_action))
+        app.router.add_post("/courier/v1/voice/{action:cancel|start|stop|restart|uninstall|select|take|streaming}", g(self._h_voice_action))
         app.router.add_post("/courier/v1/voice/speak", g(self._h_voice_speak))
+        app.router.add_post("/courier/v1/voice/free", g(self._h_voice_free))
+        app.router.add_post("/courier/v1/voice/preview", g(self._h_voice_preview))
+        app.router.add_post("/courier/v1/voice/sample", g(self._h_voice_sample))
         app.router.add_get("/courier/v1/voice/clips", g(self._h_voice_clips))
         app.router.add_get("/courier/v1/voice/clips/audio", g(self._h_voice_clips_audio))
         app.router.add_post("/courier/v1/voice/clips/add", g(self._h_voice_clips_add))
@@ -1656,6 +1734,11 @@ class Courier:
         app.router.add_post("/courier/v1/decisions/settings", g(self._h_decisions_settings))
         app.router.add_post("/courier/v1/decisions/{action:cancel|start|stop|restart|uninstall}", g(self._h_decisions_action))
         app.router.add_post("/courier/v1/decisions/answer", g(self._h_decisions_answer))
+        app.router.add_get("/courier/v1/stt/status", g(self._h_stt_status))
+        app.router.add_get("/courier/v1/stt/log", g(self._h_stt_log))
+        app.router.add_get("/courier/v1/stt/fit", g(self._h_stt_fit))
+        app.router.add_post("/courier/v1/stt/{action:install|cancel|uninstall|use|stop|restart}", g(self._h_stt_action))
+        app.router.add_post("/courier/v1/stt/transcribe", g(self._h_stt_transcribe))
         app.router.add_get("/courier/v1/engine-settings", g(self._h_engine_settings_get))
         app.router.add_post("/courier/v1/engine-settings", g(self._h_engine_settings_post))
         app.router.add_get("/courier/v1/gpu", g(self._h_gpu_get))
@@ -1670,12 +1753,39 @@ class Courier:
         app.router.add_post("/share/v1/chat/completions", g(self._h_chat))
         return app
 
+    async def stop_engine_leftovers(self) -> None:
+        """At start: a voice or decision engine an earlier Courier started (by the id it recorded) that is still running is stopped and said in the log, so a start asked for
+        later never puts a second copy beside it (2026-12-03: the decision model ran twice on a second PC). Never by name. Never raises."""
+        try:
+            import voice_engine
+            eng = self.voice.engine
+            rec = eng._recorded() if eng.proc is None else None
+            if rec is not None and voice_engine.same_image(await asyncio.to_thread(voice_engine.process_image, rec[0]), rec[1]):
+                stopped = await eng.stop_recorded()
+                self.log.info(f"A voice engine an earlier Courier left running (process ID {rec[0]}) was " + ("stopped, so it never runs twice." if stopped else "asked to stop but is still running."))
+            elif rec is not None:
+                await eng.stop_recorded()                    # (gone already: only its old record is removed)
+        except Exception as e:
+            self.log.warning(f"Couldn't check for a voice engine left running from before ({e.__class__.__name__})")
+        try:
+            dec = self.decisions.engine
+            if dec.proc is None and dec.pid_file.exists():
+                was = await asyncio.to_thread(dec.leftover_running)
+                pid = dec._read_pid_file().get("engine")
+                await asyncio.to_thread(dec.cleanup_leftover)
+                if was:
+                    self.log.info(f"A decision engine an earlier Courier left running (process ID {pid}): " +
+                                  ("stopped, so it never runs twice." if not dec.pid_file.exists() else "left alone, it belongs to a copy that is still running."))
+        except Exception as e:
+            self.log.warning(f"Couldn't check for a decision engine left running from before ({e.__class__.__name__})")
+
     async def start(self) -> None:
         self.error = ""
         self.apply_settings()
         if not self.local.folder:
             self.local.set_folder(str(self.settings.path.parent / "models"))
         self.local.cleanup_leftovers()
+        await self.stop_engine_leftovers()
         self.benchmarks.models_root = self.local.folder
         await self.benchmarks.reconcile(self._stop_bench_services)      # a job a previous Courier left unfinished is reported interrupted and cleaned up before any new one is accepted
         ips = self.bind_ips
@@ -1715,6 +1825,7 @@ class Courier:
         except OSError as e:
             self.log.warning(f"Your main device can't find this device automatically ({e.strerror or e}). You can add it manually using its network address.")
         self._ticker = asyncio.create_task(self._tick())
+        self._tasks.add(asyncio.ensure_future(self.stt.start()))          # the speech to text model chosen here starts with the Courier
         self.log.info(OPENING_LINE)
         self.log.info(self.status_line())
 
@@ -1774,6 +1885,7 @@ class Courier:
         await self.monitor.stop()
         await asyncio.to_thread(self.scanner.stop)
         await self.voice.close()
+        await self.stt.close()
         await self.decisions.close()
         self.keep_awake.set(False)
         self.log.info("Stopped.")
@@ -1786,7 +1898,7 @@ def default_config_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
-NOT_SERVING = "{program} isn't answering right now."
+NOT_SERVING = "Can't reach {program} · {program} isn't answering right now."          # Gemini's words (2026-12-04)
 LOG_DEFAULT_LINES = 200
 LOG_MAX_LINES = 500
 LOG_MAX_LINE_CHARS = 400
@@ -1851,12 +1963,57 @@ def _stdout_is_a_terminal() -> bool:
         return False
 
 
+LOGS_DIRNAME = "logs"          # every program's log lives in a `logs` folder of its own (director, 2026-11-22); the Courier's is `<its folder>\\logs\\courier.log`
+LOG_FILE_NAME = "courier.log"
+
+
+def courier_logs_dir(config_dir) -> Path:
+    """The folder the Courier's log is kept in: `logs` inside its own folder. Not created here (see `courier_log_path`)."""
+    return Path(config_dir) / LOGS_DIRNAME
+
+
+def courier_log_path(config_dir, create: bool = False) -> Path:
+    """The ONE place the Courier's log is named: `<config_dir>/logs/courier.log` (the Log button, the tray's Open log folder and the writer all use it). `create` makes the folder."""
+    d = courier_logs_dir(config_dir)
+    if create:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+    return d / LOG_FILE_NAME
+
+
+def move_old_courier_log(config_dir) -> list:
+    """One-time move of `courier.log` and its rotated copies (`courier.log.1` to `.3`) from the old place (loose in the Courier's folder) into `logs`.
+    A rename, never a copy or a delete: a file that cannot be moved (in use, no room) stays where it is and a fresh log starts in `logs`; a file already in `logs` is never overwritten
+    (the old one stays). Returns the names that moved."""
+    root, moved = Path(config_dir), []
+    olds = [root / n for n in (LOG_FILE_NAME, LOG_FILE_NAME + ".1", LOG_FILE_NAME + ".2", LOG_FILE_NAME + ".3")]
+    try:
+        olds = [p for p in olds if p.is_file()]
+    except OSError:
+        return moved
+    if not olds:
+        return moved
+    dest = courier_log_path(root, create=True).parent
+    for p in olds:
+        try:
+            if (dest / p.name).exists():
+                continue
+            os.replace(p, dest / p.name)
+            moved.append(p.name)
+        except OSError:
+            continue
+    return moved
+
+
 def setup_logging(config_dir: Path, console: bool = True) -> logging.Logger:
     log = logging.getLogger("courier")
     log.setLevel(logging.INFO)
     log.handlers.clear()
     fmt = logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S")
-    fh = logging.handlers.RotatingFileHandler(config_dir / "courier.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    move_old_courier_log(config_dir)
+    fh = logging.handlers.RotatingFileHandler(courier_log_path(config_dir, create=True), maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     fh.setFormatter(_KeepCodesOutOfTheFile("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S"))
     log.addHandler(fh)
     if console:
@@ -2127,7 +2284,7 @@ def ready_window_wanted(shown_before: bool, show_flag: bool, no_flag: bool, plat
 def log_ready_window_problem(config_dir: Path, message: str) -> None:
     """The ready window is its own process, so a failure to show it is written straight to the Courier's log (it can't be told to the screen)."""
     try:
-        with open(Path(config_dir) / "courier.log", "a", encoding="utf-8") as f:
+        with open(courier_log_path(config_dir, create=True), "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} The ready window couldn't be shown: {message}\n")
     except OSError:
         pass
@@ -2169,6 +2326,9 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--firewall", choices=["added", "declined", "unknown"], default=None, help="what setup did about the Windows firewall")
     ap.add_argument("--start-with-windows", choices=["on", "off"], default=None)
     args = ap.parse_args(argv)
+    if args.command == "run":
+        import hidden_process
+        hidden_process.TIE_ENGINES = True          # every engine this Courier starts ends when it does, even if it is killed (hidden_process.tie_to_this_process)
 
     config_dir = Path(args.config_dir)
     config_dir.mkdir(parents=True, exist_ok=True)

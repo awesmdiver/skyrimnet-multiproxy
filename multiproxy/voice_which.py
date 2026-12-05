@@ -25,15 +25,15 @@ TIME_LINE = "long"             # the line the time column measures: the short li
 WORDS = {
     "link": "Which voice?",
     "title": "Which voice?",
-    "intro": "Press **Man** or **Woman** to hear the same line in each voice. Times and memory were tested on a fast graphics card (RTX 5090); yours might be slower.",
-    "cols": ["Voice", "How it sounds", "A long line", "Memory", "Languages", "Listen", ""],
+    "intro": "Press **Man** or **Woman** to hear the same line in each voice. Speed words just compare the voices with each other.",
+    "cols": ["Voice", "How it sounds", "Speed", "Memory", "Languages", "Listen", ""],
     "man": "Man", "woman": "Woman", "use": "Use this voice", "current": "(current)",
     "foot": "Higgs and Breeze are free for personal, non-commercial use.",
     "licences": "Read the licences", "close": "Close", "back": "Back",
     "licTitle": "The licences",
     "licIntro": "The voices you hear are made up by AI: no real person and no game voice. Each model's own licence is below.",
-    "noSamples": "The sample clips are missing from this copy of MultiProxy.",
-    "failed": "Couldn't play that sample.",
+    "noSamples": "Sample clips missing · The sample clips are missing from this copy of MultiProxy.",
+    "failed": "Couldn't play sample · MultiProxy couldn't play that sample.",
 }
 
 # The rows. `model` is the voice's key, `take` is a Breeze take (empty: the voice itself); `prefix`/`measure` are how samples.json names the clips and the measurements.
@@ -42,15 +42,19 @@ ROWS = [
      "prefix": "higgs", "measure": "higgs"},
     {"model": "qwen3tts", "take": "", "name": "Qwen3-TTS", "by": "Alibaba (Qwen)", "note": "", "sound": "Clear and even. A great all-rounder.", "langs": "10",
      "prefix": "qwen3-tts", "measure": "qwen3tts"},
-    {"model": "chatterbox", "take": "", "name": "Chatterbox", "by": "Resemble AI", "note": "", "tip": "No longer maintained", "sound": "Lively English voices. The smallest of the four.", "langs": "English",
+    {"model": "voxcpm2", "take": "", "name": "VoxCPM2", "by": "OpenBMB", "note": "", "sound": "Copies a voice from a short clip.", "langs": "30",
+     "prefix": "voxcpm2", "measure": "voxcpm2"},
+    {"model": "mossnano", "take": "", "name": "MOSS-TTS Nano", "by": "OpenMOSS", "note": "", "sound": "For PCs that are short on graphics memory.", "langs": "19",
+     "prefix": "moss-tts-nano", "measure": "mossnano"},
+    {"model": "chatterbox", "take": "", "name": "Chatterbox", "by": "Resemble AI", "note": "", "tip": "No longer supported · This voice is no longer supported. Try `VoxCPM2` instead.", "sound": "Lively English voices.", "langs": "English", "retired": True,
      "prefix": "chatterbox", "measure": "chatterbox"},
     {"model": "breeze", "take": "", "name": "Breeze", "by": "BreezeBlue", "note": "", "head": True, "sound": "Natural and warm. Follows directions on how to speak.", "langs": "English",
      "prefix": "breeze-standard", "measure": "breeze"},
-    {"model": "breeze", "take": "quickest", "name": "Quickest", "by": "", "note": "", "sound": "A smaller, lighter version. Faster on long lines.", "langs": "",
+    {"model": "breeze", "take": "quickest", "name": "Quickest", "by": "", "note": "", "sound": "A smaller, lighter version.", "langs": "",
      "prefix": "breeze-quickest", "measure": "breeze-quickest", "sub": True},
     {"model": "breeze", "take": "standard", "name": "Standard", "by": "", "note": "", "sound": "", "langs": "",
      "prefix": "breeze-standard", "measure": "breeze", "sub": True},
-    {"model": "breeze", "take": "more", "name": "More natural", "by": "", "note": "", "sound": "Same speed, but sounds more natural. Needs a {download} extra download.", "langs": "",
+    {"model": "breeze", "take": "more", "name": "More natural", "by": "", "note": "", "sound": "Sounds more natural. Needs a {download} extra download.", "langs": "",
      "prefix": "breeze-more-natural", "measure": "breeze-more", "sub": True},
     {"model": "breeze", "take": "most", "name": "Most natural", "by": "", "note": "", "sound": "The most natural sound. Slower on long lines and needs about {memory} of graphics memory.", "langs": "",
      "prefix": "breeze-most-natural", "measure": "breeze-most", "sub": True},
@@ -60,12 +64,14 @@ ROWS = [
 ATTRIBUTION = {
     "higgs": "This audio was created with Boson AI's Higgs Audio.",
     "qwen3tts": "Voice made with Qwen3-TTS (Qwen team, Alibaba), Apache-2.0.",
+    "voxcpm2": "Voice made with VoxCPM2 (OpenBMB), Apache-2.0.",
+    "mossnano": "Voice made with MOSS-TTS Nano (OpenMOSS), Apache-2.0.",
     "chatterbox": "Voice made with Chatterbox (Resemble AI), MIT licence.",
     "breeze": "Breeze TTS 2 is licensed under the BreezeBlue Research and Non-Commercial License Agreement. Copyright (c) 2026 RESONIA, INC. All Rights Reserved.",
 }
-LICENCE_NAMES = {"higgs": "Boson AI's Higgs licence (personal, non-commercial use)", "qwen3tts": "Apache-2.0", "chatterbox": "MIT",
+LICENCE_NAMES = {"higgs": "Boson AI's Higgs licence (personal, non-commercial use)", "qwen3tts": "Apache-2.0", "voxcpm2": "Apache-2.0", "mossnano": "Apache-2.0", "chatterbox": "MIT",
                  "breeze": "BreezeBlue Research and Non-Commercial License"}
-LICENCE_LINKS = {"qwen3tts": "https://www.apache.org/licenses/LICENSE-2.0", "chatterbox": "https://opensource.org/license/mit"}
+LICENCE_LINKS = {"qwen3tts": "https://www.apache.org/licenses/LICENSE-2.0", "voxcpm2": "https://www.apache.org/licenses/LICENSE-2.0", "mossnano": "https://www.apache.org/licenses/LICENSE-2.0", "chatterbox": "https://opensource.org/license/mit"}
 
 
 def load() -> Optional[dict]:
@@ -84,10 +90,6 @@ def _clip_names(data: dict) -> set:
         if name.startswith("audio/") and name.endswith(".ogg") and "/" not in name[6:] and "\\" not in name and (FOLDER / name).is_file():
             out.add(name[6:])
     return out
-
-
-def _round(x: float) -> str:
-    return f"{x:.1f}"
 
 
 def _card_figures(r: dict) -> tuple:
@@ -111,10 +113,22 @@ def table() -> dict:
     have = _clip_names(data)
     meas = data.get("measurements", {})
     rows = []
-    for r in ROWS:
+    timed = {}                                           # row index -> the measured long-line time (never shown: it only decides the ORDER, and so the speed word)
+    for i, r in enumerate(ROWS):
+        ts = [f["makeSeconds"] for f in data.get("files", []) if f.get("file", "").startswith("audio/" + r["prefix"] + "__") and f.get("line") == TIME_LINE and "makeSeconds" in f]
+        if ts and not r.get("head"):
+            timed[i] = sum(ts) / len(ts)
+    order = sorted(timed, key=lambda i: timed[i])
+    for n, r in enumerate(ROWS):
         memory, download = _card_figures(r)
         head = bool(r.get("head"))
-        times = [f["makeSeconds"] for f in data.get("files", []) if f.get("file", "").startswith("audio/" + r["prefix"] + "__") and f.get("line") == TIME_LINE and "makeSeconds" in f]
+        speed = ""
+        vm = voice_engine.VOICE_MODELS.get(r["model"])
+        take = vm.take(r["take"]) if (vm and r["take"]) else None
+        if take is not None:
+            speed = take.speed                          # a Breeze take: the same word its card shows
+        elif n in timed:
+            speed = voice_engine.SPEED_WORDS[min(len(voice_engine.SPEED_WORDS) - 1, order.index(n) * len(voice_engine.SPEED_WORDS) // len(order))]
         m = meas.get(r["measure"], {})
         clips = {}
         for who in ("man", "woman"):
@@ -124,14 +138,14 @@ def table() -> dict:
         sound = r["sound"].format(download=download, memory=memory)
         if r["model"] == "breeze" and r["take"] == "standard":
             sound = voice_engine.VOICE_MODELS["breeze"].take("standard").one_line      # the Voice card's own words for it, so the two places agree
-        rows.append({"model": r["model"], "take": r["take"], "name": r["name"], "by": r["by"], "note": r["note"], "tip": r.get("tip", ""), "head": head, "sound": sound, "langs": r["langs"], "sub": bool(r.get("sub")),
-                     "time": "" if head else ((_round(sum(times) / len(times)) + " s") if times else ""), "memory": "" if head else memory, "clips": {} if head else clips})
+        rows.append({"model": r["model"], "take": r["take"], "name": r["name"], "by": r["by"], "note": r["note"], "tip": r.get("tip", ""), "retired": bool(r.get("retired")), "head": head, "sound": sound, "langs": r["langs"], "sub": bool(r.get("sub")),
+                     "speed": "" if head else speed, "memory": "" if head else memory, "clips": {} if head else clips})
     licences = []
-    for key in ("higgs", "qwen3tts", "chatterbox", "breeze"):
+    for key in ("higgs", "qwen3tts", "voxcpm2", "mossnano", "chatterbox", "breeze"):
         vm = voice_engine.VOICE_MODELS.get(key)
         licences.append({"model": key, "name": next(x["name"] for x in ROWS if x["model"] == key), "licence": LICENCE_NAMES[key], "url": LICENCE_LINKS.get(key) or (vm.license_url if vm else ""),
                          "line": ATTRIBUTION[key], "note": "No longer updated by its makers." if key == "chatterbox" else ""})
-    return {"rows": rows, "licences": licences, "words": WORDS, "measuredOn": data.get("madeOn", "")}
+    return {"rows": rows, "licences": licences, "words": WORDS}
 
 
 def setup(app: FastAPI) -> None:
@@ -155,8 +169,7 @@ CSS = r"""
   /* Which voice? (4.3) -- wv-* classes */
   .vc-head { display:flex; justify-content:space-between; align-items:baseline; gap:4px 16px; flex-wrap:wrap; margin:0 0 4px }
   .vc-head h2 { margin:0 }
-  .wv-link { font-size:0.85rem; margin-left:auto; text-decoration:none }
-  .wv-link:hover { text-decoration:underline }
+  .wv-link { font-size:0.85rem; margin-left:auto; white-space:nowrap }
   /* Wide and tall enough that nothing wraps and nothing scrolls on a normal window (2026-11-19, from a screenshot): the box takes the page's width up to 1280 px, one line per row, and
      is as tall as its content up to the window's height minus the margin of the overlay (20 px each side); only a window shorter than the table scrolls the table, never the whole box. */
   .wv-box { box-sizing:border-box; width:min(1280px, 96vw); max-height:calc(100vh - 40px); padding:20px 24px 18px; gap:0 }
@@ -192,7 +205,7 @@ CSS = r"""
 
 JS = r"""// ---------------- Which voice? ----------------
 let wvH = 0, wvData = null, wvView = 'table', wvFrom = null, wvAudio = null, wvPlaying = '', wvErr = '', wvPending = null, wvAuto = null;
-function wvLink() { return '<a class="lm-link wv-link" id="wvLink" href="#" role="button" onclick="wvOpen(); return false">Which voice?</a>'; }
+function wvLink() { return '<button type="button" class="ghost wv-link" id="wvLink" onclick="wvOpen()">Which voice?</button>'; }
 function wvRich(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
 function wvIsCurrent(r) {
   if (typeof vcOv === 'undefined' || !vcOv) return false;
@@ -200,9 +213,17 @@ function wvIsCurrent(r) {
   if (r.head || !i || !i.installed || vcActiveModel(k) !== r.model) return false;
   return !r.take || (i.take || 'standard') === r.take;
 }
+function wvHas(model) { try { return typeof vcInstalledModels === 'function' && vcInstalledModels(vcShownKey()).includes(model); } catch (e) { return false; } }          // (a voice that is no longer offered is only usable where it is already installed)
 function wvBlock() { try { return typeof vcTakesOldText === 'function' && typeof vcOv !== 'undefined' && vcOv ? vcTakesOldText(vcShownKey()) : ''; } catch (e) { return ''; } }          // the older-Courier line, for the Breeze take rows
 function wvLine() { const b = wvBlock(); return wvErr || (b ? '\u26a0\ufe0f ' + b : ''); }
-function wvTip(t) { const e = document.getElementById('wvErr'); if (e) e.textContent = t || wvLine(); }          // (the ? shows its words when it is reached with the keyboard too, in the fixed line under the table)
+// The fixed line under the table: one warning line (steps_ui.py mpWarn), its **words** bold and `values` as chips; a tip with no lead-in stays plain words.
+function wvWarnHTML(t) {
+  if (!t) return '';
+  const p = mpWarnParts(t);
+  if (!p.lead || !p.rest) return mpWarn(t);
+  return mpWarn(p.lead + ' · ' + wvRich(p.rest).replace(/`([^`]*)`/g, '<code class="mp-wl-v">$1</code>'), { html: true });
+}
+function wvTip(t) { const e = document.getElementById('wvErr'); if (e) e.innerHTML = t ? (t.indexOf(' · ') > 0 ? wvWarnHTML(t) : esc(t)) : wvWarnHTML(wvLine()); }          // (the ? shows its words when it is reached with the keyboard too, in the fixed line under the table)
 function wvStop() { if (wvAudio) { try { wvAudio.pause(); } catch (e) {} wvAudio = null; } wvPlaying = ''; }
 function wvPlay(file) {
   wvErr = '';
@@ -221,13 +242,13 @@ function wvRow(r, i) {
   const btn = who => r.clips[who] ? '<button class="ghost' + (wvPlaying === r.clips[who] ? ' on' : '') + '" onclick="wvPlay(\'' + jsq(r.clips[who]) + '\')">' + w[who] + '</button>' : '';
   const nm = '<b title="' + esc(r.name) + '">' + esc(r.name) + (cur ? ' ' + esc(w.current) : '') + (r.tip ? '<span class="wv-q" tabindex="0" role="img" aria-label="' + esc(r.tip) + '" title="' + esc(r.tip) + '" onfocus="wvTip(this.title)" onblur="wvTip(\'\')">?</span>' : '') + '</b>' +
     (r.by || r.note ? '<span class="d" title="' + esc((r.by + ' ' + r.note).trim()) + '">' + esc(r.by) + (r.note ? ' <span class="wv-warn">' + esc(r.note) + '</span>' : '') + '</span>' : '');
-  return '<tr' + (r.sub ? ' class="wv-sub"' : '') + '><td class="wv-n">' + nm + '</td><td class="wv-sd"><span class="wv-s" title="' + esc(r.sound) + '">' + esc(r.sound) + '</span></td><td>' + esc(r.time) + '</td><td>' + esc(r.memory) + '</td><td>' +
-    esc(r.langs) + '</td><td>' + (r.head ? '' : '<span class="wv-play">' + btn('man') + btn('woman') + '</span>') + '</td><td>' + (r.head || cur ? '' : '<button class="primary"' + (r.take && wvBlock() ? ' disabled' : '') + ' onclick="wvUse(' + i + ')">' + esc(w.use) + '</button>') + '</td></tr>';
+  return '<tr' + (r.sub ? ' class="wv-sub"' : '') + '><td class="wv-n">' + nm + '</td><td class="wv-sd"><span class="wv-s" title="' + esc(r.sound) + '">' + esc(r.sound) + '</span></td><td>' + esc(r.speed) + '</td><td>' + esc(r.memory) + '</td><td>' +
+    esc(r.langs) + '</td><td>' + (r.head ? '' : '<span class="wv-play">' + btn('man') + btn('woman') + '</span>') + '</td><td>' + (r.head || cur || (r.retired && !wvHas(r.model)) ? '' : '<button class="primary"' + (r.take && wvBlock() ? ' disabled' : '') + ' onclick="wvUse(' + i + ')">' + esc(w.use) + '</button>') + '</td></tr>';
 }
 function wvBody() {
   const w = WV_WORDS, d = wvData;
   if (!d) return '<div class="lm-muted">Looking…</div>';
-  if (!d.rows.length) return '<div class="lm-err">' + esc(w.noSamples) + '</div>';
+  if (!d.rows.length) return mpWarn(w.noSamples, { err: true });
   if (wvView === 'licences') {
     return '<p class="wv-intro">' + esc(w.licIntro) + '</p><ul class="wv-lics">' + d.licences.map(l =>
       '<li><b>' + esc(l.name) + '</b>' + (l.note ? ' <span class="wv-warn" style="color:var(--warn)">' + esc(l.note) + '</span>' : '') + '<div class="d">' + (l.url ? '<a class="lm-link" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.licence) + '</a>' : esc(l.licence)) + '</div><div class="d">' + esc(l.line) + '</div></li>').join('') + '</ul>';
@@ -241,7 +262,7 @@ function wvDraw() {
   const sc = document.getElementById('wvScroll'), top = sc ? sc.scrollTop : 0;
   if (sc && !lic && sc.offsetHeight) wvH = sc.offsetHeight;          // (the licences keep this height, so the pop-up never changes size because of what it shows)
   m.innerHTML = '<div class="op-modal-box wv-box" role="dialog" aria-modal="true" aria-labelledby="wvTitle" tabindex="-1" id="wvBox"><h3 id="wvTitle">' + esc(lic ? w.licTitle : w.title) + '</h3>' +
-    (lic ? '' : '<p class="wv-intro">' + wvRich(w.intro) + '</p>') + '<div class="wv-scroll" id="wvScroll"' + (lic && wvH ? ' style="min-height:' + wvH + 'px"' : '') + '>' + wvBody() + '</div><div class="wv-err" id="wvErr">' + esc(wvLine()) + '</div>' +
+    (lic ? '' : '<p class="wv-intro">' + wvRich(w.intro) + '</p>') + '<div class="wv-scroll" id="wvScroll"' + (lic && wvH ? ' style="min-height:' + wvH + 'px"' : '') + '>' + wvBody() + '</div><div class="wv-err" id="wvErr">' + wvWarnHTML(wvLine()) + '</div>' +
     '<div class="wv-foot">' + (lic ? '<span></span>' : '<span class="wv-lic">' + esc(w.foot) + ' <a class="lm-link" href="#" id="wvLics" onclick="wvLicences(true); return false">' + esc(w.licences) + '</a></span>') +
     '<button class="' + (lic ? 'ghost' : 'primary') + '" id="wvCloseBtn" onclick="' + (lic ? 'wvLicences(false)' : 'wvClose()') + '">' + esc(lic ? w.back : w.close) + '</button></div></div>';
   const sc2 = document.getElementById('wvScroll'); if (sc2) sc2.scrollTop = top;

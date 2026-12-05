@@ -57,9 +57,9 @@ def test_the_pickers_leave_out_what_is_not_for_chat_and_the_page_shows_what_is_k
     import multiproxy
     page = open(multiproxy.__file__, encoding="utf-8").read()
     assert "p.kinds[mid].includes('Chat')" in page, "Quick Test"
-    assert "p.kinds.includes('Chat')" in routing_ui.JS if hasattr(routing_ui, "JS") else True
-    src = open(routing_ui.__file__, encoding="utf-8").read()
-    assert "(!p.kinds || p.kinds.includes('Chat'))" in src and "p.kinds.join(' · ')" in src, "the Routing picker"
+    import routing_map_ui
+    assert "qsEnsureOptions(e.entry.id)" in routing_map_ui.JS, "the flow map's + Add model is the Quick Switch picker, which lists only models of the right kind for the task"
+    assert multiproxy._wanted_kinds('dialogue') == multiproxy.model_kinds.CHAT and multiproxy._wanted_kinds('vision') == multiproxy.model_kinds.VISION and 'want = _wanted_kinds(task)' in page
 
 
 def test_routing_view_carries_the_kinds_to_the_picker(proxy_module):

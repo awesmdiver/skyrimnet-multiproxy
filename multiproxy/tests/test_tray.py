@@ -118,10 +118,10 @@ def test_the_hover_texts_are_the_specs():
     assert mt.hover_text("running", 10, 14) == "MultiProxy is running · 10 of 14 models ready"
     assert mt.hover_text("starting") == "MultiProxy: starting…"
     assert mt.hover_text("stopped") == "MultiProxy: stopped"
-    assert mt.hover_text("failed", reason="another program is using MultiProxy's address. Check Help to change it.") == \
-        "MultiProxy couldn't start: another program is using MultiProxy's address. Check Help to change it. Click 'View recent activity' to see why."
-    assert mt.hover_text("failed", reason="a needed file is missing. Please reinstall MultiProxy.") == "MultiProxy couldn't start: a needed file is missing. Please reinstall MultiProxy. Click 'View recent activity' to see why."
-    assert mt.hover_text("crashed") == "MultiProxy stopped. Click 'View recent activity' to see why, then try again."
+    assert mt.hover_text("failed", reason="Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'.") == \
+        "Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'."
+    assert mt.hover_text("failed", reason="a needed file is missing") == "MultiProxy didn't start · a needed file is missing. Click 'View recent activity' to see why."
+    assert mt.hover_text("crashed") == "MultiProxy stopped · Click 'View recent activity' to see why, then try again."
 
 
 def menu(**kw):
@@ -136,12 +136,12 @@ def texts(items):
 
 
 def test_the_menu_is_the_mockups_top_to_bottom():
-    assert texts(menu()) == ["SkyrimNet MultiProxy", "3.2.0 · Running", "Open dashboard", "Stop MultiProxy", "View recent activity", "Watch activity live", "Start with Windows",
+    assert texts(menu()) == ["SkyrimNet MultiProxy", "3.2.0 · Running", "Open dashboard", "Shut down MultiProxy", "View recent activity", "Watch activity live", "Start with Windows",
                              "Start and stop with Skyrim", "Quit MultiProxy"]
     assert menu()[1]["enabled"] is False and menu()[1]["key"] == "version" and menu()[0]["key"] == "title" and next(i for i in menu() if i["key"] == "open_dashboard")["default"] is True
 
 
-@pytest.mark.parametrize("state,word,toggle", [("starting", "Starting", "Stop MultiProxy"), ("stopped", "Stopped", "Start MultiProxy"), ("failed", "Stopped", "Start MultiProxy"),
+@pytest.mark.parametrize("state,word,toggle", [("starting", "Starting", "Shut down MultiProxy"), ("stopped", "Stopped", "Start MultiProxy"), ("failed", "Stopped", "Start MultiProxy"),
                                                ("crashed", "Stopped", "Start MultiProxy")])
 def test_the_header_and_the_stop_start_item_follow_the_state(state, word, toggle):
     items = menu(state=state)
@@ -149,8 +149,8 @@ def test_the_header_and_the_stop_start_item_follow_the_state(state, word, toggle
 
 
 def test_a_failed_start_is_also_the_menus_first_line():
-    items = menu(state="failed", problem="MultiProxy couldn't start: another program is using MultiProxy's address. Check Help to change it. Click 'View recent activity' to see why.")
-    assert items[0] == {"key": "problem", "text": "MultiProxy couldn't start: another program is using MultiProxy's address. Check Help to change it. Click 'View recent activity' to see why.", "enabled": False}
+    items = menu(state="failed", problem="Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'.")
+    assert items[0] == {"key": "problem", "text": "Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'.", "enabled": False}
     assert items[1]["key"] == "title" and items[2]["key"] == "version" and menu()[0]["key"] == "title"
 
 
@@ -173,12 +173,12 @@ def test_the_skyrim_tick_is_disabled_with_its_reason_when_the_mod_isnt_there():
 
 
 @pytest.mark.parametrize("log,code,expected", [
-    (["MultiProxy can't start: port 8000 is already in use."], 1, "another program is using MultiProxy's address. Check Help to change it."),
-    (["MultiProxy can't start: port 8000 is already in use.", "  This almost always means It is most likely already running"], 1, "another program is using MultiProxy's address. Check Help to change it."),
-    (["MultiProxy can't start: port 8000 is already in use.", "  another MultiProxy is running"], 1, "MultiProxy is already running. Check the icons by your clock."),
-    (["ModuleNotFoundError: No module named 'aiohttp'"], 1, "a needed file is missing. Please reinstall MultiProxy."),
-    (["something odd"], 3, "something went wrong while starting. Click 'View recent activity' to see why."),
-    ([], None, "something went wrong while starting. Click 'View recent activity' to see why."),
+    (["MultiProxy can't start: port 8000 is already in use."], 1, "Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'."),
+    (["MultiProxy can't start: port 8000 is already in use.", "  This almost always means It is most likely already running"], 1, "Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'."),
+    (["MultiProxy can't start: port 8000 is already in use.", "  another MultiProxy is running"], 1, "MultiProxy already running · MultiProxy is already running. Check clock icons, or click 'View recent activity'."),
+    (["ModuleNotFoundError: No module named 'aiohttp'"], 1, "Missing required file · A needed file is missing. Reinstall MultiProxy, or click 'View recent activity'."),
+    (["something odd"], 3, "MultiProxy didn't start · Something went wrong while starting. Click 'View recent activity' to see why."),
+    ([], None, "MultiProxy didn't start · Something went wrong while starting. Click 'View recent activity' to see why."),
 ])
 def test_why_it_could_not_start_in_plain_words(log, code, expected):
     assert mt.explain_start_failure(log, code, 8000) == expected
@@ -326,7 +326,7 @@ def test_the_server_starts_hidden_in_tray_mode_and_answers_and_stops_cleanly(pro
     assert "tray=1" in (program / "starts.txt").read_text(encoding="utf-8")
     pid = host.proc.pid
     ctl.do_toggle_server()
-    assert host.state == "stopped" and host.proc is None and "shutdown asked for" in (program / "multiproxy.log").read_text(encoding="utf-8")
+    assert host.state == "stopped" and host.proc is None and "shutdown asked for" in (program / "logs" / "multiproxy.log").read_text(encoding="utf-8")
     assert ctl.hover() == "MultiProxy: stopped" and ctl.color() == "red" and menu_text(ctl, "toggle_server") == "Start MultiProxy"
     ctl.do_toggle_server()
     assert wait_state(ctl, "running") and host.proc.pid != pid
@@ -343,14 +343,14 @@ def test_a_server_that_cannot_start_says_why(program, monkeypatch):
     ctl = make_controller(program)
     ctl.host.start()
     assert wait_state(ctl, "failed")
-    assert ctl.hover() == "MultiProxy couldn't start: another program is using MultiProxy's address. Check Help to change it. Click 'View recent activity' to see why." and ctl.color() == "red"
+    assert ctl.hover() == "Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'." and ctl.color() == "red"
 
 
 def test_a_missing_part_is_named(program, monkeypatch):
     monkeypatch.setenv("FAKE_FAIL_MODULE", "1")
     ctl = make_controller(program)
     ctl.host.start()
-    assert wait_state(ctl, "failed") and "a needed file is missing. Please reinstall MultiProxy." in ctl.hover()
+    assert wait_state(ctl, "failed") and "A needed file is missing. Reinstall MultiProxy" in ctl.hover()
 
 
 def test_a_server_that_dies_after_running_is_a_crash_not_a_failed_start(program, monkeypatch):
@@ -358,7 +358,7 @@ def test_a_server_that_dies_after_running_is_a_crash_not_a_failed_start(program,
     ctl = make_controller(program)
     ctl.host.start()
     assert wait_state(ctl, "running")
-    assert wait_state(ctl, "crashed") and ctl.hover() == "MultiProxy stopped. Click 'View recent activity' to see why, then try again."
+    assert wait_state(ctl, "crashed") and ctl.hover() == "MultiProxy stopped · Click 'View recent activity' to see why, then try again."
 
 
 def test_a_restart_request_from_the_server_starts_it_again(program, monkeypatch):
@@ -449,7 +449,7 @@ def test_open_dashboard_and_the_update_item_open_the_right_pages(program):
     assert ctl.calls[-1] == "https://example.test/r"
     ctl.snapshot = {"update": {"state": "available"}}
     ctl.do_update()
-    assert ctl.calls[-1] == mt.RELEASES_URL
+    assert ctl.calls[-1] == mt.RELEASES_URL == "https://fateless.ai/plugins/awesmdiver/skyrimnet-multiproxy"
 
 
 def test_the_log_windows_are_started_with_the_right_flags(program):
@@ -457,7 +457,7 @@ def test_the_log_windows_are_started_with_the_right_flags(program):
     ctl.do_view_logs()
     ctl.do_live_log()
     (view, vflags), (live, lflags) = ctl.calls
-    assert view[1].endswith("multiproxy_tray.py") and view[2:] == ["view-logs", "--log", str(program / "multiproxy.log")] and vflags == 0
+    assert view[1].endswith("multiproxy_tray.py") and view[2:] == ["view-logs", "--log", str(program / "logs" / "multiproxy.log")] and vflags == 0
     assert live[2] == "live-log" and lflags == 0x10, "a real console window, and closing it never touches the server"
 
 
@@ -566,7 +566,7 @@ def test_the_live_log_shows_the_end_then_follows_new_lines_masked_and_survives_r
 def test_tray_mode_keeps_a_rotating_log_always(proxy_module):
     src = (ROOT / "multiproxy.py").read_text(encoding="utf-8")
     # (the rotating file handler itself is built inside offloop_log.OffLoopFileHandler now: written by its own thread, not on the event loop)
-    assert "OffLoopFileHandler" in src and "if ENABLE_LOGGING or _TRAY_MODE:" in src and '"maxBytes": 1_000_000' in src and '"backupCount": 3' in src
+    assert "OffLoopFileHandler" in src and "if ENABLE_LOGGING or _TRAY_MODE:" in src and '"maxBytes": settings_files.LOG_MAX_BYTES' in src and '"backupCount": settings_files.LOG_BACKUPS' in src and (settings_files.LOG_MAX_BYTES, settings_files.LOG_BACKUPS) == (1_000_000, 3)
     assert "RotatingFileHandler" in (ROOT / "offloop_log.py").read_text(encoding="utf-8")
 
 
@@ -642,6 +642,109 @@ def test_the_icon_is_drawn_in_three_colours():
     pytest.importorskip("PIL")
     px = {c: mt.make_icon(c).getpixel((50, 50)) for c in ("green", "yellow", "red")}
     assert px["green"] != px["yellow"] != px["red"] and px["green"][:3] == (52, 199, 89)
+
+
+# ---- making sure Windows shows the icon (a fake icon: there is no real taskbar here) ------------------------------------------------------------
+class FakeTaskbar:
+    """Answers "is the icon there?" as a list says (the last answer repeats); every add-again is counted. `wait` records the pauses and never sleeps."""
+
+    def __init__(self, answers, quit_after_waits=None):
+        self.answers, self.looks, self.adds, self.pauses, self.lines, self.quit_after = list(answers), 0, 0, [], [], quit_after_waits
+
+    def present(self):
+        a = self.answers[min(self.looks, len(self.answers) - 1)]
+        self.looks += 1
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    def add_again(self):
+        self.adds += 1
+
+    def wait(self, seconds):
+        self.pauses.append(seconds)
+        return self.quit_after is not None and len(self.pauses) >= self.quit_after
+
+    def keeper(self):
+        return mt.IconKeeper(self.present, self.add_again, self.lines.append, self.wait)
+
+
+def test_an_icon_that_is_there_is_looked_at_twice_and_left_alone():
+    t = FakeTaskbar([True])
+    assert t.keeper().run() == "ok" and t.looks == 2 and t.adds == 0 and t.lines == [] and t.pauses == [2, 4]
+
+
+def test_an_icon_missing_once_is_added_again_and_the_try_is_logged():
+    t = FakeTaskbar([False, True])                 # missing at the first look, there at the next
+    assert t.keeper().run() == "fixed" and t.adds == 1
+    assert t.lines == ["The tray icon was not in Windows' taskbar; adding it again (try 1 of 5)"] and t.pauses == [2, 3]
+
+
+def test_an_icon_missing_twice_takes_two_tries():
+    t = FakeTaskbar([False, False, True])
+    assert t.keeper().run() == "fixed" and t.adds == 2 and [l[-12:] for l in t.lines] == ["(try 1 of 5)", "(try 2 of 5)"] and t.pauses == [2, 3, 5]
+
+
+def test_an_icon_that_never_comes_gives_up_quietly_after_five_tries_and_says_so_once():
+    t = FakeTaskbar([False])
+    assert t.keeper().run() == "gave up" and t.adds == 5 and t.pauses == [2, 3, 5, 10, 15, 30]
+    assert len(t.lines) == 6 and t.lines[-1].startswith("The tray icon is still not in Windows' taskbar after 5 tries; giving up")
+    assert sum("giving up" in l for l in t.lines) == 1
+
+
+def test_an_icon_seen_at_the_first_look_but_gone_at_the_second_is_added_again():
+    t = FakeTaskbar([True, False, True])
+    assert t.keeper().run() == "fixed" and t.adds == 1 and t.pauses == [2, 4, 3]
+
+
+def test_when_it_cannot_be_asked_nothing_is_done_or_logged():
+    for answers in ([None], [RuntimeError("no")]):
+        t = FakeTaskbar(answers)
+        assert t.keeper().run() == "unknown" and t.adds == 0 and t.lines == []
+
+
+def test_quitting_stops_the_checks_at_once():
+    t = FakeTaskbar([False], quit_after_waits=2)          # quitting is noticed while it waits to look again, after the first add
+    assert t.keeper().run() == "stopped" and t.adds == 1 and not any("giving up" in l for l in t.lines)
+
+
+def test_an_add_that_raises_does_not_stop_the_tries():
+    t = FakeTaskbar([False, True])
+    t.add_again = lambda: (_ for _ in ()).throw(OSError("busy"))
+    assert t.keeper().run() == "fixed"
+
+
+def test_adding_again_uses_pystrays_own_visible_switch():
+    class Icon:
+        def __init__(self):
+            self.seen = []
+            self._v = True
+
+        @property
+        def visible(self):
+            return self._v
+
+        @visible.setter
+        def visible(self, v):
+            self._v = v
+            self.seen.append(v)
+    icon = Icon()
+    mt.windows_add_again(icon)
+    assert icon.seen == [False, True]
+
+
+def test_the_real_check_says_nothing_off_windows_and_never_raises_on_a_stand_in(monkeypatch):
+    monkeypatch.setattr(mt.sys, "platform", "linux")
+    assert mt.windows_icon_present(object()) is None
+    monkeypatch.setattr(mt.sys, "platform", "win32")
+    assert mt.windows_icon_present(object()) is None, "an icon with no window handle can't be asked about: cannot tell, not missing"
+
+
+def test_a_second_launch_is_not_touched_by_the_keeper():
+    """The one-instance lock is taken before any icon exists (run_tray), so a second launch still only asks the first to open the dashboard."""
+    import inspect
+    src = inspect.getsource(mt.run_tray)
+    assert src.index("lock.acquire()") < src.index("Tray(ctl)")
 
 
 def test_every_menu_action_has_the_two_parameters_pystray_demands():

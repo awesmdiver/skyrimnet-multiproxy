@@ -156,7 +156,7 @@ class TestStatus:
         lms.library[:] = [LIB[2]]
         s = await proxy_module._lmstudio_status(force=True)
         assert (s["state"], s["status"], s["testable"]) == ("warn", "No models downloaded", False)
-        assert s["empty"] == "LM Studio is running, but has no models. Download one in LM Studio, then press Check for models."
+        assert s["empty"] == "No LM Studio models · LM Studio is running with no models. Download one in LM Studio, then press Check for models."
 
     async def test_not_installed_is_grey_and_says_nothing_more(self, proxy_module):
         s = await proxy_module._lmstudio_status(force=True)
@@ -165,20 +165,20 @@ class TestStatus:
     async def test_installed_but_off_says_so_and_offers_the_start_button_when_its_tool_is_here(self, proxy_module, monkeypatch):
         monkeypatch.setattr(proxy_module, "_lmstudio_adapter", lambda base: SimpleNamespace(cli="lms", _app_installed=lambda: True))
         s = await proxy_module._lmstudio_status(force=True)
-        assert (s["state"], s["status"], s["canStart"]) == ("off", "LM Studio isn't running", True)
-        assert s["empty"] == "LM Studio's server is off. Start it here or in LM Studio, then press Check for models."
+        assert (s["state"], s["status"], s["canStart"]) == ("off", "LM Studio not running", True)
+        assert s["empty"] == "LM Studio server off · Start the server here or in LM Studio, then press Check for models."
 
     async def test_installed_but_off_without_its_tool_says_what_to_do_and_has_no_button(self, proxy_module, monkeypatch):
         monkeypatch.setattr(proxy_module, "_lmstudio_adapter", lambda base: SimpleNamespace(cli=None, _app_installed=lambda: True))
         s = await proxy_module._lmstudio_status(force=True)
-        assert (s["status"], s["canStart"]) == ("LM Studio isn't running", False)
-        assert s["empty"] == "LM Studio's server is off. Turn it on in LM Studio, then press Check for models."
+        assert (s["status"], s["canStart"]) == ("LM Studio not running", False)
+        assert s["empty"] == "LM Studio server off · Turn the server on in LM Studio, then press Check for models."
 
     async def test_a_changed_address_that_nobody_answers_says_what_to_check(self, proxy_module, monkeypatch):
         monkeypatch.setattr(proxy_module, "lmstudio_base_url", "http://192.168.1.77:1234/v1")
         s = await proxy_module._lmstudio_status(force=True)
-        assert (s["state"], s["status"], s["address"]) == ("off", "Can't reach it", "http://192.168.1.77:1234")
-        assert s["empty"] == "Nothing answered. Make sure LM Studio's server is on, then press Check for models."
+        assert (s["state"], s["status"], s["address"]) == ("off", "Can't reach LM Studio", "http://192.168.1.77:1234")
+        assert s["empty"] == "Can't reach LM Studio · Nothing answered. Make sure LM Studio's server is on, then press Check for models."
 
     async def test_the_providers_card_entry_sits_after_ollama_and_is_keyless(self, proxy_module, lms, live_fetch):
         providers = await proxy_module._dashboard_providers()
@@ -222,7 +222,7 @@ class TestRoutes:
     async def test_a_bad_address_is_a_plain_400_and_changes_nothing(self, client, proxy_module):
         before = proxy_module.lmstudio_base_url
         r = await client.post("/config/lmstudio-address", json={"address": "ftp://nope"})
-        assert r.status_code == 400 and r.json()["error"]["message"] == "That address doesn't look right. Try localhost:1234."
+        assert r.status_code == 400 and r.json()["error"]["message"] == "Address doesn't look right · That address doesn't look right. Try localhost:1234."
         assert proxy_module.lmstudio_base_url == before
 
     async def test_start_runs_lm_studios_own_server_start_then_reports_the_new_state(self, client, proxy_module, lms, live_fetch, monkeypatch):

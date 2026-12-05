@@ -19,7 +19,7 @@ from typing import Awaitable, Callable, Optional
 
 MAX_AGE_SECONDS = 24 * 3600            # a list older than this is refreshed
 NOTE_AFTER_SECONDS = 7 * 24 * 3600     # a list older than this, that could not be refreshed, is said to be old
-WORDS = {"old": "This list is from {date}. Sign in to Codex to update it."}
+WORDS = {"old": "Model list out of date · This list is from {date}. Sign in to Codex to update it."}
 
 
 def parse_time(text) -> Optional[float]:

@@ -99,7 +99,7 @@ def forget_rejected() -> None:
 # ---- a cut-off answer ----------------------------------------------------------------------------------------------------------
 MORE_ROOM_FLOOR = 1024
 MORE_ROOM_CAP = 8192
-OUT_OF_ROOM = "The AI ran out of room before it finished its answer."
+OUT_OF_ROOM = "Output limit reached · The AI ran out of room before finishing its answer."
 
 
 def bigger_budget(max_tokens: int) -> int:

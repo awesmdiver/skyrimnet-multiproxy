@@ -9,7 +9,7 @@ def test_the_engine_note_sits_before_the_first_time_steps_and_only_while_the_eng
     note, steps = JS.index(NOTE), JS.index("First time: set up local models")
     assert note < steps
     branch = JS.rindex("if (!eng.installed) {", 0, note)                       # the note is inside the not-installed branch...
-    assert "else {" in JS[branch:note] and "if (remote)" in JS[branch:note]    # ...in its local (not remote) half
+    assert JS.rindex("function lmEngineCard(", 0, note) < branch               # ...of this device's engine card (the other device's list has its own, with no such note)
     assert JS.count(NOTE) == 1
 
 

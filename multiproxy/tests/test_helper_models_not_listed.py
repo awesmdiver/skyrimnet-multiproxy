@@ -5,6 +5,9 @@ import struct
 import pytest
 
 import courier_models as cm
+from scratch_space import FAKE_MB
+
+pytestmark = pytest.mark.usefixtures("small_fake_models")          # (fake models are 60 KB, not 60 MB)
 from tests.fixtures.courier_fakes import FakeLmStudio
 from conftest import REAL_FETCH_LMSTUDIO_MODELS
 
@@ -50,13 +53,12 @@ async def test_the_device_adapter_leaves_out_the_helper_files(proxy_module):
         await f.stop()
 
 
-def _gguf(path, arch, size=60 * 1024 * 1024):
+def _gguf(path, arch, size=60 * FAKE_MB):
     path.parent.mkdir(parents=True, exist_ok=True)
     key = b"general.architecture"
     head = b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + struct.pack("<Q", len(key)) + key + struct.pack("<I", 8) + struct.pack("<Q", len(arch)) + arch.encode()
-    with open(path, "wb") as fh:
-        fh.write(head)
-        fh.truncate(size)
+    from scratch_space import sized_file
+    sized_file(path, size, head)          # (sparse: takes almost no disk room, scratch_space.py)
 
 
 def test_the_folder_scan_lists_only_chat_models(tmp_path):

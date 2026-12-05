@@ -215,20 +215,20 @@ if sys.platform == "win32":
         def __init__(self, argv: list, env: dict, cwd: Optional[str]) -> None:
             super().__init__()
             if not hasattr(_k32, "CreatePseudoConsole"):
-                raise TerminalUnavailable("This version of Windows doesn't have the terminal feature needed to run this.")
+                raise TerminalUnavailable("Windows terminal unsupported · This Windows version lacks the terminal feature needed to run this.")
             self._hpc = HPCON()
             self._in_w, self._out_r = HANDLE(), HANDLE()
             self._process: Optional[HANDLE] = None
             self._job: Optional[HANDLE] = None
             in_r, out_w = HANDLE(), HANDLE()
             if not _k32.CreatePipe(ctypes.byref(in_r), ctypes.byref(self._in_w), None, 0) or not _k32.CreatePipe(ctypes.byref(self._out_r), ctypes.byref(out_w), None, 0):
-                raise TerminalUnavailable("Couldn't make the terminal's pipes.")
+                raise TerminalUnavailable("Terminal setup failed · MultiProxy couldn't create the terminal's pipes.")
             hr = _k32.CreatePseudoConsole(COORD(COLUMNS, ROWS), in_r, out_w, 0, ctypes.byref(self._hpc))
             _k32.CloseHandle(in_r)
             _k32.CloseHandle(out_w)
             if hr != 0:
                 self._close_pipes()
-                raise TerminalUnavailable(f"Couldn't open the terminal (error {hr & 0xFFFFFFFF:#x}).")
+                raise TerminalUnavailable(f"Couldn't open terminal · Opening the terminal failed (error `{hr & 0xFFFFFFFF:#x}`).")
             try:
                 self._start(argv, env, cwd)
             except BaseException:
@@ -249,9 +249,9 @@ if sys.platform == "win32":
             _k32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
             attrs = ctypes.create_string_buffer(size.value)
             if not _k32.InitializeProcThreadAttributeList(attrs, 1, 0, ctypes.byref(size)):
-                raise TerminalUnavailable("Couldn't prepare the program's start-up.")
+                raise TerminalUnavailable("Couldn't prepare program · MultiProxy couldn't prepare the program to start.")
             if not _k32.UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, self._hpc, ctypes.sizeof(HPCON), None, None):
-                raise TerminalUnavailable("Couldn't attach the pseudo-terminal.")
+                raise TerminalUnavailable("Terminal attach failed · MultiProxy couldn't attach the terminal session.")
             si = STARTUPINFOEXW()
             si.StartupInfo.cb = ctypes.sizeof(si)
             si.lpAttributeList = ctypes.cast(attrs, ctypes.c_void_p)
@@ -261,7 +261,7 @@ if sys.platform == "win32":
             env = {**env, "TERM": env.get("TERM") or "xterm-256color", "COLUMNS": str(COLUMNS), "LINES": str(ROWS)}
             block = _env_block(env)
             if not _k32.CreateProcessW(None, cmd, None, None, False, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, block, cwd, ctypes.byref(si), ctypes.byref(pi)):
-                raise OSError(ctypes.get_last_error(), "MultiProxy couldn't start the program.")
+                raise OSError(ctypes.get_last_error(), "Couldn't start program · MultiProxy couldn't launch the program.")
             _k32.CloseHandle(pi.hThread)
             self._process = HANDLE(pi.hProcess)
             # Everything the program starts dies with it: a job object that closes with us.
@@ -289,7 +289,7 @@ if sys.platform == "win32":
             data = text.encode("utf-8")
             written = wt.DWORD(0)
             if not self._in_w or not _k32.WriteFile(self._in_w, data, len(data), ctypes.byref(written), None):
-                raise OSError("The terminal is closed.")
+                raise OSError("Terminal closed")
 
         def alive(self) -> bool:
             if self._process is None:

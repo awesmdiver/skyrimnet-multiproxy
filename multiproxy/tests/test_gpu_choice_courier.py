@@ -82,8 +82,8 @@ async def test_a_choice_is_saved_and_reaches_the_engines(env):
 
 async def test_refusals_are_plain(env):
     async with aiohttp.ClientSession() as s:
-        for body, msg in (({"ai": "voice", "cardId": "GPU-aaaa"}, "That AI isn't installed on that device."),
-                          ({"ai": "decisions", "cardId": "GPU-nope"}, "That graphics card isn't in that device anymore.")):
+        for body, msg in (({"ai": "voice", "cardId": "GPU-aaaa"}, "AI not installed · That AI isn't installed on that device."),
+                          ({"ai": "decisions", "cardId": "GPU-nope"}, "Graphics card not found · That graphics card isn't in that device anymore.")):
             async with s.post(f"http://127.0.0.1:{env.settings.port}/courier/v1/gpu", json=body, headers={"Authorization": f"Bearer {env.settings.code}"}) as r:
                 assert r.status == 404 and (await r.json())["error"]["message"] == msg
 
@@ -101,4 +101,4 @@ async def test_a_card_that_vanished_is_reported_with_its_note(env):
     await env.client.gpu_post({"ai": "decisions", "cardId": "GPU-bbbb"})
     env.cards = [BIG, gc.Card("GPU-cccc", "NVIDIA GeForce RTX 4070", 12288, "nvidia")]
     ai = (await call(env, "GET", "/courier/v1/gpu"))["ais"][1]
-    assert ai["note"] == "The graphics card you chose (NVIDIA GeForce RTX 3060) isn't in this device anymore, so Automatic is used."
+    assert ai["note"] == "Graphics card unavailable · Chosen card (`NVIDIA GeForce RTX 3060`) isn't in this device anymore, so **Automatic** is used."

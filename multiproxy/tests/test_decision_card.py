@@ -13,25 +13,26 @@ JS = decision_ui.DECISION_JS
 # Gemini's wording and the item's own lines, exactly as they must appear on the page
 WORDING = [
     "SkyrimNet asks dozens of tiny background questions while you play, such as \"who is speaking next?\". MultiProxy answers them with a small model on your own device. It never writes dialogue; it only directs the flow of the game.",
-    "<h3>Start here</h3>",
-    "In SkyrimNet, go to <b>AI &gt; Providers</b>, press <b>+ Add Custom Provider</b>, and fill in the <b>Name</b>, web address, <b>API Style</b> \"System One\", and <b>API Key</b>.",
-    "<li><b>API Style:</b> System One</li>",
-    "In SkyrimNet, go to <b>AI &gt; Models &gt; Decisions</b>, pick <b>MultiProxy Decisions</b>, and paste the model name.",
-    "field('Model name:', s.localName)",
-    "(Optional) Open the <b>⋯</b> menu to uninstall it, or change when it starts.",
-    "You can move the model to another device later without changing these SkyrimNet settings.",
-    "openHelp(\\'decisions\\')",
-    "Ready. Using system memory because your graphics card is full. Answers will be slightly slower.",
+    "title: 'Start here', tag: 'h3'",
+    "const DC_CONNECT = 'How to connect SkyrimNet';",
+    "'In SkyrimNet, open <b>AI</b> &gt; <b>Providers</b> and press <b>+ Add Custom Provider</b>.'",
+    "'Type ' + mpPill(s.providerName) + ' into <b>Name</b> and paste the address above into <b>API Endpoint</b>.'",
+    "'Set <b>API Style</b> to <b>' + DC_API_STYLE + '</b> and type ' + mpPill(s.apiKeyWord) + ' into <b>API Key</b>.'",
+    "'Open <b>AI</b> &gt; <b>Models</b> &gt; <b>Decisions</b>, pick <b>' + esc(s.providerName) + '</b> and type ' + mpPill(s.localName) + ' into the model name.'",
+    "'Press <b>Save</b>.'",
+    "chip: mpChip('dcAddr', s.address)",
+    "'Model to install'", "<span class=\"dc-lab\">Model</span>", "Run on</label>", "Takes effect next time it starts.", ">Install</button>", ">Cancel</button>",
+    "Ready. Using system memory because your graphics card is full. Answers will be slower.",
     "Ready. Using system memory.",
     "Who answers decisions", "Drag a row", "Order", "Add a key",
     "Try the next model down if the current one takes longer than ", " seconds or is less than ", " % sure.",
     "Skip the local model if it hasn\\'t answered in",
     "Start when MultiProxy starts", "Waiting limit…", "Uninstall (frees about ",
     "Getting the engine software (one time)…", "Getting ready: doing a quick test.", "Installing, step ' + b.step + ' of ' + b.of",
-    "Needs a newer MultiProxy Courier",
-    "The usual is 0.8 seconds on a graphics card, or 6 seconds on system memory. A slower device might need more time. If skipped, your next available provider will answer.",
-    "This removes the model from this device. The downloaded files are kept",
-    "Your other providers are not affected.",
+    "Courier needs update",
+    "Try starting with 0.8 seconds for a graphics card, or 6 seconds if you\\'re using system memory. If your PC needs a little more breathing room, you can always bump this up! If skipped, your next available provider will answer.",
+    "Removes it from this PC; downloaded files",
+    "Other providers aren\\'t affected.",
 ]
 
 
@@ -66,7 +67,7 @@ class TestThePage:
 
     def test_the_hint_names_the_provider_and_the_pinned_model_name(self):
         import decision_wiring as dw
-        assert dw.PROVIDER_NAME == "MultiProxy Decisions" and dw.API_KEY_WORD == "proxy" and dw.LOCAL_NAME == "local/decisions"
+        assert dw.PROVIDER_NAME == "MultiProxy Decisions" and dw.API_KEY_WORD == "multiproxy" and dw.LOCAL_NAME == "local/decisions" and dw.ORDER_NAME == "multiproxy/decisions"
 
 
 class TestStatusForTheCard:
@@ -74,9 +75,9 @@ class TestStatusForTheCard:
         monkeypatch.setattr(proxy_module.decision_handles, "last_answer", None)      # (an earlier test in a full run leaves a last answer behind)
         d = test_client.get("/config/decisions/status").json()
         assert d["address"] == f"http://127.0.0.1:{proxy_module.MAIN_PORT}/v1/systemone"
-        assert d["providerName"] == "MultiProxy Decisions" and d["apiKeyWord"] == "proxy" and d["localName"] == "local/decisions"
-        assert [m["key"] for m in d["models"]] == ["kev-4b", "laya", "lev"] and d["models"][0]["label"] == "Kev-4B" and d["models"][0]["blurb"] == "Recommended: accurate and fast."
-        assert d["models"][1]["label"] == "Laya (small)" and d["models"][1]["blurb"].startswith("For devices with little or no graphics memory")
+        assert d["providerName"] == "MultiProxy Decisions" and d["apiKeyWord"] == "multiproxy" and d["localName"] == "multiproxy/decisions"
+        assert [m["key"] for m in d["models"]] == ["kev-4b", "laya", "lev", "d3-nano", "d1-3b"] and d["models"][0]["label"] == "Kev-4B" and d["models"][0]["blurb"] == "Accurate and quick."
+        assert d["models"][1]["label"] == "Laya (small)" and d["models"][1]["blurb"] == "For devices with little graphics memory. Gets more questions wrong."
         assert d["models"][0]["graphicsBytes"] > 3 * 1024 ** 3 and 2.8e9 < d["models"][0]["diskBytes"] < 3.3e9
         assert d["models"][1]["graphicsBytes"] < 2 * 1024 ** 3 and d["models"][1]["diskBytes"] < 0.5e9
         assert d["installedModels"] == [] and d["typesafeKey"] is False and d["lastAnswer"] is None and d["answerOrder"] is None
@@ -92,11 +93,14 @@ class TestInstallFailureIsPlain:
                                      "Kev-4B-Q4_K_M.gguf isn't in D:\\somewhere.",
                                      "The download was interrupted. Press Download to pick up where it left off."])
     def test_a_download_that_could_not_be_made_says_so_without_an_address_or_a_folder(self, raw):
-        assert de.plain_install_error(raw) == "Couldn't download the decision model's files. Check your internet connection and try again."
+        assert de.plain_install_error(raw) == "Download failed · Couldn't download the decision model's files. Check your internet connection and try again."
 
     def test_other_reasons_keep_their_words(self):
         assert "safety check" in de.plain_install_error("x.gguf didn't pass its safety check (the download was damaged). Press Download to start it again.")
         assert de.plain_install_error("Press Download to start") == "Press Install to start"
+        assert de.plain_install_error("Download failed safety check · `x.gguf` was damaged during download. Press **Download** to start again.") == \
+            "Download failed safety check · `x.gguf` was damaged during download. Press Install to start again."          # (the lead-in and chip stay: the tab draws the warning line, 2026-12-04)
+        assert de.plain_install_error("Download interrupted · Press **Download** to pick up where it left off.") == de.DOWNLOAD_FAILED
 
     @pytest.mark.asyncio
     async def test_an_install_that_cannot_download_ends_with_that_message(self, tmp_path):
@@ -142,7 +146,9 @@ def test_the_old_intro_and_first_step_are_gone_from_every_script():
         text = "".join(v for v in vars(mod).values() if isinstance(v, str))
         for old in ("save you money", "answers them instantly on your device", "check the \"needs about", "Leave the defaults exactly as they are"):
             assert old not in text, (mod.__name__, old)
-    assert "Select the recommended Kev-4B model" not in decision_ui.DECISION_JS and "Press <b>Install</b>" not in decision_ui.DECISION_JS
+    assert "Select the recommended Kev-4B model" not in decision_ui.DECISION_JS
+    # (the old first step is gone; "Press <b>Install</b>" is back only in the one-line "is not installed yet" warning, #818)
+    assert decision_ui.DECISION_JS.count("Press <b>Install</b>") == 1 and " installed yet. Press <b>Install</b> to download it." in decision_ui.DECISION_JS
 
 
 class TestTheNumberedList:
@@ -163,7 +169,9 @@ ghost.__posts = [];
 vm.runInContext(process.env.DC_JS, ghost);
 const S = JSON.parse(process.env.DC_STATUS);
 vm.runInContext("dcSt = " + JSON.stringify(S), ghost);
+if (process.env.DC_STATS) vm.runInContext("dcStats = " + process.env.DC_STATS, ghost);
 const out = {};
+out.switchHtml = vm.runInContext("dcWindowSwitch()", ghost);
 out.card = vm.runInContext("dcWhoCard({ installed: true, state: 'stopped', settings: dcSt.settings })", ghost);
 out.cardReady = vm.runInContext("dcWhoCard({ installed: true, state: 'ready', settings: dcSt.settings })", ghost);
 out.cardNone = vm.runInContext("dcWhoCard({ installed: false, state: 'not_installed', settings: dcSt.settings })", ghost);
@@ -185,32 +193,54 @@ setTimeout(() => { out.posts = ghost.__posts; console.log(JSON.stringify(out)); 
         "answerLines": {"nano": "Nano-GPT said no (your balance may be empty). Another AI answered instead."}, "lastAnswer": None,
     }
 
-    def run(self, status=None):
+    def run(self, status=None, stats=None):
         import json, os, shutil, subprocess
         node = shutil.which("node")
         if node is None:
             pytest.skip("Node isn't installed")
         r = subprocess.run([node, "-e", self.HARNESS], capture_output=True, text=True, encoding="utf-8",
-                           env=dict(os.environ, DC_JS=JS, DC_STATUS=json.dumps(status or self.STATUS)), timeout=60)
+                           env=dict(os.environ, DC_JS=JS, DC_STATUS=json.dumps(status or self.STATUS), **({"DC_STATS": json.dumps(stats)} if stats else {})), timeout=60)
         assert r.returncode == 0, r.stderr[:1500]
         return json.loads(r.stdout)
 
     @staticmethod
     def rows(html):
-        return [r for r in html.split('<tr class="dc-ord-row"')[1:]]
+        return [r for r in html.split('<tr class="dc-ord-row')[1:]]
 
     def test_one_numbered_row_per_service_in_the_saved_order_with_the_right_dot_and_word(self):
         h = self.run()["card"]
         rows = self.rows(h)
         assert len(rows) == 4
         names = [r.split("<b>")[1].split("</b>")[0] for r in rows]
-        assert names == ["Perplexity", "Local model", "TypeSafe", "Nano-GPT"], names
+        assert names == ["Perplexity", "Decision model", "TypeSafe", "Nano-GPT"], names
         assert [r.split('class="dc-n">')[1].split("<")[0] for r in rows] == ["1", "2", "3", "4"]
         assert "op-dot on" in rows[0] and "Ready" in rows[0] and "Cheaper and faster" in rows[0] and "<select" in rows[0]
-        assert "op-dot idle" in rows[1] and "Stopped" in rows[1] and "Kev-4B, on Area-51" in rows[1]
-        assert "op-dot idle" in rows[2] and "No key" in rows[2] and "dcGoKey('typesafe')" in rows[2] and ">Add a key<" in rows[2], "a service with no key stays in the list, greyed, with a link"
-        assert "op-dot on" in rows[3] and "Ready" in rows[3] and "<select" in rows[3]
+        assert "op-dot idle" in rows[1] and "Stopped" in rows[1] and "Decision model" in rows[1] and "Kev-4B" in rows[1] and "on Area-51" not in rows[1], "the row says Decision model (MSI is another device, not a local model; director 2026-12-03); the device is in Where decisions run"
+        assert "op-dot idle" in rows[2] and "No key" in rows[2] and "goProviderKey('typesafe')" in rows[2] and 'title="Add a key" aria-label="Add a key"' in rows[2] and ">Add a key<" not in rows[2] and 'class="key-ico"' in rows[2], "a service with no key stays in the list, greyed, with a key icon (no repeated text link)"
+        assert "op-dot on" in rows[3] and "Ready" in rows[3] and "<select" in rows[3] and "key-ico" not in rows[3] and "key-ico" not in rows[0], "a ready row has no key icon"
         assert "<th>Order</th><th>Model</th><th>Status</th>" in h
+
+    def test_the_four_figure_columns_sit_right_of_status_and_the_model_drop_downs_stay(self):
+        stats = {"window": "today", "rows": {"perplexity": {"answered": 61, "share": 65, "certainty": 78, "passed": 12}, "local": {"answered": 0, "share": 0, "certainty": None, "passed": 3},
+                                             "typesafe": {"answered": None, "share": None, "certainty": None, "passed": None}, "nano": {"answered": 9, "share": 35, "certainty": 88, "passed": 0}}}
+        r = self.run(stats=stats)
+        h, rows = r["card"], self.rows(r["card"])
+        for head, tip in (("Answered", "Decisions this model gave the final answer to."), ("Share", "Its part of all the answers."), ("Average certainty", "How sure it said it was, on average."),
+                          ("Passed on", "Times it was asked and the next model took over because it was too slow or not sure enough.")):
+            assert f'<th class="dc-fig" title="{tip}">{head}</th>' in h, head
+        assert h.index(">Status</th>") < h.index(">Answered</th>") < h.index(">Share</th>") < h.index(">Average certainty</th>") < h.index(">Passed on</th>")
+        assert '<td class="dc-fig">61</td><td class="dc-fig dc-soft">65%</td><td class="dc-fig">78%</td><td class="dc-fig">12</td>' in rows[0]
+        assert '<td class="dc-fig">0</td><td class="dc-fig dc-soft">0%</td><td class="dc-fig dc-soft">-</td><td class="dc-fig">3</td>' in rows[1], "no certainty reported: a dash; passes still show"
+        assert rows[2].count('<td class="dc-fig dc-soft">-</td>') == 4, "nothing in the window: a dash in all four"
+        assert "<select" in rows[0] and "<select" in rows[3], "the model drop-downs are untouched"
+        assert "colspan=\"8\"" in h and all(f"<col class=\"{c}\">" in h for c in ("c-an", "c-sh", "c-ac", "c-po"))
+
+    def test_no_figures_yet_draws_dashes_and_the_window_switch_has_the_three_windows_with_today_chosen(self):
+        r = self.run()
+        assert all(row.count('<td class="dc-fig dc-soft">-</td>') == 4 for row in self.rows(r["card"]))
+        assert r["switchHtml"].count("range-opt") == 3 and ">Last hour<" in r["switchHtml"] and ">Today<" in r["switchHtml"] and ">All time<" in r["switchHtml"]
+        assert "range-opt active\" onclick=\"dcPickWindow('today')\"" in r["switchHtml"]
+        assert "dcWindowSwitch() + '</div>' +\n    dcOrdTable" in decision_ui.DECISION_JS, "the switch sits in the card header, above the list"
 
     def test_the_local_model_row_is_ready_stopped_or_not_installed(self):
         r = self.run()
@@ -253,4 +283,4 @@ setTimeout(() => { out.posts = ghost.__posts; console.log(JSON.stringify(out)); 
 def test_the_card_warns_when_the_player_chose_the_local_model_first_and_it_is_off():
     src = JS.replace("\r\n", "\n")
     assert "(dcSt.settings.decision_order || [])[0] || 'local') === 'local' && canStart" in src
-    assert "The local decision model is off, so decisions are going to another AI. Press <b>Start</b>." in src
+    assert "Decision model off · Decisions are going to another AI for now. Press <b>Start</b>." in src

@@ -94,14 +94,14 @@ def test_a_slow_nano_gpt_answer_is_cancelled_and_the_stand_in_answers_with_the_l
         r = test_client.post("/v1/systemone", json=REAL_JEV_REQUEST)
     assert r.status_code == 200 and ds.await_count == 1
     assert slow.calls == 1, "tried once: no retry inside a decision"
-    assert proxy_module.decision_handles.nano_line == "Nano-GPT was too slow. Another AI answered instead."
+    assert proxy_module.decision_handles.nano_line == "Backup stepped in · Nano-GPT didn't answer in time, so another AI answered instead."
     assert ("Nano-GPT", "timeout") in seen, "Speeds gets a failed row for the slow provider"
 
 
 def test_if_nobody_else_is_ready_the_existing_no_other_ai_wording_follows(proxy_module, test_client, slow, monkeypatch):
     as_nano(proxy_module, monkeypatch, slow)
     r = test_client.post("/v1/systemone", json=REAL_JEV_REQUEST)
-    assert r.status_code == 502 and proxy_module.decision_handles.nano_line == "Nano-GPT was too slow. No other AI was ready to answer."
+    assert r.status_code == 502 and proxy_module.decision_handles.nano_line == "No reply in time · Nano-GPT didn't answer in time, and no other AI was ready."
 
 
 def test_a_fast_answer_is_untouched(proxy_module, test_client, slow, monkeypatch):
@@ -117,7 +117,7 @@ def test_a_slow_typesafe_answer_moves_on_to_the_stand_in(proxy_module, test_clie
     with stand_in(proxy_module, monkeypatch):
         r = test_client.post("/v1/systemone", json=REAL_JEV_REQUEST)
     assert r.status_code == 200 and slow.calls == 1
-    assert proxy_module.decision_handles.typesafe_line == "TypeSafe was too slow. Another AI answered instead."
+    assert proxy_module.decision_handles.typesafe_line == "Backup stepped in · TypeSafe didn't answer in time, so another AI answered instead."
 
 
 def test_in_the_order_with_the_local_model_a_slow_typesafe_passes_to_it(proxy_module, test_client, slow, local, monkeypatch):      # noqa: F811
@@ -125,7 +125,7 @@ def test_in_the_order_with_the_local_model_a_slow_typesafe_passes_to_it(proxy_mo
     as_typesafe(proxy_module, monkeypatch, slow)
     r = test_client.post("/v1/systemone", json=REAL_JEV_REQUEST)
     assert r.status_code == 200 and stub.calls == 1 and slow.calls == 1
-    assert proxy_module.decision_handles.typesafe_line == "TypeSafe was too slow. Another AI answered instead."
+    assert proxy_module.decision_handles.typesafe_line == "Backup stepped in · TypeSafe didn't answer in time, so another AI answered instead."
 
 
 def test_the_local_model_is_not_given_a_paid_limit(proxy_module):
@@ -157,10 +157,10 @@ def test_the_setting_is_one_number_from_two_to_nine_and_is_saved_like_the_others
 def test_the_quick_test_says_it_and_names_the_next_step(proxy_module, test_client, slow, monkeypatch):
     as_nano(proxy_module, monkeypatch, slow)
     r = run(test_client, "nanogpt")
-    assert r["ok"] is False and r["error"] == "Nano-GPT was too slow." and r["next"] == "Next in line: another AI standing in."
+    assert r["ok"] is False and r["error"] == "No reply in time · Nano-GPT didn't answer in time." and r["next"] == "Next in line: another AI standing in."
     as_typesafe(proxy_module, monkeypatch, slow)
     r = run(test_client, "typesafe")
-    assert r["ok"] is False and r["error"] == "TypeSafe was too slow."
+    assert r["ok"] is False and r["error"] == "No reply in time · TypeSafe didn't answer in time."
     assert proxy_module.decision_handles.nano_line == "" and proxy_module.decision_handles.typesafe_line == "", "a test leaves the card's lines as they were"
 
 

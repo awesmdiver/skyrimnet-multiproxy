@@ -17,23 +17,40 @@ from typing import Callable, Optional
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+import courier_restarts
 import decision_engine as de
 import decision_providers as dp
 import local_models
+import manual_start
 import other_pcs
 import poll_cache
+import skyrimnet_voice_use
 import decision_remote as dr
 from decision_engine import Unanswerable
 from voice_downloads import DownloadStore
 
 PROVIDER_NAME = "MultiProxy Decisions"   # what the player types into SkyrimNet's custom provider (the card shows and copies it)
-API_KEY_WORD = "proxy"                   # SkyrimNet needs something in the API Key box; MultiProxy ignores what it is
+API_KEY_WORD = "multiproxy"              # SkyrimNet needs something in the API Key box; MultiProxy ignores what it is (the steps say multiproxy, like the Inworld ones)
 LOCAL_NAME = "local/decisions"          # SkyrimNet's model name for "this one, only": any other name leaves it to the order below
+ORDER_NAME = "multiproxy/decisions"     # (2026-12-01) the name the Decisions tab tells the player to use: MultiProxy's own, like every `multiproxy/<task>`, and it means "the order set on the Decisions tab"
+
+
+def is_local_only_name(model) -> bool:
+    """`local/decisions` (or any `local/...` name): the local decision model and nothing else."""
+    return str(model or "").strip().lower().startswith("local/")
+
+
+def is_own_name(model) -> bool:
+    """Either of MultiProxy's own names for the Decisions job: `local/decisions` (local only) or `multiproxy/decisions` (the order). Anything else is somebody else's name."""
+    return str(model or "").strip().lower() in (LOCAL_NAME, ORDER_NAME)
 BASE_ANSWER_FIRST = ("local", "typesafe", "nanogpt")
 # Who answers a decision when the player has not chosen a first one (2026-10-25): the local decision model when it is installed and ready, then TypeSafe, then Perplexity (a
 # cheap cloud decision model), then Nano-GPT, then any other registered provider (Ollama's decision models), and last another AI standing in. A step with no key, or no model,
 # is left out; the player's own choice in "Answer decisions with" moves one step to the front.
-DECISION_ORDER = ("local", "typesafe", "perplexity", "google", "nano")
+DECISION_ORDER = ("local", "typesafe", "inworld", "perplexity", "google", "nano")
+
+
+NANO_TYPED_ID = re.compile(r"(?=.{1,100}\Z)[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+")          # a Nano-GPT decision model typed by hand: maker/model, nothing else
 
 
 def service_ids() -> list:
@@ -58,7 +75,8 @@ def clean_order(saved, answer_first: str = "local") -> list:
         seq.insert(0, lead)
     return seq
 
-CLOUD_ONLY_WORDS = {"needKey": "Add a key first.", "switched": "Cloud only is on. Decisions now go to {who}.", "refused": "Cloud only is on. No local decision model will start."}
+CLOUD_ONLY_WORDS = {"needKey": "Key needed", "switched": "Cloud only active · Cloud only is on. Decisions now go to {who}.",          # (Gemini, 2026-12-04; "switched" is a plain status)
+                    "refused": "Cloud only is on · Local decision models won't start while Cloud only is turned on."}
 
 
 def answer_first_choices() -> tuple:
@@ -68,7 +86,7 @@ def answer_first_choices() -> tuple:
 
 def skyrimnet_decisions_name(table) -> Optional[str]:
     """The model name SkyrimNet's Decisions job is set to when that is NOT MultiProxy's decision model, else None (also None when SkyrimNet's settings could not be read, or say
-    nothing about Decisions: never a guess). MultiProxy's is the model name `local/decisions`, or a provider whose id says "multiproxy-decisions" (the same test the Overview and
+    nothing about Decisions: never a guess). MultiProxy's is the model name `multiproxy/decisions` or `local/decisions`, or a provider whose id says "multiproxy-decisions" (the same test the Overview and
     Routing use). A name is only reported when its provider is known and is not MultiProxy's; only the model name and the provider id are read, never anything else from SkyrimNet's files."""
     row = (table or {}).get("decisions") if isinstance(table, dict) else None
     if not isinstance(row, dict):
@@ -79,7 +97,7 @@ def skyrimnet_decisions_name(table) -> Optional[str]:
         return None
     pairs = list(zip(models, provs))
     for m, pid in pairs:
-        if m.strip().lower() == LOCAL_NAME or "multiproxy-decisions" in re.sub(r"[\s_]+", "-", str(pid or "").lower()):
+        if is_own_name(m) or "multiproxy-decisions" in re.sub(r"[\s_]+", "-", str(pid or "").lower()):
             return None
     if all(pid is None for _, pid in pairs):
         return None                                   # the provider is not said: it may well be MultiProxy's, so say nothing
@@ -91,7 +109,7 @@ DEFAULT_SETTINGS = {"model": de.DEFAULT_MODEL, "run_on": "automatic", "limit_sec
 
 
 def endpoint_address(port: int) -> str:
-    """The address SkyrimNet's custom provider takes in its API Endpoint box (API Style: System One). The Quick decisions card and Settings > SkyrimNet connection both show this one."""
+    """The address SkyrimNet's custom provider takes in its API Endpoint box (API Style: System One (TypeSafe)). The Quick decisions card and Settings > SkyrimNet connection both show this one."""
     return f"http://127.0.0.1:{port}/v1/systemone"
 
 
@@ -101,7 +119,8 @@ class DecisionHandles:
         self.engine, self._settings_fn, self.log = engine, settings_fn, logger
         self.remote_engine, self.remote = remote_engine, remote
         self._told = ""
-        self.last_reason = ""              # why the last try_local gave nothing: "too_slow" | "not_running" | "other" | ""
+        self.manual_start: Callable[[], bool] = lambda: False      # "Start local models myself" is on (set by setup): nothing here starts the engine by itself
+        self.last_reason = ""            # why the last try_local gave nothing: "too_slow" | "not_running" | "other" | ""
         self.last_answer: Optional[dict] = None
         self.stopped_by_player = False     # Stop was pressed this session: it stays stopped until Start (or a new MultiProxy session)
         self.last_auto_start = 0.0         # when MultiProxy last started it by itself (at launch, or after a crash / a stop it did not ask for): at most one try per RESTART_EVERY
@@ -150,10 +169,10 @@ class DecisionHandles:
     def order(self, model_name: Optional[str], has_typesafe_key: bool, has_nano_key: bool = False) -> Optional[list]:
         """Who answers a decision, in order: "local", "typesafe", "nano" (Jev through Nano-GPT), a registered decision provider's own step ("ollama", see
         decision_providers.py), "standin" (another AI standing in). None means "as before": the local model isn't installed and no provider reports a decision model, so
-        nothing about the old handling changes. SkyrimNet's `typesafe/...` model names don't matter; `local/decisions` means the local model and nothing else. The
-        player's choice goes first and the local model comes next, then the other paid one."""
+        nothing about the old handling changes. SkyrimNet's `typesafe/...` model names don't matter, and neither does `multiproxy/decisions` (the name the Decisions tab
+        gives: the order set there decides); `local/decisions` means the local model and nothing else. The player's choice goes first and the local model comes next, then the other paid one."""
         cloud = self.cloud_only()
-        if str(model_name or "").strip().lower().startswith("local/") and not cloud:
+        if is_local_only_name(model_name) and not cloud:
             return ["local"]
         local_ok = False if cloud else self.active().installed()
         extra = [p.id for p in dp.REGISTRY.values() if p.ask is not None and p.ready() and not (cloud and p.local)]
@@ -185,7 +204,7 @@ class DecisionHandles:
         e = self.engine
         s = self.settings()
         if (s.get("cloud_only") or self.stopped_by_player or not s.get("autostart") or s.get("location", "this") != "this" or not e.installed() or e.state not in ("stopped", "died", "error")
-                or time.time() - self.last_auto_start < RESTART_EVERY):
+                or time.time() - self.last_auto_start < RESTART_EVERY or self.manual_start()):
             return
         self.last_auto_start = time.time()
         self.log.info(f"[{request_id}] The local decision model was stopped, so MultiProxy is starting it again (this decision goes to the next answerer)")
@@ -240,7 +259,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
           local_svc, store: DownloadStore, engine: Optional[de.DecisionEngine] = None, main_port: Callable[[], int] = lambda: 8000,
           has_typesafe_key: Callable[[], bool] = lambda: False, has_nano_key: Callable[[], bool] = lambda: False, remotes=None, this_pc: Callable[[], str] = lambda: "this device", source_factory=None,
           gpu_choice_fn: Callable[[], Optional[dict]] = lambda: None, cards_fn: Optional[Callable[[], list]] = None,
-          skyrimnet_table: Callable[[], dict] = lambda: {}) -> DecisionHandles:
+          skyrimnet_table: Callable[[], dict] = lambda: {}, skyrimnet_decisions_use: Callable[[], dict] = lambda: {}) -> DecisionHandles:
     """`local_svc` is MultiProxy's `LocalModels` (it owns the llama.cpp engine this one uses). `store` is the shared kept-downloads store. `remotes` is the list of other devices
     (the Courier ones can run the decision model: `location`); `source_factory(spec)` says where a file this device doesn't have yet comes from (tests hand in a folder)."""
 
@@ -291,7 +310,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             await asyncio.sleep(0.5)
         exe = local_svc.engine_exe_current()
         if job.state != "done" or not exe:
-            raise de.DecisionError(502, (job.error or "The engine software didn't download.").replace("Press Download to", "Press Install to"))
+            raise de.DecisionError(502, (job.error or "Download failed · The engine software didn't download.").replace("Press Download to", "Press Install to"))
         return exe
 
     def engine_kind() -> str:
@@ -300,6 +319,8 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
     engine = engine or de.DecisionEngine(folder, store, settings, lambda: local_svc.engine_exe_current(), ensure_engine, engine_kind, redact=redact,
                                           gpu_choice_fn=gpu_choice_fn, **({"cards_fn": cards_fn} if cards_fn else {}))
     engine.cleanup_leftover()
+    if local_svc is not None:
+        local_svc.engine_users = [*getattr(local_svc, "engine_users", []), lambda: "decision model" if engine.uses_engine() else ""]          # (Uninstall of the engine is refused while it runs)
     remote_engine = dr.RemoteDecisionEngine(remotes, lambda: settings()["location"] if settings()["location"] != "this" else "", settings, log=lambda m: logger.warning(m)) if remotes is not None else None
     remote = dr.DecisionRemote(remotes, engine, store, this_pc, logger.info, source_factory, settings, local=local_svc) if remotes is not None else None
     handles = DecisionHandles(engine, settings, logger, remote_engine, remote)
@@ -326,7 +347,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
 
     def need_remote() -> dr.DecisionRemote:
         if remote is None:
-            raise de.DecisionError(404, "Other devices aren't available here.")
+            raise de.DecisionError(404, "Other devices unavailable · Other devices aren't available here.")
         return remote
 
     def where() -> str:
@@ -346,7 +367,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             return "this"
         match = next((r for r in courier_pcs() if r.id.lower() == name.lower()), None)
         if match is None:
-            raise de.DecisionError(404, "That device doesn't have the MultiProxy Courier installed.")
+            raise de.DecisionError(404, "Courier not installed · That device doesn't have MultiProxy Courier installed.")
         return match.id
 
     def read_card() -> dict:
@@ -381,6 +402,14 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         except Exception:
             return None
 
+    def own_decisions_line() -> Optional[str]:
+        """The grey line the Decisions tab shows when SkyrimNet's Decisions job goes to a provider of its own (skyrimnet_voice_use): the words, or None when it goes to MultiProxy or cannot be known."""
+        try:
+            got = skyrimnet_decisions_use() or {}
+            return skyrimnet_voice_use.own_decisions_words(got.get("provider")) if got.get("use") == "own" else None
+        except Exception:
+            return None
+
     def full_status() -> dict:
         s = settings()
         loc = where()
@@ -394,7 +423,7 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             pcs.append({"id": r.id, "name": r.label, "online": r.online is not False, "gpu": r.gpu, "ramGb": round(mem / 1024, 1) if mem else None, "decisions": rep.get("decisions"),
                         "lastKnown": last_known.get(r.id), "heard": bool(rep),          # (a device that has said nothing since MultiProxy started is not "older" and not "not installed": the page shows what it last said)
                         "hasDecisions": "decisions" in rep or not rep, "autostart": pc_autostart(r.id), "job": remote.jobs[r.id].to_json() if remote and r.id in remote.jobs else None})
-        return {**shown, "settings": s, "localName": LOCAL_NAME, "address": endpoint_address(main_port()), "models": models,
+        return {**shown, "settings": s, "localName": ORDER_NAME, "address": endpoint_address(main_port()), "models": models, "modelChosen": model_chosen(),
                 "typesafeKey": bool(has_typesafe_key()), "nanoKey": bool(has_nano_key()), "lastAnswer": handles.last_answer, "providers": provider_cards(),
                 "answerOrder": handles.order(None, bool(has_typesafe_key()), bool(has_nano_key())),
                 "providerLines": [handles.provider_lines[p.id] for p in dp.REGISTRY.values() if p.ask is not None and p.ready() and handles.provider_lines.get(p.id)],
@@ -403,12 +432,12 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                 "nanoLine": handles.nano_line if has_nano_key() else "", "typesafeLine": handles.typesafe_line if has_typesafe_key() else "", "nanoActive": handles.nano_active(bool(has_typesafe_key()), bool(has_nano_key())),
                 "providerName": PROVIDER_NAME, "apiKeyWord": API_KEY_WORD, "downloads": store.listing(), "location": loc, "pcs": pcs, "thisPc": this_pc_card(),
                 "thisEngine": engine.status() if loc != "this" else shown, "cloudKey": handles.cloud_choice(bool(has_typesafe_key()), bool(has_nano_key())) is not None,
-                "cloudOnlyWords": CLOUD_ONLY_WORDS, "skyrimnetName": skyrimnet_name(pcs)}
+                "cloudOnlyWords": CLOUD_ONLY_WORDS, "skyrimnetName": skyrimnet_name(pcs), "skyrimnetOwn": own_decisions_line(), "modelNote": model_note(loc, shown)}
 
     def provider_cards() -> list:
         """One entry per registered decision provider for the card's "Answer decisions with" list: its label, whether it can answer now, and its models with the one in use."""
         saved = settings()["decision_models"]
-        return [{"id": p.id, "choice": p.choice, "label": p.label, "ready": bool(p.ready()), "keyOk": bool(p.key_ok()), "models": list(p.models()), "model": dp.chosen_model(p, saved), "offReason": p.off_reason, "labels": dict(p.model_labels or {}), "local": bool(p.local)}
+        return [{"id": p.id, "choice": p.choice, "label": p.label, "ready": bool(p.ready()), "keyOk": bool(p.key_ok()), "models": list(p.models()), "model": dp.chosen_model(p, saved), "offReason": p.off_reason, "labels": dict(p.labels_fn() if p.labels_fn is not None else (p.model_labels or {})), "marks": dict(p.marks_fn() if p.marks_fn is not None else {}), "local": bool(p.local)}
                 for p in dp.REGISTRY.values()]
 
     async def move_to(target: str) -> tuple:
@@ -432,11 +461,11 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                 await need_remote().act(old, "stop")
         except Exception as e:
             logger.warning(f"Couldn't stop the decision model on {old} after moving decisions to {target}: {getattr(e, 'message', e)}")
-            warn = f"Couldn't stop the model on {'this PC' if old == 'this' else old}. Please stop it manually."
+            warn = f"Couldn't stop old model · Stop the model manually on {'this PC' if old == 'this' else old}."
         if target == "this":
             handles.stopped_by_player = False
             stopped_pcs.discard(old)
-            if engine.installed() and engine.state in ("stopped", "died", "error"):
+            if engine.installed() and engine.state in ("stopped", "died", "error") and not manual_start.is_on(load_cfg()):
                 try:
                     asyncio.get_running_loop().create_task(engine.start())
                 except RuntimeError:
@@ -470,10 +499,23 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                 return await asyncio.to_thread(engine.fit_check)
             info = await need_remote().describe(target)
             if info.get("fit") is None:
-                raise de.DecisionError(502, info.get("fitError") or f"{target} didn't answer.")
+                raise de.DecisionError(502, info.get("fitError") or f"Can't reach {target} · `{target}` didn't answer.")
             return info["fit"]["fit"]
         except Exception as e:
             return err(e)
+
+    def model_chosen() -> bool:
+        """The person has picked a model (on the Model box or in the list before Set it up): it is written down, even when it is the usual one."""
+        cur = load_cfg().get("decisions")
+        return isinstance(cur, dict) and cur.get("model") in de.MODELS
+
+    def save_model(key: str) -> None:
+        cfg = load_cfg()
+        cur = dict(cfg.get("decisions") or {})
+        if cur.get("model") != key:
+            cur["model"] = key
+            cfg["decisions"] = cur
+            save_cfg(cfg)
 
     async def recommended_model(target: str) -> str:
         """The model "Set it up" installs on a device (the Decisions tab's one click): Kev-4B, or Laya when that device's graphics card is known and under 4 GB.
@@ -502,20 +544,12 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                 raise de.DecisionError(409, CLOUD_ONLY_WORDS["refused"])
             target = pick_pc(data.get("pc"))
             runner_only = bool(data.get("runnerOnly"))          # "Get the runner": only the runner software, the model's files stay as they are
-            if data.get("recommended") and not runner_only:
+            if data.get("model") in engine.models and not runner_only:        # the model the person picked (the list on the row, or the Models tab's Add for a kept model): it is installed and stays chosen
+                save_model(data["model"])
+            elif data.get("recommended") and not runner_only and not model_chosen():       # only a person who never chose gets the recommended one; a choice is never replaced
                 pick = await recommended_model(target)
                 if pick != settings()["model"]:
-                    cfg = load_cfg()
-                    cur = dict(cfg.get("decisions") or {})
-                    cur["model"] = pick
-                    cfg["decisions"] = cur
-                    save_cfg(cfg)
-            if data.get("model") in engine.models and not runner_only and not data.get("recommended") and data["model"] != settings()["model"]:      # the Models tab's Add for a kept model
-                cfg = load_cfg()
-                cur = dict(cfg.get("decisions") or {})
-                cur["model"] = data["model"]
-                cfg["decisions"] = cur
-                save_cfg(cfg)
+                    save_model(pick)
             if target == "this":
                 job = engine.start_runner_install() if runner_only else engine.start_install()
             else:
@@ -640,28 +674,28 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                                  ("answerFirst", "answer_first", lambda v: v in answer_first_choices())):
             if key in data:
                 if not ok(data[key]):
-                    return JSONResponse({"detail": f"That isn't a choice for {key}."}, status_code=400)
+                    return JSONResponse({"detail": f"Invalid setting choice · That isn't a valid choice for `{key}`."}, status_code=400)
                 new[cfg_key] = data[key]
         if "limitSeconds" in data:
             try:
                 v = float(data["limitSeconds"] or 0)
             except (TypeError, ValueError):
-                return JSONResponse({"detail": "Enter a number of seconds."}, status_code=400)
+                return JSONResponse({"detail": "Number needed · Enter a number of seconds."}, status_code=400)
             if v < 0 or (0 < v < de.ASSUMED_LIMIT_FLOOR):
-                return JSONResponse({"detail": f"Enter {de.ASSUMED_LIMIT_FLOOR:g} seconds or more, or 0 for the default."}, status_code=400)
+                return JSONResponse({"detail": f"Number too small · Enter {de.ASSUMED_LIMIT_FLOOR:g} seconds or more, or 0 for the default."}, status_code=400)
             new["limit_seconds"] = v
         if "paidLimitSeconds" in data:
             try:
                 v = float(data["paidLimitSeconds"])
             except (TypeError, ValueError):
-                return JSONResponse({"detail": "Enter a number of seconds from 2 to 9."}, status_code=400)
+                return JSONResponse({"detail": "Number out of range · Enter a number of seconds from 2 to 9."}, status_code=400)
             if not 2.0 <= v <= 9.0:
-                return JSONResponse({"detail": "Enter a number of seconds from 2 to 9."}, status_code=400)
+                return JSONResponse({"detail": "Number out of range · Enter a number of seconds from 2 to 9."}, status_code=400)
             new["paid_limit_seconds"] = v
         if "decisionOrder" in data:         # the list on the Quick decisions card, dragged into the player's own order
             wanted = data["decisionOrder"]
             if not isinstance(wanted, list) or not wanted or any(str(x) not in service_ids() for x in wanted):
-                return JSONResponse({"detail": "That isn't a list of the services that answer decisions."}, status_code=400)
+                return JSONResponse({"detail": "Invalid service list · That isn't a valid list of decision services."}, status_code=400)
             new["decision_order"] = clean_order(wanted, cur["answer_first"])
         if "askWhenUnsure" in data:
             new["ask_when_unsure"] = bool(data["askWhenUnsure"])
@@ -669,15 +703,16 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
             try:
                 v = float(data["surePercent"])
             except (TypeError, ValueError):
-                return JSONResponse({"detail": "Please type a number from 10 to 95."}, status_code=400)
+                return JSONResponse({"detail": "Number out of range · Enter a number from 10 to 95."}, status_code=400)
             if not 10 <= v <= 95:
-                return JSONResponse({"detail": "Please type a number from 10 to 95."}, status_code=400)
+                return JSONResponse({"detail": "Number out of range · Enter a number from 10 to 95."}, status_code=400)
             new["sure_percent"] = int(round(v))
         if "decisionModel" in data:
             pick = data["decisionModel"] if isinstance(data["decisionModel"], dict) else {}
             prov = dp.REGISTRY.get(str(pick.get("provider") or ""))
-            if prov is None or str(pick.get("model") or "") not in prov.models():
-                return JSONResponse({"detail": "That device doesn't have this decision model."}, status_code=400)
+            typed_ok = prov is not None and prov.id == "nano" and bool(NANO_TYPED_ID.fullmatch(str(pick.get("model") or "")))        # Nano-GPT only: a model id typed by hand, sent as typed
+            if prov is None or (str(pick.get("model") or "") not in prov.models() and not typed_ok):
+                return JSONResponse({"detail": "Model not found · That device doesn't have this decision model."}, status_code=400)
             new["decision_models"] = {**cur.get("decision_models", {}), prov.id: str(pick["model"])}
         if "autostart" in data:
             new["autostart"] = bool(data["autostart"])
@@ -720,6 +755,8 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         cfg = load_cfg()
         stored = dict(cfg.get("decisions") or {}) if isinstance(cfg.get("decisions"), dict) else {}
         stored.update({k: v for k, v in new.items() if v != cur.get(k)})        # only what the player changed is written: a setting never touched keeps reading as its default
+        if "model" in data:
+            stored["model"] = new["model"]          # (except the model: picking even the usual one is a choice, and Set it up then never swaps it for the recommended one)
         cfg["decisions"] = stored
         save_cfg(cfg)
         loc = where()
@@ -743,10 +780,98 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
                         logger.warning(f"Cloud only: couldn't stop the decision model on {r.label}: {local_models.clean_text(getattr(e, 'message', e), 200)}")
             logger.info("Cloud only is on: no local decision model will be started")
         running = engine.state in ("ready", "starting", "getting_ready") if loc == "this" else remote_engine.state in ("ready", "starting", "getting_ready")
-        restart = running and (new["model"] != cur["model"] or new["run_on"] != cur["run_on"])
-        return {"settings": settings(), "restartNeeded": restart, "cloudOnlySwitched": switched}
+        changed = new["model"] != cur["model"] or new["run_on"] != cur["run_on"]
+        restart = running and changed
+        if restart:      # restarted for the player only when the model now chosen is installed where it runs (a model that isn't there answers "isn't installed yet" and the restart would only fail)
+            try:
+                restart = bool(handles.engine.installed(new["model"]) if loc == "this" else remote_engine.installed(new["model"]))
+            except Exception:
+                restart = False
+        if "model" in data and new["model"] != cur["model"]:
+            changed_to[loc] = new["model"]
+        auto_started = False
+        if restart and not handles.cloud_only():
+            if loc not in auto_busy:
+                auto[loc] = {"state": "restarting", "to": new["model"], "reason": ""}          # the page says so at once, before the restart has begun
+            asyncio.get_running_loop().create_task(restart_for_change(loc))          # right after the setting was sent: the page shows "Restarting..." and the engine is back in a few seconds
+            auto_started = True
+        return {"settings": settings(), "restartNeeded": restart and not auto_started, "restarting": auto_started, "cloudOnlySwitched": switched}
+
+    # ---- changing the model restarts a running engine for the player (2026-11-22) ----
+    auto: dict = {}                   # {device: {"state": "restarting" | "failed", "to": model key, "reason": str}} the restart MultiProxy did by itself after a change
+    auto_busy: set = set()            # devices with a restart under way (a second quick change never starts another beside it)
+    auto_again: set = set()           # devices that were changed again while that restart ran: checked once more when it is done
+    changed_to: dict = {}             # {device: model key} what the player last chose there (the "takes effect next time it starts" line)
+
+    def running_model_of(loc: str) -> Optional[str]:
+        """The decision model the engine on that device is RUNNING (what it loaded), or None when it is not running or the device does not say."""
+        st = engine.status() if loc == "this" else remote_engine.status()
+        return st.get("runningModel") if st.get("state") in ("ready", "getting_ready", "starting") else None
+
+    def is_running(loc: str) -> bool:
+        st = engine.status() if loc == "this" else remote_engine.status()
+        return st.get("state") in ("ready", "getting_ready", "starting")
+
+    async def restart_for_change(loc: str) -> None:
+        """Restart the engine on `loc` so it uses the model now chosen. One at a time per device: a change made while it restarts is checked when it is back (restart again only if the
+        model it is running still is not the one chosen). Decisions that arrive meanwhile fall through to the next answerer, as for any busy engine."""
+        if loc in auto_busy:
+            auto_again.add(loc)
+            return
+        auto_busy.add(loc)
+        try:
+            while True:
+                auto_again.discard(loc)
+                want = settings()["model"]
+                auto[loc] = {"state": "restarting", "to": want, "reason": ""}
+                try:
+                    if loc == "this":
+                        handles.stopped_by_player = False
+                        await engine.restart()
+                    else:
+                        stopped_pcs.discard(loc)
+                        await need_remote().act(loc, "restart")
+                except Exception as e:
+                    auto[loc] = {"state": "failed", "to": want, "reason": str(getattr(e, "message", None) or str(e) or e.__class__.__name__)[:200]}
+                    return
+                auto.pop(loc, None)
+                if loc in auto_again and running_model_of(loc) not in (None, settings()["model"]):
+                    continue                 # changed again meanwhile and it came back on the wrong model: once more
+                return
+        finally:
+            auto_busy.discard(loc)
+
+    def model_note(loc: str, shown: dict) -> Optional[dict]:
+        """What the page says under the Model box about the model RUNNING versus the model CHOSEN on the device in use. None when they agree (the green state is silence)."""
+        chosen = settings()["model"]
+        label = lambda k: de.MODELS[k].label if k in de.MODELS else (k or "the decision model")
+        where_name = this_pc() if loc == "this" else (next((r.label for r in courier_pcs() if r.id == loc), loc))
+        a = auto.get(loc)
+        if a and a["state"] == "restarting":
+            return {"kind": "restarting", "pc": where_name, "to": label(a["to"]), "words": f"Switching model · Restarting the decision model on `{where_name}` to use `{label(a['to'])}`…"}
+        if a and a["state"] == "failed":
+            return {"kind": "failed", "pc": where_name, "to": label(a["to"]), "reason": a["reason"], "words": f"Couldn't switch model · `{where_name}` couldn't restart with `{label(a['to'])}`: {str(a['reason']).rstrip('.')}. Still using the previous model."}
+        state = shown.get("state")
+        if state == "unreachable":
+            known = shown.get("model")
+            if known and known != chosen:
+                return {"kind": "offline", "pc": where_name, "to": label(chosen), "words": f"{where_name} is offline. It will use {label(chosen)} the next time it starts."}
+            return None
+        running = shown.get("runningModel")
+        if state in ("ready", "getting_ready", "starting") and running and running != chosen:
+            try:
+                have = bool(engine.installed(chosen) if loc == "this" else remote_engine.installed(chosen))
+            except Exception:
+                have = False
+            if not have:
+                return {"kind": "notInstalled", "pc": where_name, "running": label(running), "to": label(chosen), "words": f"Model not installed · Until `{label(chosen)}` is installed, `{where_name}` keeps answering with `{label(running)}`."}
+            return {"kind": "stillRunning", "pc": where_name, "running": label(running), "to": label(chosen), "words": f"{where_name} is still running {label(running)}. It will use {label(chosen)} after a restart."}
+        if state in ("stopped", "died", "error") and changed_to.get(loc) == chosen:
+            return {"kind": "nextStart", "pc": where_name, "to": label(chosen), "words": f"This takes effect next time it starts."}
+        return None
 
     stopped_pcs: set = set()          # devices whose decision model the player stopped since MultiProxy started
+    manual_logged_pcs: set = set()    # devices already named once in the log for "Start local models myself"
 
     def pc_autostart(pc: str) -> bool:
         raw = load_cfg().get("decision_autostart_pcs")
@@ -760,11 +885,22 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
         if (handles.cloud_only() or not pc_autostart(r.id) or str(where()).lower() != r.id.lower() or r.id in stopped_pcs or not d.get("installed")
                 or d.get("state") in ("ready", "starting", "getting_ready", "installing")):
             return
+        if manual_start.is_on(load_cfg()):          # "Start local models myself": nothing starts by itself on any device (read live)
+            if r.id not in manual_logged_pcs:
+                manual_logged_pcs.add(r.id)
+                logger.info(f"Start local models myself is on: not starting the engines on {r.label}")
+            return
+        rs = courier_restarts.of(remotes)
+        if rs is not None and rs.hold(r.id, "decisions", "decision model"):          # (its Courier is updating: started when the update ends, never lost to the restart)
+            return
         logger.info(f"Starting the decision model on {r.label} automatically")
         try:
             await need_remote().act(r.id, "start")
         except Exception as e:
             logger.warning(f"The decision model didn't start on {r.label} by itself: {local_models.clean_text(getattr(e, 'message', e.__class__.__name__), 200)}")
+            return
+        if rs is not None:
+            rs.watch(r, "decisions", "decision model")
 
     def on_online(r) -> None:
         if r.kind != "courier":
@@ -776,12 +912,57 @@ def setup(app: FastAPI, load_cfg: Callable[[], dict], save_cfg: Callable[[dict],
     if remotes is not None:
         remotes.online_hooks.append(on_online)
 
+    def restart_read(rep: dict) -> dict:          # after a Courier update the decision model that ran there starts again (courier_restarts.py)
+        d = rep.get("decisions") or {}
+        return {"decisions": ("decision model", d.get("state"), None)} if d.get("installed") else {}
+
+    async def restart_start(r, key, arg) -> None:
+        stopped_pcs.discard(r.id)
+        await need_remote().act(r.id, "start")
+    _rs = courier_restarts.of(remotes)
+    if _rs is not None:
+        _rs.register("decisions", restart_read, restart_start)
+
     async def autostart() -> None:
-        if settings()["autostart"] and not settings()["cloud_only"] and where() == "this" and handles.engine.installed():
+        if settings()["autostart"] and not settings()["cloud_only"] and where() == "this" and handles.engine.installed() and not manual_start.is_on(load_cfg()):
             handles.last_auto_start = time.time()
             try:
                 await handles.engine.start()
             except de.DecisionError as e:
                 logger.warning(f"The local decision model didn't start with MultiProxy: {e.message}")
     handles.autostart = autostart
+    handles.manual_start = lambda: manual_start.is_on(load_cfg())
     return handles
+
+
+# ---- the first choice, for the Quick switch card (2026-11-22) ------------------------------------------------------------------------------------------------------
+# The Quick switch card shows and sets the FIRST answerer of decisions through the same saved settings the Quick decisions card writes (`decision_order`, `decision_models`,
+# the local `model`): these two helpers only say what the first one is and what the settings become when another is first. Nothing here keeps a second copy.
+
+def first_choice(settings: dict) -> dict:
+    """{"service": the first step of the order, "model": the model saved for it ('' when it has none), "order": the whole order}."""
+    order = list(settings.get("decision_order") or service_ids())
+    first = order[0] if order else "local"
+    model = settings.get("model") if first == "local" else (settings.get("decision_models") or {}).get(first, "")
+    return {"service": first, "model": str(model or ""), "order": order}
+
+
+def with_first_choice(settings: dict, service: str, model: str) -> dict:
+    """The Decisions settings with `service` answering first and `model` as its model (a decision model of that service). Raises ValueError with a plain line when that is not a
+    choice. Other steps keep their place and their saved models."""
+    if service not in service_ids():
+        raise ValueError("Invalid decision service · That service doesn't answer decisions.")
+    new = dict(settings)
+    new["decision_order"] = clean_order([service] + [s for s in settings.get("decision_order") or [] if s != service], settings.get("answer_first", "local"))
+    if service == "local":
+        if model and model not in de.MODELS:
+            raise ValueError("Model not found · That device doesn't have this decision model.")
+        if model:
+            new["model"] = model
+    elif model:
+        prov = dp.REGISTRY.get(service)
+        typed_ok = prov is not None and prov.id == "nano" and bool(NANO_TYPED_ID.fullmatch(model))
+        if prov is None or (model not in prov.models() and not typed_ok):
+            raise ValueError("Model not available · That service doesn't have this decision model.")
+        new["decision_models"] = {**(settings.get("decision_models") or {}), prov.id: model}
+    return new

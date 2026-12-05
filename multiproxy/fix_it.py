@@ -19,29 +19,32 @@ CHECK_TIMEOUT_S = 8.0     # a check that takes longer is dropped for this run (t
 
 LINES = {
     "all_well": "No problems found.",
-    "port_main_title": "Another program is using port {port}",
-    "port_main_detail": "SkyrimNet might not be able to reach MultiProxy. {who} Close it, or change SkyrimNet's address.",
-    "port_claude_title": "Another program is using port {port}",
-    "port_claude_detail": "Claude cannot sign in through MultiProxy. {who} Close it, then restart MultiProxy.",
+    # A title is one warning line, "Lead-in · details" (steps_ui.mpWarn; `values` are chips); a detail is the line under it (Gemini's words, 2026-12-04).
+    "port_main_title": "Port in use · Another program is using port `{port}`.",
+    "port_main_detail": "{who} Close it, or change SkyrimNet's address.",
+    "port_claude_title": "Port in use · Another program is using port `{port}`.",
+    "port_claude_detail": "Claude can't sign in · Port conflict blocks sign-in. {who} Close it, then restart MultiProxy.",
     "port_who_named": "It is {name}.",
     "port_who_unknown": "Windows did not say which program it is.",
-    "pc_title": "{name} cannot be reached",
-    "pc_detail_default": "MultiProxy gets no answer from it.",
-    "engine_title": "The model engine is too old for the decision model",
-    "engine_detail": "Update it now.",
-    "claude_title": "Claude Code is out of date",
-    "claude_detail": "Update it, then sign in again.",
+    "port_main_named": "{name} may block SkyrimNet from reaching MultiProxy.",
+    "port_main_unknown": "Another program (not named by Windows) may block SkyrimNet.",
+    "pc_title": "Can't reach {name}",
+    "pc_detail_default": "MultiProxy isn't getting an answer from it.",
+    "engine_title": "Model engine too old · The model engine is too old to run the decision model.",
+    "engine_detail": "Update it now",
+    "claude_title": "Claude Code out of date · Claude Code needs an update.",
+    "claude_detail": "Update Claude Code, then sign in again.",
 }
 
 PC_STEPS = (
-    "Check that {name} is switched on and awake.",
-    "Check that MultiProxy Courier is running on {name}.",
-    "Check that both PCs are on the same home network (guest Wi-Fi will not work).",
-    "On a Windows PC: open Windows Security, then Firewall & network protection, then Allow an app through firewall. Tick Private for MultiProxy Courier.",
+    "Make sure `{name}` is on and awake.",
+    "Check that MultiProxy Courier is running on `{name}`.",
+    "Confirm both PCs are on the same home network (not guest Wi-Fi).",
+    "On Windows: open Windows Security → Firewall & network protection → Allow an app through firewall, and tick Private for MultiProxy Courier.",
 )
 CLAUDE_STEPS = (
     "Close Claude Code.",
-    "Open a terminal and run: `claude update`",
+    "Open a terminal and run `claude update`.",
     "Sign in to Claude Code again.",
 )
 ENGINE_UPDATE_URL = "/config/local-models/engine/update"
@@ -58,10 +61,11 @@ class Context:
     pcs: Callable[[], list] = lambda: []                       # [{"name", "kind", "online", "error", "codeChanged"}]
     engine: Callable[[], Any] = lambda: None                   # (may be async) {"old": bool, "canUpdate": bool} when the decision model is installed here, else None
     claude_too_old: Callable[[], bool] = lambda: False
+    status_warnings: Callable[[], Any] = lambda: []           # (may be async) the warnings Overview's status box shows right now: [{"key", "line", "mod"?, "go"?}]
 
 
-def finding(key: str, title: str, detail: str = "", steps=None, action: Optional[dict] = None) -> dict:
-    return {"key": key, "title": title, "detail": detail, "steps": list(steps) if steps else None, "action": action}
+def finding(key: str, title: str, detail: str = "", steps=None, action: Optional[dict] = None, **extra) -> dict:
+    return {"key": key, "title": title, "detail": detail, "steps": list(steps) if steps else None, "action": action, **{k: v for k, v in extra.items() if v}}
 
 
 # ---- the checks ----
@@ -73,7 +77,10 @@ def check_ports(ctx: Context) -> list:
         if not others:
             continue
         name = ctx.process_name(others[0])
-        who = LINES["port_who_named"].format(name=name) if name else LINES["port_who_unknown"]
+        if kind == "main":          # (Gemini, 2026-12-04: the program's name leads the sentence)
+            who = LINES["port_main_named"].format(name=name) if name else LINES["port_main_unknown"]
+        else:
+            who = LINES["port_who_named"].format(name=name) if name else LINES["port_who_unknown"]
         out.append(finding(f"port-{port}", LINES[f"port_{kind}_title"].format(port=port), LINES[f"port_{kind}_detail"].format(port=port, who=who)))
     return out
 
@@ -103,6 +110,15 @@ def check_claude(ctx: Context) -> list:
     return [finding("claude-old", LINES["claude_title"], LINES["claude_detail"], steps=CLAUDE_STEPS)] if ctx.claude_too_old() else []
 
 
+async def check_status_box(ctx: Context) -> list:
+    """What Overview's status box already warns about (the Skyrim mod, the preset flag, the voice way): the same words, and the same button (`mod`: its Open) or link (`go`),
+    so Check everything never says "No problems found." beside a warning (director, 2026-12-04)."""
+    w = ctx.status_warnings()
+    if inspect.isawaitable(w):
+        w = await w
+    return [finding(f"status-{x['key']}", x["line"], mod=x.get("mod"), go=x.get("go")) for x in (w or []) if x.get("line")]
+
+
 @dataclass(frozen=True)
 class Check:
     key: str
@@ -110,6 +126,7 @@ class Check:
 
 
 REGISTRY = [
+    Check("status", check_status_box),
     Check("ports", check_ports),
     Check("pcs", check_pcs),
     Check("engine", check_engine),

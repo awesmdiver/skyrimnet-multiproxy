@@ -93,7 +93,7 @@ async def post(proxy_module, model, extra=None, stream=False):
 
 STRICT = {   # provider -> (model the request names, base-URL attribute, key attribute, the fields its real API knows, error style)
     "gemini": ("gemini/gemini-3.8-flash", "GEMINI_BASE_URL", "gemini_api_key", {"temperature", "top_p", "n", "stream", "stream_options", "stop", "max_tokens", "response_format", "tools", "tool_choice", "reasoning_effort"}, "gemini"),
-    "openai": ("openai/gpt-5.5", "OPENAI_BASE_URL", "openai_api_key", {"temperature", "top_p", "stream", "max_completion_tokens", "response_format", "reasoning_effort", "seed"}, "openai"),
+    "openai": ("openai/gpt-5.5", "OPENAI_BASE_URL", "openai_api_key", {"temperature", "top_p", "stream", "stream_options", "max_completion_tokens", "response_format", "reasoning_effort", "seed"}, "openai"),
     "glm": ("glmzai/glm-5.3", "GLM_BASE_URL", "glm_api_key", {"temperature", "top_p", "stream", "max_tokens", "thinking", "reasoning_effort", "do_sample", "stop"}, "gemini"),
 }
 TOLERANT = {   # these keep players' own settings (min_p...) but never get another API's fields
@@ -171,7 +171,7 @@ async def test_ollama_lm_studio_and_another_pc_get_everything_but_openrouters_fi
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("style", ["gemini", "openai", "pydantic"])
 async def test_a_400_naming_unknown_fields_is_retried_once_without_them_and_remembered(proxy_module, monkeypatch, style, stream):
-    srv = await StrictServer({"temperature", "stream", "max_tokens"}, style).start()          # DeepSeek here: a tolerant path that meets a strict server
+    srv = await StrictServer({"temperature", "stream", "stream_options", "max_tokens"}, style).start()          # DeepSeek here: a tolerant path that meets a strict server
     monkeypatch.setattr(proxy_module, "DEEPSEEK_BASE_URL", srv.base)
     monkeypatch.setattr(proxy_module, "deepseek_api_key", "k")
     try:

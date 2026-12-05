@@ -7,7 +7,9 @@ program's own folder**:
   * `confine` resolves the real path and refuses anything that is not strictly inside its root (so never a drive root), a folder that is (or holds) one the Courier
     must keep (its own folder, the models folder), or a link (symbolic link or junction) as the program folder itself;
   * `remove_tree` never follows a link it finds inside: it removes the link and leaves what it pointed at;
-  * a file that is locked (Windows) is retried briefly; whatever could not go is returned so the caller can say so plainly and leave the rest.
+  * before anything is deleted, every file is checked (`files_in_use`): one that another program has open (on Windows: it can't be opened alone) stops the whole
+    removal and nothing is deleted (2026-12-03: an engine uninstall on a device whose decision model ran on it removed 13 files short of the whole engine);
+  * a file that is locked anyway after that check (it was opened in between) is retried briefly; whatever could not go is returned so the caller can say so plainly.
 """
 import os
 import stat
@@ -16,7 +18,8 @@ from pathlib import Path
 from typing import Iterable
 
 REPARSE_POINT = 0x400                  # Windows: a junction, a symbolic link or any other re-parse point (st_file_attributes)
-LEFT_LINE = "MultiProxy removed what it could from <PC>, but {n} {files} in use. Close what is using {them} and try again."
+LEFT_LINE = "Some files still in use · Removed what it could from `<PC>`, but {n} {files} in use. Close what uses {them} and try again."
+IN_USE_LINE = "Files still in use · Nothing removed from `<PC>`: {n} {files} in use. Close what uses {them} and try again."
 
 
 class UninstallError(Exception):
@@ -48,7 +51,7 @@ def _under(child: str, parent: str) -> bool:
 def confine(root, target, protected: Iterable = ()) -> Path:
     """The real path of `target`, or an UninstallError (nothing is deleted) when it is not safe to remove: it must lie strictly inside `root`, `target` must not
     be a drive root or a link, and it must be neither a `protected` folder nor one that holds one."""
-    refused = UninstallError(400, "MultiProxy can't remove that.")
+    refused = UninstallError(400, "Can't remove that · MultiProxy can't remove that item.")
     r, t = _norm(root), _norm(target)
     if Path(t).parent == Path(t):
         raise refused                                         # a drive root (or "/") is never something to delete
@@ -124,14 +127,61 @@ def remove_tree(path, tries: int = 4, wait: float = 0.4) -> tuple:
     return freed, left
 
 
+def in_use(path) -> bool:
+    """Another program has this file open, so it could not be deleted now. Windows: it can't be opened with no sharing at all (a running program, a loaded library and
+    a file any program holds open all refuse). Elsewhere an open file can still be deleted, so nothing counts as in use."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    DELETE, OPEN_EXISTING, OPEN_REPARSE_POINT = 0x00010000, 3, 0x00200000
+    h = k32.CreateFileW(str(path), DELETE, 0, None, OPEN_EXISTING, OPEN_REPARSE_POINT, None)
+    if h is None or h == wintypes.HANDLE(-1).value:
+        return ctypes.get_last_error() in (32, 33)          # sharing or lock violation: someone has it open (a file that went away meanwhile is not in use)
+    k32.CloseHandle(h)
+    return False
+
+
+def files_in_use(path) -> list:
+    """Every file under `path` that another program has open (links are not followed, and a link itself never counts)."""
+    busy, stack = [], [str(path)]
+    while stack:
+        d = stack.pop()
+        try:
+            entries = list(os.scandir(d))
+        except OSError:
+            continue
+        for e in entries:
+            if is_link(e.path):
+                continue
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    stack.append(e.path)
+                elif in_use(e.path):
+                    busy.append(e.path)
+            except OSError:
+                pass
+    return busy
+
+
+def _count_line(line: str, n: int) -> str:
+    return line.format(n=n, files="file is" if n == 1 else "files are", them="it" if n == 1 else "them")
+
+
 def remove_program(root, target, protected: Iterable = (), tries: int = 4, wait: float = 0.4) -> int:
-    """Remove the program folder `target` (inside `root`) and return the bytes freed. Raises UninstallError: a refused path deletes nothing; a file that would not
-    go says how many are left (the rest was removed)."""
+    """Remove the program folder `target` (inside `root`) and return the bytes freed. Raises UninstallError: a refused path deletes nothing; a file another program
+    has open deletes nothing either (all or nothing: `files_in_use` is asked first); a file locked in between says how many are left."""
     real = confine(root, target, protected)
+    busy = files_in_use(real) if os.path.lexists(str(real)) else []
+    if busy:
+        raise UninstallError(409, _count_line(IN_USE_LINE, len(busy)))
     freed, left = remove_tree(real, tries, wait)
     if left:
-        n = len(left)
-        raise UninstallError(500, LEFT_LINE.format(n=n, files="file is" if n == 1 else "files are", them="it" if n == 1 else "them"))
+        raise UninstallError(500, _count_line(LEFT_LINE, len(left)))
     return freed
 
 

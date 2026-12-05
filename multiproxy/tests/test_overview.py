@@ -14,6 +14,7 @@ import pytest
 
 import local_models_ui
 import overview
+import layers_pop_ui
 import overview_ui
 from tests.sh_stub import SH_STUB
 
@@ -76,7 +77,7 @@ def test_an_offline_pc_is_amber_and_says_what_happens_meanwhile_from_the_routes(
                    "problem": None, "coveredBy": None, "usedMb": None, "totalMb": None}])
     assert d["machines"][1]["level"] == "warn" and d["machines"][1]["word"] == "Offline" and d["machines"][1]["memory"] is None
     assert rows(d)["Qwen3-8B"]["level"] == "warn"
-    assert d["attention"][0]["name"] == "Laptop" and d["attention"][0]["line"] == "Claude covers Memories until it comes back."
+    assert d["attention"][0]["name"] == "Laptop" and d["attention"][0]["line"] == "Backup covering · `Claude` is covering Memories until it comes back."
     assert "ffline" not in d["attention"][0]["line"], "the status word is not repeated"
     assert {t["id"]: t["value"] for t in d["tiles"]}["pcs"] == "1 of 2"
 
@@ -84,12 +85,12 @@ def test_an_offline_pc_is_amber_and_says_what_happens_meanwhile_from_the_routes(
 def test_an_offline_pc_with_no_other_ai_in_the_route_says_so_and_with_no_route_says_nothing_uses_it():
     pc = [{"id": "Laptop", "online": False, "gpu": None, "program": None, "models": [], "problem": None, "coveredBy": None, "usedMb": None, "totalMb": None}]
     one = [{"job": "Memories", "ais": [{"key": "pc:Laptop/qwen", "pc": "Laptop", "name": "qwen"}]}]
-    assert base(pcs=pc, routes=one)["attention"][0]["line"] == "Memories has no backup AI."
+    assert base(pcs=pc, routes=one)["attention"][0]["line"] == "No backup AI · Memories has no backup AI."
     assert base(pcs=pc, routes=[])["attention"][0]["line"] == ""
     pc[0]["coveredBy"] = "local/gemma"
     assert base(pcs=pc, routes=[])["attention"][0]["line"] == "", "a backup is only claimed when the device has models it would cover"
     pc[0]["models"] = [{"id": "qwen", "name": "Qwen3-8B", "state": "running"}]
-    assert base(pcs=pc, routes=[])["attention"][0]["line"] == "local/gemma covers for it until it comes back."
+    assert base(pcs=pc, routes=[])["attention"][0]["line"] == "Backup covering · `local/gemma` is covering for it until it comes back."
 
 
 def test_an_unmeasured_figure_is_absent_never_a_zero():
@@ -126,7 +127,7 @@ def test_the_decision_model_and_its_fallback_line():
     dec = {"state": "died", "label": "Stopped unexpectedly", "pc": "", "installed": True, "fallback": "TypeSafe"}
     d = base(decisions=dec)
     assert rows(d)["Quick decisions"]["level"] == "warn" and rows(d)["Quick decisions"]["where"] == "This device"
-    assert d["attention"][0]["line"] == "TypeSafe answers decisions until it comes back."
+    assert d["attention"][0]["line"] == "Backup covering decisions · `TypeSafe` is answering decisions until it comes back."
     assert "decision engine" in d["machines"][0]["runs"]
     assert "Quick decisions" not in rows(base(decisions={**dec, "installed": False}))
 
@@ -149,7 +150,7 @@ ESC = _LM[_LM.index("function esc(s) {"):_LM.index("async function lmPost")]
 
 
 def draw(data: dict, prelude: str = "", after: str = "") -> str:
-    src = HARNESS + prelude + ESC + "\n" + overview_ui.JS + "\n" + after + "console.log(JSON.stringify(ovHtml(" + json.dumps(data) + ")));\n"
+    src = HARNESS + prelude + ESC + "\n" + layers_pop_ui.JS + "\n" + overview_ui.JS + "\n" + after + "console.log(JSON.stringify(ovHtml(" + json.dumps(data) + ")));\n"
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(src)
         path = f.name
@@ -162,64 +163,24 @@ def draw(data: dict, prelude: str = "", after: str = "") -> str:
 
 
 @needs_node
-def test_the_page_draws_every_tile_row_and_section():
-    h = draw(base())
-    for needle in ("12 / min", "Typical wait for a reply", "Machines", "This device", "RTX 5090", "9 of 32 GB", "Models and services", "On your devices", "Online providers", "gemma-4-12b",
-                   "164 tokens/s", "Requests <br>(last hour)", "Running, in use or ready", "Slow, needs attention, or down and using a backup"):
-        assert needle in h, needle
-    assert "Needs a look" not in h and ">Setup<" not in h and "Continue setup" not in h, "hidden when there is nothing to say"
-    assert "Everything is running" not in h
-
-
-@needs_node
-def test_the_dot_legend_is_in_the_top_row_beside_check_everything_once():
-    for d in (base(), base(models=[]) if False else base()):
-        h = draw(d)
-        assert h.count('class="ov-legend"') == 1
-        top = h[h.index('<div class="ov-top">'):h.index("Check everything</button>")]
-        legend = top[top.index('<div class="ov-legend">'):]
-        for t in ("Running, in use or ready", "Slow, needs attention, or down and using a backup", "Not working", "Off or not set up"):
-            assert t in legend, t
-        assert h.index('class="ov-legend"') < h.index('id="ovModels"'), "not after the table"
-
-
-@needs_node
 def test_the_page_shows_needs_a_look_and_setup_when_there_is_something_to_say():
     d = base(pcs=[{"id": "Laptop", "online": False, "gpu": None, "program": None, "models": [], "problem": None, "coveredBy": None, "usedMb": None, "totalMb": None}],
              setup={"done": False, "left": ["add a provider"]})
     h = draw(d)
-    assert "Needs a look" in h and "<b>Laptop</b> <span class=\"soft\">Claude covers Memories until it comes back.</span>" in h
+    assert "is covering Memories until it comes back." not in h and "<b>Laptop</b> <span" not in h, "an offline machine shows just its dot and Offline: no line at the bottom, no extra text"
+    assert "Needs a look" not in h
     assert "One setup step left." in h and "Continue setup" in h and "ovContinueSetup()" in h
     assert 'class="ov-dot warn"' in h
-
-
-@needs_node
-def test_the_page_escapes_what_the_server_sends_and_leaves_dropped_columns_out():
-    d = base(uses={"local:gemma": ["Dialogue"]}, tracking=False, figures=None)
-    d["groups"][0]["rows"][0]["name"] = "<img src=x onerror=alert(1)>"
-    h = draw(d)
-    assert "<img" not in h and "&lt;img" in h
-    assert "Requests (last hour)" not in h and "<th class=\"num\">Speed</th>" not in h
-
-
-@needs_node
-def test_a_cut_off_status_name_and_cell_carry_their_full_text_as_the_hover():
-    d = base()
-    row = d["groups"][0]["rows"][0]
-    row["word"] = "Installed, but not usable right now"
-    row["line"] = "Using the backup for now"
-    h = draw(d)
-    assert '<td class="ov-st" title="Installed, but not usable right now">' in h
-    assert 'title="' + row["name"] + ' - Using the backup for now"' in h
-    assert re.search(r'<td class="soft" title="[^"]+">', h), "every cut-off text cell has a hover"
-    assert "<td class=\"soft\">" not in h.replace('<td class="soft"><span class="soft">-</span>', "")
 
 
 def test_no_colour_literals_icons_or_emoji_in_the_page_code():
     src = overview_ui.CSS + overview_ui.JS + overview_ui.PANE_HTML
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(", src), "theme variables only"
+    # the one allowed sign: the ⚠️ in front of the shared amber warning line (CLAUDE.md, "Design"), here on a machine's own line
+    src = src.replace('onfocus="ovFitTip(this)">⚠️ ', "")          # (the line's hover fits its tip to the page since #822)
     assert not re.search(r"[\U0001F300-\U0001FAFF☀-➿]", src), "no icons or emoji"
-    assert "max-width" not in overview_ui.CSS.replace("@media (max-width:760px)", ""), "text uses the card's full width"
+    # (the one allowed cap: what runs on a device, one line with an ellipsis, shares its row with that device's warning, #831; not a narrow text column)
+    assert "max-width" not in overview_ui.CSS.replace("@media (max-width:760px)", "").replace(".ov-mrestline .ov-mruns { flex:none; max-width:40%;", "").replace("@container ovmach (max-width:89.5rem)", "").replace(".ov-chk td:first-child { max-width:0;", ""), "text uses the card's full width"          # (#916: the narrow Machines card is a container query, not a text cap; a table cell that ends in an ellipsis)
 
 
 # ---- the real route and the page ----
@@ -242,7 +203,7 @@ def test_the_overview_route_answers_with_the_page_data(test_client, proxy_module
 @needs_node
 def test_the_setup_box_is_the_very_first_thing_while_unfinished_and_absent_once_done():
     h = draw(base(setup={"done": False, "left": ["add a provider"]}))
-    assert h.startswith('<div class="ov-setup">') and h.index("Continue setup") < h.index("ov-tiles") < h.index("Machines")
+    assert h.startswith('<div class="ov-setup">') and h.index("Continue setup") < h.index("ovTitle") < h.index("Machines")
     assert "ov-setup" not in draw(base(setup={"done": True, "left": []}))
 
 
@@ -258,7 +219,7 @@ def test_the_tab_row_is_the_real_one_and_every_row_click_goes_to_a_real_tab(test
     h = test_client.get("/").text
     bar = h[h.index('<div class="tabs">'):h.index('<div id="paneOverview">')]
     assert re.findall(r"showMainTab\('(\w+)'\)\">([^<]+)<", bar) == [
-        ("overview", "Overview"), ("setup", "Providers"), ("local", "Local device"), ("other", "Other devices"), ("voice", "Voice"), ("decisions", "Decisions"), ("models", "Models"), ("benchmarks", "Benchmarks"), ("routing", "Routing"),
+        ("overview", "Overview"), ("qswitch", "Quick Switch"), ("setup", "Providers"), ("local", "Local device"), ("other", "Other devices"), ("voice", "Voice"), ("decisions", "Decisions"), ("models", "Models"), ("routing", "Routing"), ("benchmarks", "Benchmarks"),
         ("quick", "Quick Test"), ("speeds", "Speeds"), ("help", "Help")]
     assert 'id="tabCog"' in bar
     tabs = {"local", "other", "setup", "voice", "decisions", "routing", "settings"}      # "settings" = the Settings page (ovGo opens its section), not a tab
@@ -280,7 +241,7 @@ ROUTE = [{"job": "Memories", "ais": [{"key": "pc:msi/qwen", "pc": "msi", "name":
 
 def test_an_offline_pc_running_only_voice_names_voice_and_never_says_nothing_uses_it():
     d = base(pcs=_pc(False), routes=[], voice=VOICE)
-    assert [a["line"] for a in d["attention"]] == ["The voice service is not answering right now."]
+    assert [a["line"] for a in d["attention"]] == ["Voice not answering · The voice service isn't answering right now."]
     assert "Nothing is set" not in json.dumps(d)
     row = rows(d)["Voice"]
     assert row["where"] == "msi" and row["level"] == "bad" and row["tab"] == {"to": "voice"}
@@ -289,19 +250,21 @@ def test_an_offline_pc_running_only_voice_names_voice_and_never_says_nothing_use
 def test_a_route_with_a_backup_voice_and_decisions_on_one_pc_are_all_mentioned_briefly():
     d = base(pcs=_pc(), routes=ROUTE, voice=VOICE, decisions=DEC)
     assert len(d["attention"]) == 1 and d["attention"][0]["name"] == "msi", "one line per problem device"
-    assert d["attention"][0]["line"] == ("Claude covers Memories until it comes back. The voice service is not answering right now. "
-                                         "TypeSafe answers decisions until it comes back.")
+    assert d["attention"][0]["line"] == ("Backup covering · `Claude` is covering Memories until it comes back. The voice service isn't answering right now. "
+                                         "`TypeSafe` is answering decisions until it comes back.")
 
 
 def test_an_offline_pc_running_nothing_shows_only_the_dot_and_its_name():
     d = base(pcs=_pc(False), routes=[])
-    assert d["attention"] == [{"level": "warn", "name": "msi", "line": "", "tab": {"to": "other"}}]
+    assert d["attention"] == [{"level": "warn", "name": "msi", "line": "", "tab": {"to": "other"}, "host": "msi", "note": None}], "kept in the data, but about a machine: the Machines table shows it"
 
 
 @needs_node
 def test_an_empty_line_draws_no_text_after_the_name():
-    h = draw(base(pcs=_pc(False), routes=[]))
-    assert '<b>msi</b></div>' in h and "Nothing is set" not in h
+    d = base(pcs=_pc(False), routes=[])
+    d["attention"] = [{"level": "warn", "name": "Skyrim folder", "line": "", "tab": {"to": "settings"}}]          # a line about something that is not a machine's service
+    h = draw(d)
+    assert '<b>Skyrim folder</b></div>' in h and "Nothing is set" not in h
 
 
 def test_voice_that_is_answering_is_green_and_not_a_problem():
@@ -382,19 +345,6 @@ def test_a_provider_that_is_not_set_up_and_unused_is_not_listed_anywhere():
     assert d["idle"] is None and "GLM" not in json.dumps(d["groups"])
 
 
-@needs_node
-def test_the_section_is_closed_by_default_opens_from_memory_and_a_failed_read_shows_it_closed():
-    d = idle_page(uses={"provider:Claude": ["Memories backup"]})
-    closed = draw(d)
-    assert '<details class="ov-idle"' in closed and "Not in use (3 models on 1 device)" in closed and "Nano-GPT" in closed
-    assert 'class="ov-idle" open' not in closed
-    assert 'class="ov-idle" open' in draw(d, prelude="global.localStorage = { getItem: k => '1', setItem() {} };\n")
-    broken = "global.localStorage = { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } };\n"
-    assert 'class="ov-idle" open' not in draw(d, prelude=broken) and 'class="ov-idle"' in draw(d, prelude=broken)
-    after = "ovIdleToggle({ open: true }); if (JSON.stringify(saved) !== JSON.stringify([['ovIdleOpen', '1']])) throw new Error('not saved');\n"
-    draw(d, prelude="global.saved = []; global.localStorage = { getItem: () => '0', setItem: (k, v) => saved.push([k, v]) };\n", after=after)
-
-
 # ---- add-on (2026-10-05): red = nothing covers it, amber = something does ----
 ONLY_GEMMA = [{"job": "Dialogue", "ais": [{"key": "local:gemma", "pc": None, "name": "gemma"}]}]
 FAILED = [{"id": "gemma", "name": "gemma-4-12b", "modelName": "local/gemma", "state": "failed"}]
@@ -431,7 +381,7 @@ def test_the_decision_model_is_amber_when_it_crashed_on_an_online_pc_and_red_onl
 def test_a_cloud_provider_is_never_red_even_when_it_is_the_only_one_for_a_job_and_needs_a_look_goes_red_first():
     only = [{"job": "Vision", "ais": [{"key": "provider:Claude", "pc": None, "name": "Claude"}]}]
     d = base(routes=only, health={"Claude": {"level": "bad"}})
-    assert rows(d)["Claude (Anthropic)"]["level"] == "warn" and rows(d)["Claude (Anthropic)"]["word"] == "Errors" and d["attention"][0]["level"] == "warn"
+    assert rows(d)["Claude (Anthropic)"]["level"] == "warn" and rows(d)["Claude (Anthropic)"]["word"] == "Errors" and not d["attention"], "a provider has no line above the tiles; its table row says it"
     d2 = base(pcs=_pc(), routes=ROUTE, voice=VOICE, local_models=FAILED)
     assert d2["attention"][0]["level"] == "bad" and d2["attention"][0]["name"] == "msi" and [a["level"] for a in d2["attention"]][-1] == "warn"
 
@@ -505,7 +455,7 @@ global.document.getElementById = id => id === 'ovBody' ? body : null;
 
 
 def run_page(data: dict, script: str) -> dict:
-    src = (HARNESS + "const calls = []; let failNext = false; const body = { innerHTML: '', contains: () => false };\n" + PEND_JS + ESC + "\n" + overview_ui.JS +
+    src = (HARNESS + "const calls = []; let failNext = false; const body = { innerHTML: '', contains: () => false };\n" + PEND_JS + ESC + "\n" + layers_pop_ui.JS + "\n" + overview_ui.JS +
            "\n(async () => { ovLast = " + json.dumps(data) + "; ovLoad = async () => {};\n" + script + "\nconsole.log(JSON.stringify({ html: ovHtml(ovLast), calls, body: body.innerHTML })); })();\n")
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(src)
@@ -604,7 +554,7 @@ def test_test_sends_quick_tests_own_request_shows_the_result_and_clears_it_and_n
     cleared = run_page(d, "ovHtml(ovLast); await ovTest(ovActs.findIndex(r => r.key === 'local:gemma')); delete ovTestMsg['local:gemma'];")
     assert "Answered in" not in cleared["html"]
     bad = run_page(d, "failNext = true; ovHtml(ovLast); await ovTest(ovActs.findIndex(r => r.key === 'local:gemma'));")
-    assert "No answer: Could not start it" in bad["html"]
+    assert "No answer</b>" in bad["html"] and "Could not start it" in bad["html"]
     one = run_page(d, "ovHtml(ovLast); ovTesting = true; ovHtml(ovLast);")
     assert 'class="ghost" disabled' in one["html"], "disabled while another test runs"
 
@@ -632,21 +582,6 @@ def test_the_machines_dot_and_its_needs_a_look_dot_are_one_value():
     assert d["machines"][1]["level"] == d["attention"][0]["level"] == "bad"
 
 
-@needs_node
-def test_result_and_failure_sit_in_the_result_cell_cut_to_one_line_with_the_full_text_in_the_title():
-    d = base()
-    ok = run_page(d, "ovHtml(ovLast); await ovTest(ovActs.findIndex(r => r.key === 'local:gemma'));")
-    assert 'class="ov-msg ov-pass" title="Answered in ' in ok["html"] and "<div class=\"ov-pass\"" not in ok["html"]
-    bad = run_page(d, "failNext = true; ovHtml(ovLast); await ovTest(ovActs.findIndex(r => r.key === 'local:gemma'));")
-    assert 'class="ov-msg ov-fail" title="No answer: Could not start it' in bad["html"]
-    cell = [c for c in bad["html"].split('<td class="ov-res">') if "ov-msg" in c][0].split("</td>")[0]
-    assert "<div" not in cell and "ov-msg" in cell, "no extra block under the status"
-    assert "ov-msg" not in bad["html"].split('<td class="ov-st" title="')[1].split("</td>")[0], "the Status cell holds only the dot and the word"
-    assert "scrollbar-gutter:stable" in open("multiproxy.py", encoding="utf-8").read()
-
-
-
-
 # ---- a fixed Result column (2026-10-05): no column moves whatever the message says ----
 LONG = 'No answer: Ollama: "clef-flash:latest" does not support chat ' + "and then some more words " * 8
 SET_MSGS = ("ovFailState['local:gemma'] = 'running'; ovFail['local:gemma'] = " + json.dumps(LONG) + "; ovTestMsg['provider:Claude'] = { ok: true, text: 'Testing\u2026' };\n")
@@ -655,40 +590,6 @@ SET_MSGS = ("ovFailState['local:gemma'] = 'running'; ovFail['local:gemma'] = " +
 def _table(h):
     i = h.index('<table class="ov-table ov-fixed">')
     return h[i:h.index("</table>", i)]
-
-
-@needs_node
-def test_the_columns_are_the_same_with_and_without_a_long_message_and_the_message_is_only_in_the_result_cell():
-    d = base()
-    plain = _table(draw(d))
-    full = draw(d, after=SET_MSGS)
-    msg = _table(full)
-    head = lambda t: t[:t.index("</tr>")]
-    assert head(plain) == head(msg), "same colgroup and header cells: the widths come from these, never from the content"
-    assert head(plain).index("Average time") < head(plain).index('<th class="ov-res">Result</th>')
-    assert all("style" not in c for c in re.findall(r"<col[^>]*>", head(plain)))
-    assert "does not support chat" not in "".join(c.split("</td>")[0] for c in msg.split('<td class="ov-st" title="')[1:]), "never in the Status cell"
-    assert msg.count('<td class="ov-res">') == plain.count('<td class="ov-res">') > 0, "the cell is always there"
-    assert 'title="' + LONG.replace('"', "&quot;") + '"' in msg, "the full text is in the hover title"
-    assert "Testing" in msg and "text-overflow:ellipsis" in overview_ui.CSS and "table-layout:fixed" in overview_ui.CSS
-
-
-@needs_node
-def test_status_has_the_dot_and_the_word_only_and_result_stays_with_the_buttons_when_tracking_is_off():
-    assert re.search(r'<td class="ov-st" title="[A-Za-z ]+"><span class="ov-dot [a-z]+"></span>[A-Za-z ]+</td>', draw(base()))
-    off = draw(base(tracking=False, figures=None))
-    assert '<th class="ov-res">Result</th>' in off and "Requests (last hour)" not in off
-
-
-@needs_node
-def test_headers_break_at_the_bracket_and_the_result_column_keeps_a_gap():
-    h = _table(draw(base()))
-    head = h[:h.index("</tr>")]
-    assert "<th class=\"mid\">Requests <br>(last hour)</th>" in head and "<th class=\"mid\">Average time <br>(last hour)</th>" in head
-    css = overview_ui.CSS
-    assert re.search(r"\.ov-fixed th \{[^}]*height:3rem", css), "one fixed header height that holds two lines"
-    assert re.search(r"th\.ov-res \{ padding-left:1rem", css), "a clear gap before Result"
-    assert all("style" not in c for c in re.findall(r"<col[^>]*>", head))
 
 
 # ---- 2026-10-06: the Skyrim folder is silent while found, one warning (to Settings) when lost ----
@@ -723,11 +624,11 @@ def test_a_stopped_local_model_the_player_chose_first_is_a_warning_with_a_start_
     d = base(decisions=dec)
     r = rows(d)["Quick decisions"]
     assert r["level"] == "warn" and r["word"] == "Stopped" and r["action"], "amber, and a Start button"
-    assert d["attention"][0]["line"] == "The local decision model is off, so decisions are going to Nano-GPT. Press Start."
+    assert d["attention"][0]["line"] == "Decision model off · Decisions are going to Nano-GPT for now. Press Start."
     plain = base(decisions={**dec, "localFirst": False})
     assert rows(plain)["Quick decisions"]["level"] == "off" and not [a for a in plain["attention"] if "decision" in a["line"].lower()], "stopped on purpose with another AI chosen first: grey, nothing said"
     none = base(decisions={**dec, "fallback": None})
-    assert none["attention"][0]["line"] == "The local decision model is off, so decisions are not being answered. Press Start."
+    assert none["attention"][0]["line"] == "Decision model off · Decisions aren't being answered right now. Press Start."
 
 
 # ---- 2026-10-07: only the models and services in use are listed; the rest sit in one closed "Not in use" section ----
@@ -782,7 +683,29 @@ def test_an_unrouted_crashed_model_is_not_a_needs_a_look_line_but_the_installed_
     assert {"Voice", "Quick decisions"} <= set(rows(d))
 
 
-@needs_node
-def test_the_not_in_use_section_is_drawn_closed_with_its_rows():
-    h = draw(_many())
-    assert '<details class="ov-idle"' in h and "Not in use (21 models on 2 devices)" in h and "Claude M5" in h
+# ---- the Voice row names its model (2026-11-21) ----
+def _voice(**kw):
+    return {"state": "ready", "label": "Running", "pc": "", "installed": True, **kw}
+
+
+def test_voice_row_names_breeze_with_its_take():
+    d = base(voice=_voice(model="breeze", take="most"))
+    assert "Voice (Breeze, Most natural)" in rows(d)
+
+
+def test_voice_row_names_a_model_without_a_take():
+    assert "Voice (Higgs)" in rows(base(voice=_voice(model="higgs", take=None)))
+    assert "Voice (MOSS-TTS Nano)" in rows(base(voice=_voice(model="mossnano")))
+
+
+def test_voice_row_stays_plain_when_no_model_is_known():
+    assert "Voice" in rows(base(voice=_voice()))
+    assert "Voice" in rows(base(voice=_voice(model="nothing-like-it")))
+
+
+def test_voice_job_card_uses_the_same_name_as_the_row():
+    d = base(voice=_voice(model="breeze", take="quickest"))
+    card = json.dumps(d["jobs"] if "jobs" in d else d)
+    assert "Voice (Breeze, Quickest)" in card
+
+

@@ -53,9 +53,6 @@ CSS = r"""
   .gs-err { color:var(--err); font-size:0.82rem; margin-top:4px }
   .gs-start { margin:6px 0 16px; padding:12px 14px; border:1px solid var(--line2); border-radius:8px }
   .gs-start h3 { margin:0 0 6px }
-  .gs-start ol { margin:6px 0 0 4px; padding:0; list-style:none; display:flex; flex-direction:column; gap:8px; counter-reset:gs }
-  .gs-start li { font-size:0.9rem; line-height:1.5 }
-  .gs-start li::before { counter-increment:gs; content:counter(gs) ". "; font-weight:600 }
 """
 
 PANE_HTML = """
@@ -69,8 +66,11 @@ JS = r"""// ---------------- Get started ----------------
 // The two SkyrimNet steps, worded once: the walk-through's list and Settings > SkyrimNet connection both use them.
 const SN_STEPS = [
   'In SkyrimNet, go to <b>AI &gt; Providers</b> and press <b>+ Add Custom Provider</b>. Copy the Name and MultiProxy\'s address, set <b>API Style</b> to Chat Completions, and leave the key blank.',
-  'In SkyrimNet: go to <b>AI &gt; Models</b>. For each job, pick the new provider and paste the model name.',
+  'In SkyrimNet, go to <b>AI &gt; Models</b>. For each task you want MultiProxy to manage, pick the new provider and type the task\'s own name as the model name, like <code>multiproxy/dialogue</code>. Settings lists every name. Any other name stays SkyrimNet\'s own choice.',
+  'From then on, choose models in MultiProxy.',
 ];
+// What MultiProxy does with a request named multiproxy, said once (Settings, the Overview form and the walk-through use it).
+const SN_ELSE = 'Everything else answers any <code>multiproxy</code> or <code>multiproxy/task</code> request whose task has no choice of its own.';
 const GS_START = [
   "Press Let's go.",
   'Install the Skyrim mod in Vortex or Mod Organizer 2 (open the folder, drag the file in).',
@@ -84,9 +84,43 @@ const GS_START = [
 const GS_STEPS = ['Welcome', 'Skyrim', 'Your AI', 'Preferences', 'SkyrimNet'];
 const GS_GROUPS = [
   { id: 'sub', title: 'A subscription I already have', blurb: 'Claude, ChatGPT (Codex), Google Antigravity or Grok (SuperGrok). No key needed.', heading: 'Subscriptions', ids: ['claude', 'codex', 'geminicli', 'grok'] },
-  { id: 'pay', title: 'Pay as you go', blurb: 'You paste a key. (GLM, Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo, TypeSafe, Perplexity, and Cloudflare, Mistral and Groq, which have a small free allowance)', heading: 'Pay as you go', ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq'] },
+  { id: 'pay', title: 'Pay as you go', blurb: 'You paste a key. (GLM, Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo, TypeSafe, Perplexity, Inworld, and Cloudflare, Mistral and Groq, which have a small free allowance)', heading: 'Pay as you go', ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld'] },
   { id: 'own', title: 'My own hardware (free)', blurb: 'A model on this device or another device in the house.', heading: 'My own hardware', ids: ['local', 'ollama', 'lmstudio', 'remote'] },
 ];
+// ---- the player's own MultiProxy provider (2026-11-22): its name is whatever the player gave it, so every sentence that says which provider to pick uses that name ----
+// Read fresh from SkyrimNet's Providers.yaml (/config/skyrimnet-provider) whenever a tab opens; the server keeps nothing. With none yet the plain words stay. MultiProxy never writes that file:
+// when the provider is there but a field is wrong, the first step says exactly what to change in SkyrimNet.
+const SN_STEPS_BASE = SN_STEPS.slice();
+var snProv = { found: false, name: null, fix: [] }, snProvAt = 0;          // (var, see ovTimer)
+function snName() { return snProv && snProv.name ? snProv.name : 'MultiProxy'; }
+function snApply() {
+  const nm = snProv && snProv.name;
+  if (!nm) SN_STEPS[0] = SN_STEPS_BASE[0];
+  else if (snProv.fix && snProv.fix.length) SN_STEPS[0] = snProv.fix.map(x => esc(x)).join(' ');
+  else SN_STEPS[0] = 'SkyrimNet already has your MultiProxy provider, <b>' + esc(nm) + '</b>. Nothing to add there.';
+  SN_STEPS[1] = nm ? SN_STEPS_BASE[1].replace('pick the new provider', 'pick <b>' + esc(nm) + '</b>') : SN_STEPS_BASE[1];
+  if (typeof GS_START !== 'undefined') { GS_START[5] = SN_STEPS[0]; GS_START[6] = SN_STEPS[1]; }
+}
+function snProvRedraw() {
+  try { if (typeof ovRepaint === 'function' && typeof ovLast !== 'undefined' && ovLast) ovRepaint(); } catch (e) {}
+  try { if (typeof gsStep !== 'undefined' && gsStep === 4 && gs && typeof gsRender === 'function') gsRender(); } catch (e) {}
+  try { const p = document.getElementById('paneSettings'); if (p && p.style.display !== 'none' && typeof stRender === 'function') stRender(); } catch (e) {}
+  try { if (typeof wc !== 'undefined' && wc.open && typeof wcDraw === 'function') wcDraw(); } catch (e) {}
+}
+async function snProvRefresh() {
+  const t = Date.now();
+  if (t - snProvAt < 2000) return;
+  snProvAt = t;
+  try {
+    const r = await fetch('/config/skyrimnet-provider');
+    if (!r.ok) return;
+    const d = await r.json();
+    const changed = JSON.stringify([d.name, d.fix]) !== JSON.stringify([snProv.name, snProv.fix]);
+    snProv = d;
+    snApply();
+    if (changed) snProvRedraw();
+  } catch (e) {}
+}
 let gs = null;               // GET /config/get-started
 let gsPrefs = null;          // GET /config/settings
 let gsStep = 0;
@@ -99,14 +133,15 @@ let gsTimer = null;
 
 async function gsFetch(path, opts) {
   let r;
-  try { r = await fetch(path, opts); } catch (e) { throw new Error("MultiProxy isn't answering. Is it still running?"); }
+  try { r = await fetch(path, opts); } catch (e) { throw new Error("MultiProxy not answering · Check that MultiProxy is still running."); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.detail || 'Something went wrong.');
+  if (!r.ok) throw new Error(d.detail || 'Something went wrong');
   return d;
 }
 function gsPost(path, body) { return gsFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
 
 async function openGetStarted(restart) {
+  snProvRefresh();
   showMainTab('start');
   try { history.replaceState(null, '', '#get-started'); } catch (e) {}
   const card = document.getElementById('gsCard');
@@ -114,14 +149,21 @@ async function openGetStarted(restart) {
     if (restart) await gsPost('/config/get-started', { restart: true });
     gs = await gsFetch('/config/get-started');
     gsPrefs = await gsFetch('/config/settings');
-  } catch (e) { card.innerHTML = '<div class="lm-err">' + esc(e.message) + '</div>'; return; }
+  } catch (e) { card.innerHTML = mpWarn(e.message, { err: true }); return; }
   gsStep = Math.max(0, Math.min(4, gs.step || 0));
   gsAi = gs.ai || '';
   gsMsg = {};
   gsRender();
 }
 function gsSave(extra) { return gsPost('/config/get-started', Object.assign({ step: gsStep }, extra || {})).then(s => { gs = Object.assign(gs || {}, s); }).catch(() => {}); }
-function gsGo(n) { gsRestorePanel(); gsStep = Math.max(0, Math.min(4, n)); gsSave(); gsRender(); window.scrollTo(0, 0); }
+let gsElseLine = '';         // "Everything else now uses ..." when setting up the AI just gave Everything else its first model (said on the last step)
+async function gsGo(n) {
+  gsRestorePanel();
+  if (n === 4 && gsAi) {       // the AI is set up: Everything else gets its first model when it has none (the server never replaces one the person chose)
+    try { const r = await gsPost('/config/task-choices/first-default', { provider: gsAi }); if (r && r.words) gsElseLine = r.words; } catch (e) {}
+  }
+  gsStep = Math.max(0, Math.min(4, n)); gsSave(); gsRender(); window.scrollTo(0, 0);
+}
 async function gsLeave(done) {
   gsRestorePanel();
   await gsPost('/config/get-started', { done: true, step: gsStep, ai: gsAi }).catch(() => {});
@@ -160,8 +202,8 @@ function gsPickProvider(group, id) { gsPick[group] = id; }
 function gsToggle(key, on, title, hint, disabled, disabledLine) {
   return '<div class="gs-toggle' + (disabled ? ' off-disabled' : '') + '"><button class="op-sw' + (on ? ' on' : '') + '" aria-label="' + esc(title) + '"' +
     (disabled ? ' disabled style="cursor:not-allowed"' : ' onclick="gsSetToggle(\'' + key + '\', ' + (!on) + ')"') + '></button><div>' + esc(title) +
-    (hint ? '<small>' + esc(hint) + '</small>' : '') + (disabled && disabledLine ? '<small>' + esc(disabledLine) + '</small>' : '') +
-    (gsMsg[key] ? '<div class="gs-err">' + esc(gsMsg[key]) + '</div>' : '') + '</div></div>';
+    (hint ? '<small>' + esc(hint) + '</small>' : '') + (disabled && disabledLine ? '<small>' + mpWarnSoft(disabledLine) + '</small>' : '') +
+    (gsMsg[key] ? mpWarn(gsMsg[key], { err: true }) : '') + '</div></div>';
 }
 async function gsSetToggle(key, on) {
   delete gsMsg[key];
@@ -219,7 +261,7 @@ function gsFooter(skipLabel, onSkip, nextLabel, onNext, nextDisabled) {
 function gsStepWelcome() {
   return '<h2>Welcome to MultiProxy</h2>' +
     (typeof smuBlock === 'function' ? smuBlock() : '') +
-    shBox('get-started', '<div class="gs-start"><h3>Start here</h3><ol>' + GS_START.map(t => '<li>' + t + '</li>').join('') + '</ol></div>') +
+    mpCard(GS_START, { title: 'Start here', tag: 'h3', name: 'get-started' }) +
     '<p>MultiProxy connects SkyrimNet to your chosen Providers. You can use your own subscriptions, free models on this PC, or Other devices in your home.</p>' +
     '<p class="lm-muted">Five quick steps. You can skip any step and change things later in Settings at the top right.</p>' +
     '<div class="gs-ft"><button class="gs-link" onclick="gsLeave()">Skip setup</button><div><button class="primary" onclick="gsGo(1)">Let\'s go</button></div></div>';
@@ -230,18 +272,18 @@ function gsStepSkyrim() {
   if (mod.package) {
     const name = String(mod.package).split(/[\\/]/).pop();
     h += '<p class="gs-hint">Open the folder and drag <b>' + esc(name) + '</b> straight into Vortex or MO2.</p>' +
-      '<div class="gs-row"><input type="text" id="gsModPath" readonly value="' + esc(mod.package) + '"><button class="primary" onclick="gsOpenModFolder()">Open folder</button></div>' + (gsMsg.mod ? '<div class="gs-err">' + esc(gsMsg.mod) + '</div>' : '');
+      '<div class="gs-row"><input type="text" id="gsModPath" readonly value="' + esc(mod.package) + '"><button class="primary" onclick="gsOpenModFolder()">Open folder</button></div>' + (gsMsg.mod ? mpWarn(gsMsg.mod, { err: true }) + '' : '');
   } else {
     h += '<p class="gs-hint">Download the Skyrim mod from the release page and add it to your mod manager (Vortex or Mod Organizer 2). <a href="' + esc(mod.releaseUrl || '#') + '" target="_blank" rel="noopener" style="color:var(--accent-text)">Open the release page</a></p>';
   }
   h += '<div class="gs-field"><label>Your Skyrim folder (so MultiProxy can read your SkyrimNet settings)</label><div class="gs-hint" style="margin:2px 0">Using Mod Organizer 2? Pick its Stock Game folder.</div><div class="gs-row"><input type="text" readonly value="' + esc(gs.skyrimFolder || '') + '" placeholder="Not linked yet">' +
     '<button onclick="gsBrowse()">Browse…</button></div>' +
-    (gsMsg.skyrim ? '<div class="gs-err">' + esc(gsMsg.skyrim) + '</div>' : '') + '</div>';
+    (gsMsg.skyrim ? mpWarn(gsMsg.skyrim, { err: true }) : '') + '</div>';
   if (gs.skyrimFolder && gs.skyrimnetFound === false) {
-    h += '<div class="gs-warn"><span class="gs-dot warn"></span><b>' + esc(SN_WORDS.ask) + '</b></div><div class="gs-row"><input type="text" readonly value="" placeholder="Not chosen yet">' +
+    h += mpWarn(SN_WORDS.askLead + ' · ' + SN_WORDS.ask) + '<div class="gs-row"><input type="text" readonly value="" placeholder="Not chosen yet">' +
       '<button onclick="gsBrowseSkyrimNet()">' + esc(SN_WORDS.browse) + '</button></div><div class="gs-hint">' + esc(SN_WORDS.hint) + '</div>';
   }
-  if (gsMsg.skyrimnet) h += '<div class="' + (gsMsg.skyrimnetOk ? 'gs-hint' : 'gs-err') + '">' + esc(gsMsg.skyrimnet) + '</div>';
+  if (gsMsg.skyrimnet) h += gsMsg.skyrimnetOk ? '<div class="gs-hint">' + esc(gsMsg.skyrimnet) + '</div>' : mpWarn(gsMsg.skyrimnet, { err: true });
   h += '<details><summary>The mod\'s own settings file (most people never need this)</summary>' +
     '<p class="lm-muted">If your mod manager can\'t find MultiProxy, put these lines in <code>SkyrimNetMultiProxy.ini</code> (this lives with the mod in your mod manager):</p>' +
     '<pre class="gs-pre" id="gsIni">' + esc(gs.iniLines || '') + '</pre><button onclick="gsCopyId(this, \'gsIni\')">Copy these lines</button></details>';
@@ -298,41 +340,19 @@ function gsStepPrefs() {
     gsToggle('fixHiggsVoiceTags', !!o.fixHiggsVoiceTags, 'My NPCs speak with Higgs voice', 'Turn this on so Higgs reads dialogue correctly.') +
     gsFooter('', '', 'Next', 'gsGo(4)');
 }
-// What to paste in the Model box: a list of { name, ai, any, local }. The local model is the one Set me up installed, else the newest installed on this PC; the cloud one is the AI
-// picked in "Your AI". Both are listed when both are set up (the local one first when Set me up installed it).
-function gsModelName() {
-  const local = (gs && gs.setMeUpChat) || ((gs && gs.localModels && gs.localModels[0]) || {}).name || '';
-  const out = local ? [{ name: local, ai: '', local: true }] : [];
-  const p = gsChosen();
-  if (p) {
-    const cloud = p.models && p.models.length ? { name: p.models[0][0], ai: p.name } : { name: '', ai: p.name, any: p.any || '' };
-    if (gs && gs.setMeUpChat) out.push(cloud); else out.unshift(cloud);
-  }
-  return out;
-}
 function gsStepSkyrimNet() {
   const name = gs.providerName || 'SkyrimNet MultiProxy';
-  const ms = gsModelName();
   let h = '<h2>Last step: tell SkyrimNet</h2><p class="gs-hint">Two short stops in SkyrimNet\'s own settings page. You can open it from inside the game, or in your browser while Skyrim is running.</p>' +
     '<h3>1. Add MultiProxy as a provider</h3><p style="font-size:0.88rem;margin:4px 0">Go to <b>AI &gt; Providers</b>, press <b>+ Add Custom Provider</b>, and fill it in like this:</p>' +
     '<div class="gs-field"><label>Name</label><div class="gs-row"><input type="text" id="gsName" readonly value="' + esc(name) + '"><button onclick="gsCopyId(this, \'gsName\')">Copy</button></div></div>' +
     '<div class="gs-field"><label>MultiProxy\'s address</label><div class="gs-row"><input type="text" id="gsEndpoint" readonly value="' + esc(gs.endpoint || '') + '"><button onclick="gsCopyId(this, \'gsEndpoint\')">Copy</button></div></div>' +
     '<p class="lm-muted">Set <b><a class="gl-term" data-gl="api-style">API Style</a></b> to <b>Chat Completions</b>.</p>' +
     '<p class="lm-muted">Leave the <b>API Key</b> box completely empty. MultiProxy keeps your keys safe, so SkyrimNet does not need them.</p>' +
-    '<h3>2. Choose it for the jobs you want</h3><p style="font-size:0.88rem;margin:4px 0">Go to <b>AI &gt; Models</b>. For each job, pick <b>' + esc(name) + '</b> in the <b>Provider</b> list. Then paste this model into the <b>Model</b> box:</p>';
-  const both = ms.filter(m => m.name).length > 1;
-  ms.forEach((m, i) => {
-    if (m.name) {
-      const label = both ? (m.local ? 'Model name (the local model you installed)' : 'Model name (' + m.ai + ')') : 'Model name (for the AI you just set up)';
-      h += '<div class="gs-field"><label>' + esc(label) + '</label><div class="gs-row"><input type="text" id="gsModel' + i + '" readonly value="' + esc(m.name) + '"><button onclick="gsCopyId(this, \'gsModel' + i + '\')">Copy</button></div></div>';
-    } else {
-      h += '<p class="lm-muted">' + esc(m.ai) + ' takes any model' + (m.any ? '. Use <code>' + esc(m.any) + '</code>' : '') + '.</p>';
-    }
-  });
-  if (!ms.length) {
-    h += '<p class="lm-muted">You skipped choosing an AI, so there is no model name to paste yet. Set one up on the Providers tab, then copy its model name from there.</p>' +
-      '<div class="gs-row"><button onclick="gsLeaveToSetup()">Open the Providers tab</button></div>';
-  }
+    '<h3>2. Choose it for the tasks you want</h3><p style="font-size:0.88rem;margin:4px 0">Go to <b>AI &gt; Models</b>. For each task you want MultiProxy to manage, pick <b>' + esc(name) + '</b> in the <b>Provider</b> list. Then type this in the <b>Model</b> box:</p>' +
+    '<div class="gs-field"><label>Model name (this one is for Dialogue; every task has its own, listed in Settings)</label><div class="gs-row"><input type="text" id="gsModel0" readonly value="multiproxy/dialogue"><button onclick="gsCopyId(this, \'gsModel0\')">Copy</button></div></div>' +
+    '<p class="lm-muted">Any other name stays SkyrimNet\'s own choice. ' + SN_ELSE + '</p>' +
+    '<h3>3. From then on, choose models in MultiProxy</h3><p style="font-size:0.88rem;margin:4px 0">Use the Quick Switch tab or press <b>Use model</b> in the Providers tab. You do not need to open SkyrimNet\'s model boxes again.</p>';
+  if (gsElseLine) h += '<p class="lm-muted">' + esc(gsElseLine) + '</p>';
   if (gs && gs.setMeUpDecision) h += '<p class="lm-muted">Quick decisions has its own provider in SkyrimNet. Its address is on the <span class="lm-link" onclick="gsGoDecisions()">Decisions tab</span>.</p>';
   return h + gsFooter('', '', 'Finish', 'gsLeave(true)');
 }
@@ -365,6 +385,6 @@ function gsHash() {
   return false;
 }
 window.addEventListener('hashchange', gsHash);
-gsHash();                  // (a first install opens on the Overview page, whose Setup box leads in here: nothing opens by itself)
+setTimeout(gsHash, 0);                  // (a first install opens on the Overview page, whose Setup box leads in here: nothing opens by itself)
 """
 JS = JS.replace("__SN_WORDS__", json.dumps(skyrimnet_finder.WORDS))

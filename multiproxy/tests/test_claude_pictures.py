@@ -51,7 +51,7 @@ def test_too_many_pictures_are_refused():
 
 
 def test_the_refusal_sentence_is_exact():
-    assert cc.LINE_NO_PICTURES == "The Claude subscription can't look at pictures. Pick another AI for Vision on the Routing page."
+    assert cc.LINE_NO_PICTURES == "Vision not supported · The Claude subscription can't look at pictures. Pick another AI for Vision on the Routing page."
 
 
 @pytest.mark.asyncio
@@ -101,7 +101,7 @@ def _run_test(test_client, proxy_module, monkeypatch, reply, job="vision"):
     async def fake_impl(req, request, rid):
         sent.append(req)
         return {"choices": [{"message": {"content": reply}}]}
-    monkeypatch.setattr(proxy_module, "_chat_completions_impl", fake_impl)
+    monkeypatch.setattr(proxy_module, "_answer_by_model", fake_impl)          # what each model of a saved flow is asked through
     assert test_client.post("/config/routing", json={"routes": {job: {"ais": ["ollama/stand-in"], "how": "order"}}}).status_code == 200
     r = test_client.post("/config/routing/test", json={"job": job})
     assert r.status_code == 200
@@ -110,14 +110,14 @@ def _run_test(test_client, proxy_module, monkeypatch, reply, job="vision"):
 
 def test_the_vision_test_fails_when_the_ai_says_it_sees_no_picture(test_client, proxy_module, monkeypatch):
     out, sent = _run_test(test_client, proxy_module, monkeypatch, "I don't see an image in your message. It may not have uploaded successfully...")
-    assert out["ok"] is False and out["line"].startswith("The AI did not see the picture.")
+    assert out["ok"] is False and out["line"].startswith("AI didn't see picture · The AI didn't see the picture. Answered without looking")
     parts = sent[0].messages[0].content
     assert parts[1]["type"] == "image_url"                                  # a picture really went with the question
 
 
 def test_the_vision_test_passes_when_the_ai_names_the_colour(test_client, proxy_module, monkeypatch):
     out, _ = _run_test(test_client, proxy_module, monkeypatch, "A red square with the word STAR.")
-    assert out["ok"] is True and "did not see" not in out["line"]
+    assert out["ok"] is True and "didn't see" not in out["line"]
 
 
 def test_other_jobs_are_still_tested_with_text(test_client, proxy_module, monkeypatch):

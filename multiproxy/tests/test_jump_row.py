@@ -13,6 +13,7 @@ import local_models_ui
 import local_settings_ui
 import other_pcs_ui
 import overview_ui
+import voice_ui
 
 NODE = shutil.which("node")
 
@@ -80,7 +81,7 @@ console.log(JSON.stringify(out));
 def test_a_short_tab_or_one_with_too_few_sections_gets_no_row(tmp_path):
     out = _run(tmp_path, r"""
 const out = {};
-pane.offsetHeight = 900; jumpDraw('tRow'); out.short = row.hidden;           // 900 px is about one screen: no row
+pane.offsetHeight = 700; jumpDraw('tRow'); out.short = row.hidden;           // 700 px fits on one 800 px screen: no row
 pane.offsetHeight = 4000; jumpDraw('tRow'); out.tall = row.hidden;
 delete els.b; delete els.c; JUMP_ROWS.tRow.sig = ''; jumpDraw('tRow'); out.two = row.hidden;      // only two sections left
 console.log(JSON.stringify(out));
@@ -94,11 +95,13 @@ def test_the_row_never_writes_the_address():
 
 # Each tab's links are its real headings: the id is on the section and the heading's words are in the tab's own source.
 TABS = [
-    ("overview", overview_ui.JS, "ovJump", [("ovMachines", "Machines"), ("ovModels", "Models and services"), ("ovLook", "Needs a look")]),
+    ("overview", overview_ui.JS, "ovJump", [("ovMachines", "Machines"), ("ovModels", "Models and services")] ),
     ("local", local_models_ui.LOCAL_MODELS_CARD_HTML + local_models_ui.LOCAL_MODELS_JS + local_settings_ui.LOCAL_SETTINGS_JS, "lmJump",
-     [("memCard", "Graphics memory"), ("localCard", "Local models"), ("lsDeviceCard", "This device"), ("lsAdvCard", "Advanced: your own flags")]),
+     [("memCard", "Graphics memory"), ("lmYours", "Your local models"), ("lmPick", "Pick a model"), ("lmEngine", "Local engine (llama.cpp)"), ("lsDeviceCard", "How models run on this device")]),
     ("other", other_pcs_ui.OTHER_PCS_JS, "opJump", [("opDevicesCard", "Other devices"), ("opBackupCard", "When a device doesn\\'t answer"), ("opAddCard", "Add a device")]),
     ("decisions", decision_ui.DECISION_JS, "dcJump", [("dcQuick", "Quick decisions"), ("dcDevices", "Where decisions run"), ("dcWho", "Who answers decisions")]),
+    ("voice", voice_ui.VOICE_JS, "vcJump", [("vcMainCard", "Voice"), ("vcStreamCard", "How SkyrimNet talks to MultiProxy"), ("vcInworldCard", "Inworld voice"),
+                                            ("vcSttCard", "Speech to text"), ("vcClipsCard", "Voice clips")]),
 ]
 
 
@@ -109,6 +112,17 @@ def test_each_tabs_links_match_the_headings_that_exist(name, source, row_id, sec
         assert f"'{sec_id}'" in source.split("jumpRegister", 1)[1].split("\n", 1)[0], (name, sec_id)
         assert re.search(r'id="%s"' % re.escape(sec_id), source), (name, sec_id)
         assert ">" + heading in source or heading + " <span" in source, (name, sec_id, heading)       # the heading's own words (a card's heading may be drawn by the tab's script)
+
+
+def test_quick_test_links_its_three_cards_by_their_own_titles():
+    import quick_sections_ui
+    src = open(multiproxy_path(), encoding="utf-8").read()
+    assert "{tab_desc_ui.html('quick')}{jump_ui.row('qsJump')}" in src
+    assert src.index("{jump_ui.JUMP_JS}") < src.index("{quick_sections_ui.JUMP_JS}")          # the cards' own script runs earlier; the row is registered after the row's script
+    assert "jumpRegister('qsJump', 'paneQuick'" in quick_sections_ui.JUMP_JS and "s.title" in quick_sections_ui.JUMP_JS
+    titles = re.findall(r"\{ id: '(\w+)', title: '([^']+)'", quick_sections_ui.JS)
+    assert titles == [("provider", "Try a provider"), ("decision", "Try a Quick decision"), ("check", "Check it like SkyrimNet")]
+    assert "card.id = 'qs-' + s.id" in quick_sections_ui.JS
 
 
 def test_the_shared_script_comes_before_every_tab_that_registers_a_row():

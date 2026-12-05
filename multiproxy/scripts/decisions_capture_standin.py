@@ -56,24 +56,27 @@ def mask_header(name: str, value: str) -> str:
     return value
 
 
-def shorten(v):
-    """The shape of a body with long text cut: dialogue and prompts are never kept whole."""
+def shorten(v, full=False):
+    """The shape of a body with long text cut: dialogue and prompts are never kept whole. With full=True (the recording run, `--full`) nothing is cut, only
+    fields whose NAME looks like a key, token or cookie are dropped."""
     if isinstance(v, str):
-        return v if len(v) <= LONG_TEXT else v[:LONG_TEXT] + f"... (+{len(v) - LONG_TEXT} characters)"
+        return v if (full or len(v) <= LONG_TEXT) else v[:LONG_TEXT] + f"... (+{len(v) - LONG_TEXT} characters)"
     if isinstance(v, dict):
-        return {k: ("<not saved>" if SECRET_KEYS.search(k) else shorten(x)) for k, x in v.items()}
+        return {k: ("<not saved>" if SECRET_KEYS.search(k) else shorten(x, full)) for k, x in v.items()}
     if isinstance(v, list):
-        return [shorten(x) for x in v[:12]] + ([f"... (+{len(v) - 12} more)"] if len(v) > 12 else [])
+        if full:
+            return [shorten(x, full) for x in v]
+        return [shorten(x, full) for x in v[:12]] + ([f"... (+{len(v) - 12} more)"] if len(v) > 12 else [])
     return v
 
 
-def describe_body(raw: bytes):
+def describe_body(raw: bytes, full: bool = False):
     if not raw:
         return {"kind": "empty"}
     try:
-        return {"kind": "json", "json": shorten(json.loads(raw))}
+        return {"kind": "json", "json": shorten(json.loads(raw), full)}
     except ValueError:
-        return {"kind": "text", "text": raw[:400].decode("utf-8", "replace")}
+        return {"kind": "text", "text": raw.decode("utf-8", "replace") if full else raw[:400].decode("utf-8", "replace")}
 
 
 def decision_answers(body: dict) -> dict:
@@ -82,16 +85,19 @@ def decision_answers(body: dict) -> dict:
     for qid, q in (body.get("questions") or {}).items():
         crit = (q or {}).get("criteria") if isinstance(q, dict) else None
         if isinstance(crit, dict) and crit:
-            first = next(iter(crit))
+            first = next((k for k in crit if str(k).lower() not in ("none", "silence")), next(iter(crit)))      # a real option, so the game carries on and asks again
             answers[qid] = {"type": "choice", "choice": first, "confidence": 1.0, "probabilities": {k: (1.0 if k == first else 0.0) for k in crit}}
+        elif isinstance(crit, list) and crit and isinstance(q, dict) and q.get("type") == "score":
+            mid = len(crit) // 2
+            answers[qid] = {"type": "score", "score": float(mid), "confidence": 1.0, "probabilities": {str(i): (1.0 if i == mid else 0.0) for i in range(len(crit))}}
         else:
             answers[qid] = {"type": "noul", "noul": 0.5}
     return answers
 
 
 class Recorder:
-    def __init__(self, out: Path, version: str):
-        self.out, self.n = out, 0
+    def __init__(self, out: Path, version: str, full: bool = False):
+        self.out, self.n, self.full = out, 0, full
         out.mkdir(parents=True, exist_ok=True)
         (out / "SKYRIMNET-VERSION.txt").write_text(version + "\n", encoding="utf-8")
 
@@ -110,7 +116,7 @@ def make_app(rec: Recorder) -> web.Application:
     async def handle(request: web.Request) -> web.StreamResponse:
         raw = await request.read()
         rec.save({"n": rec.n + 1, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "method": request.method, "path": str(request.rel_url),
-                  "headers": {k: mask_header(k, v) for k, v in request.headers.items()}, "body": describe_body(raw)})
+                  "headers": {k: mask_header(k, v) for k, v in request.headers.items()}, "body": describe_body(raw, rec.full)})
         try:
             body = json.loads(raw) if raw else {}
         except ValueError:
@@ -144,9 +150,10 @@ def main() -> int:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--out", default="decisions-capture")
     ap.add_argument("--skyrimnet-version", default="")
+    ap.add_argument("--full", action="store_true", help="keep every request whole (no text cut short); for the \"who speaks next\" recording. Keys and tokens are still never saved")
     args = ap.parse_args()
     out = Path(args.out) / time.strftime("%Y-%m-%d_%H-%M-%S")
-    rec = Recorder(out, args.skyrimnet_version or skyrimnet_version())
+    rec = Recorder(out, args.skyrimnet_version or skyrimnet_version(), args.full)
     print(f"Decisions capture stand-in on http://{args.host}:{args.port}  ->  {out}\nSkyrimNet version: {(out / 'SKYRIMNET-VERSION.txt').read_text().strip()}\n"
           "Add the three custom providers (see the top of this file), pick each on the Decisions card, talk to an NPC, then press Ctrl+C here.", flush=True)
     web.run_app(make_app(rec), host=args.host, port=args.port, print=None)

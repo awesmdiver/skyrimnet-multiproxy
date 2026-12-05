@@ -6,8 +6,8 @@ and learns Skyrim's busiest point so the Local models fit icons can use the real
 No dependency on multiproxy.py. Everything that talks to the operating system runs off the request path, in a
 thread, and is cached for a couple of seconds so a dashboard polling every few seconds can't pile up.
 
-  * Windows: `gpu_counters` reads the per-process counters (English names, `Local Usage`: what is charged to each program) from one open query; instances are named
-    `pid_<pid>_luid_..._phys_0`. (`parse_typeperf_gpu_process_memory` below is the old `typeperf` text reader; nothing calls it now.)
+  * Windows: `gpu_counters` reads the per-process counters (English names) from one open query; Skyrim and our engines use its `own_mb` figure (what a program that makes its own
+    memory holds on the card, see there); everything else is what is left of the total. Instances are named `pid_<pid>_luid_..._phys_0`. (`parse_typeperf_gpu_process_memory` below is the old `typeperf` text reader; nothing calls it now.)
     Total in use: `nvidia-smi` when there is one, else the sum of the per-process readings.
   * Linux, NVIDIA: `nvidia-smi` for the total and for the processes it can see (the model engines). Skyrim isn't
     on a model server. No per-process figures -> total + models only.
@@ -158,6 +158,15 @@ def build_sample(total_mb: int, used_mb: Optional[int], per_pid: Optional[dict],
         skyrim_mb = sum(readings) if readings else None
     models = {mid: valid[pid] for mid, pid in engine_pids.items() if pid in valid}
     attributed = (skyrim_mb or 0) + sum(models.values())
+    excess = attributed - total_mb            # never draw more than the card holds: Skyrim, then the biggest model, gives up what is over
+    if excess > 0:
+        if skyrim_mb:
+            cut = min(skyrim_mb, excess)
+            skyrim_mb, excess = skyrim_mb - cut, excess - cut
+        for mid in sorted(models, key=models.get, reverse=True):
+            cut = min(models[mid], excess)
+            models[mid], excess = models[mid] - cut, excess - cut
+        attributed = total_mb
     if used_mb is None:
         used_mb = sum(valid.values())
     used_mb = max(0, min(used_mb, total_mb))
@@ -288,8 +297,10 @@ class GpuMonitor:
         per_pid = None
         if wanted or not nv:
             luid = getattr(gpu, "luid", None)                                   # the card's adapter id (a card with no maker's tool, AMD or Intel, is found by it)
-            progs = gpu_counters.read_programs(nv[0] if nv else None, luid)     # English counter names, "Local Usage": what is charged to each program
-            per_pid = {pid: v["dedicated_mb"] for pid, v in progs.items() if v.get("dedicated_mb") is not None} if progs is not None else None
+            progs = gpu_counters.read_programs(nv[0] if nv else None, luid, owners=wanted)     # English counter names
+            if progs is not None:                                               # the game and our engines make their own memory ("own_mb"); any other program: what is charged to it
+                figures = {pid: v.get("own_mb" if pid in wanted else "dedicated_mb") for pid, v in progs.items()}
+                per_pid = {pid: mb for pid, mb in figures.items() if mb is not None}
         if per_pid is None and not nv:
             return None
         used = nv[0] if nv else gpu_counters.adapter_used_mb(getattr(gpu, "luid", None))      # no maker's tool: the card's own in-use figure from the counters

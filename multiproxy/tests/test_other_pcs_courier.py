@@ -17,7 +17,7 @@ import other_pcs as op
 from tests.fixtures.courier_fakes import FakeOllama, free_port
 from tests.test_courier import env  # noqa: F401  (the running Courier fixture)
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("small_fake_models")]          # (fake models are 60 KB, not 60 MB)
 log = logging.getLogger("test-other-pcs-courier")
 
 
@@ -190,7 +190,7 @@ class TestActions:
         remotes = make_remotes({"remote_servers": [{"id": "den", "kind": "openai", "name": "den", "base": "http://127.0.0.1:1"}]})
         with pytest.raises(op.OtherPcsError) as e:
             await remotes.courier_action("den", "ollama", "load", "x")
-        assert e.value.status == 400 and "doesn't have MultiProxy Courier installed" in e.value.message
+        assert e.value.status == 400 and "Courier not installed · " in e.value.message
         with pytest.raises(op.OtherPcsError) as e:
             await remotes.courier_action("nobody", "ollama", "load", "x")
         assert e.value.status == 404
@@ -354,7 +354,7 @@ class TestRoutes:
 
     async def test_an_unreachable_courier_pc_is_a_plain_502_that_names_the_courier(self, proxy_module):
         r = op.Remote(id="s2", kind="courier", name="s2", base="http://127.0.0.1:1", code="X")
-        assert "running the Courier" in proxy_module._remote_unreachable(r).detail
+        assert "running Courier" in proxy_module._remote_unreachable(r).detail
 
     async def test_the_download_and_install_links_point_at_the_courier(self):
         assert op.MODEL_SERVER_DOWNLOAD_URL.endswith("/MultiProxy-Courier.zip") and op.LINUX_INSTALL_COMMAND.endswith("install-courier.sh | bash")
@@ -364,9 +364,9 @@ class TestRoutes:
 class TestModelsOnThatPc:
     @staticmethod
     def _model(path, mb=60):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "wb") as f:
-            f.truncate(mb * 1024 * 1024)
+        from scratch_space import sized_file
+        from scratch_space import FAKE_MB
+        sized_file(path, mb * FAKE_MB)          # (sparse: takes almost no disk room, scratch_space.py)
 
     async def test_find_add_and_remove_through_the_gaming_pcs_routes(self, env, client, proxy_module, allow_hosts):
         self._model(env.lms_models / "google" / "gemma" / "gemma-4-12b-Q4.gguf")
@@ -404,7 +404,7 @@ class TestModelsOnThatPc:
         assert r.status_code == 200 and target.is_dir()
         assert rem.report["settings"]["models_folder"] == str(target) and rem.report["settings"]["models_folder_chosen"] is True, "the report shows it at once"
         bad = await client.post("/config/other-pcs/courier/models-folder", json={"id": "s2", "path": "relative"})
-        assert bad.status_code == 400 and bad.json()["detail"].startswith("Couldn't use that folder on ")
+        assert bad.status_code == 400 and " · Couldn't use that folder on " in bad.json()["detail"]
         await proxy_module.remote_svc.stop_polling()
 
     async def test_a_pc_without_a_courier_or_not_in_the_list_is_refused(self, env, client, proxy_module, allow_hosts):

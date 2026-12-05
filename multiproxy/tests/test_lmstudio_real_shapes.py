@@ -72,8 +72,8 @@ def test_a_models_path_is_its_key_not_a_file_so_delete_is_unsupported():
     assert ca.LmStudioAdapter.capabilities["delete"] is False
     with pytest.raises(ca.AdapterError) as e:
         asyncio.run(adapter().delete("google/gemma-4-12b-qat"))
-    assert e.value.message == "LM Studio doesn't let other programs delete models. Delete it in LM Studio on that device."
+    assert e.value.message == "Delete in LM Studio · LM Studio doesn't let other apps delete models. Remove it inside LM Studio on that device."
 
 
 def test_the_install_cli_message_is_the_one_real_go_to_that_pc_step():
-    assert ca.LMS_NOT_FOUND == "LM Studio isn't fully set up. In LM Studio on that device, open Settings, click \"Install CLI\", and try again."
+    assert ca.LMS_NOT_FOUND == "LM Studio setup needed · Open **Settings** in LM Studio on that device, click **Install CLI**, and try again."

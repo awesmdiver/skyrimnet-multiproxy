@@ -13,7 +13,7 @@ The hiding animation collapses the outermost such element together with the box 
 import re
 
 # The boxes that are always there. The Providers tab also has one per provider, named setup-<provider id>.
-FIXED_NAMES = ["get-started", "setup", "speeds", "quick-test", "quick-test-decisions", "quick-test-check", "local-models", "decisions", "decisions-skyrimnet", "other-pcs", "voice", "help", "settings"]
+FIXED_NAMES = ["get-started", "setup", "speeds", "local-models", "decisions", "decisions-skyrimnet", "other-pcs", "voice", "help", "settings", "overview-skyrimnet"]
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
 MAX_HIDDEN = 200
 
@@ -109,17 +109,17 @@ function shHiddenCount() {
   if (typeof PROVIDERS !== 'undefined') PROVIDERS.forEach(function (p) { known.add('setup-' + p.id); });
   return SH_HIDDEN.filter(function (n) { return known.has(n); }).length;
 }
-function shGuidesRow() {
+// "Show hidden guides (7 of 13)": the real counts, hidden of all. `wizard` (a boolean) adds the "Run the first-time setup wizard" button beside it (Settings > Help and logs).
+function shGuidesLabel() { return 'Show hidden guides (' + shHiddenCount() + ' of ' + shTotal() + ')'; }
+function shGuidesRow(wizard) {
   const n = shHiddenCount();
-  // Its own gold section heading (like Appearance and About), then the button and a quiet hint line.
-  return '<h3 class="st-sec" id="st-start-here">Start here guides</h3><div class="st-field"><div class="sh-guides">' +
-    '<button id="shShowAll"' + (n ? '' : ' disabled') + ' onclick="shShowAll()">Show all again</button></div>' +
-    '<div class="st-hint" id="shCount">Hidden: ' + n + ' of ' + shTotal() + '</div></div>';
+  return '<h3 class="st-sec" id="st-start-here">Troubleshooting and setup guides</h3><div class="st-field"><div class="sh-guides st-row">' +
+    (wizard ? '<button class="ghost" id="stWizard" onclick="stRunGetStarted()">Run the first-time setup wizard</button>' : '') +
+    '<button class="ghost" id="shShowAll"' + (n ? '' : ' disabled') + ' onclick="shShowAll()">' + shGuidesLabel() + '</button></div></div>';
 }
 function shRefreshRow() {
-  const c = document.getElementById('shCount'), b = document.getElementById('shShowAll');
-  if (c) c.textContent = 'Hidden: ' + shHiddenCount() + ' of ' + shTotal();
-  if (b) b.disabled = !shHiddenCount();
+  const b = document.getElementById('shShowAll');
+  if (b) { b.textContent = shGuidesLabel(); b.disabled = !shHiddenCount(); }
 }
 function shHide(name) {
   if (!shIsHidden(name)) SH_HIDDEN.push(name);
@@ -139,6 +139,15 @@ function shHide(name) {
     }, 220);
   });
   shPost('/start-here/hide', { name: name });
+  shRefreshRow();
+}
+// One box back (the Decisions card's menu): the same hidden list, one name out of it.
+function shShow(name) {
+  const i = SH_HIDDEN.indexOf(name);
+  if (i >= 0) SH_HIDDEN.splice(i, 1);
+  document.querySelectorAll('[data-sh="' + name + '"].sh-gone').forEach(function (el) { el.classList.remove('sh-gone'); });
+  shCollapseWrappers();
+  shPost('/start-here/show', { name: name });
   shRefreshRow();
 }
 function shShowAll() {

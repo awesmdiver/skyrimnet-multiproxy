@@ -115,7 +115,7 @@ class TestConfinement:
         monkeypatch.setattr(os, "unlink", locked)
         with pytest.raises(pu.UninstallError) as e:
             pu.remove_program(root, prog, tries=2, wait=0)
-        assert e.value.message == "MultiProxy removed what it could from <PC>, but 1 file is in use. Close what is using it and try again."
+        assert e.value.message == "Some files still in use · Removed what it could from `<PC>`, but 1 file is in use. Close what uses it and try again."
         assert not (prog / "signin.dat").exists(), "everything that could go, went"
         assert (outside / "precious.txt").exists()
 
@@ -148,7 +148,7 @@ class TestClaude:
         before = tree(world.tmp)
         with pytest.raises(cc.ClaudeError) as e:
             await h.uninstall()
-        assert e.value.status == 409 and e.value.message == "Claude is busy on <PC> right now. Try again in a moment."
+        assert e.value.status == 409 and e.value.message == "Claude is busy · Claude is busy on `<PC>` right now. Try again in a moment."
         assert tree(world.tmp) == before and h.token_file.exists()
 
     async def test_an_install_in_progress_makes_it_wait_too(self, world):
@@ -252,7 +252,7 @@ class TestLlamaCpp:
         a.inflight = 1
         before = tree(env.courier.local.folder)
         status, msg = await env.err("POST", "/courier/v1/programs/llamacpp/uninstall", {})
-        assert status == 409 and msg == "llama.cpp is busy on that device right now. Try again in a moment."
+        assert status == 409 and msg == "Engine busy right now · llama.cpp is busy on that device. Try again in a moment."
         assert tree(env.courier.local.folder) == before
 
     async def test_nothing_in_the_request_chooses_what_is_deleted(self, env):
@@ -366,7 +366,7 @@ const rep = (over) => Object.assign({
   claude: { state: 'ready', installed: true, diskBytes: 240e6, models: [] },
   programs: [{ id: 'llamacpp', name: 'llama.cpp', installed: true, state: 'ready', capabilities: {}, models: [], downloads: [], engine: { removable: true, diskBytes: 1.5e9 } }],
   voice: { installed: true, state: 'ready' }, decisions: { installed: true, state: 'ready' } }, over || {});
-const r = (over) => ({ id: 'den', name: 'DEN-PC', report: rep(over) });
+const r = (over) => ({ id: 'den', name: 'DEN-PC', models: [], report: rep(over) });          // (a device row counts its models: opServerRow)
 const servers = []; ghost.__servers = servers;
 const run = (code) => vm.runInContext(code, ghost);
 run("opState = { servers: __servers }");
@@ -378,7 +378,9 @@ out.llamaRow = ghost.opProgramBlock(pc, pc.report.programs[0]);
 out.voiceRow = ghost.vcPcRow(pc);
 out.decisionRow = ghost.dcPcRow(pc);
 const ask = (program) => { ghost.opAskUninstall('den', program); return box.innerHTML; };
-out.dialogs = { claude: ask('claude'), llamacpp: ask('llamacpp'), voice: ask('voice'), decisions: ask('decisions') };
+// (the engine's confirm is asked only while nothing on that device uses it, #811: here its decision model is running, so the engine says nothing uses it for this one question)
+const askEngine = () => { const e = pc.report.programs[0].engine = Object.assign({}, pc.report.programs[0].engine, { usedBy: [] }); const h = ask('llamacpp'); delete e.usedBy; return h; };
+out.dialogs = { claude: ask('claude'), llamacpp: askEngine(), voice: ask('voice'), decisions: ask('decisions') };
 ghost.opUnClose(); out.closed = box.style.display;
 run("ccBusy.den = 'uninstall'"); out.claudeBusy = ghost.ccPcRow(pc); run("ccBusy.den = ''");
 run("opUnBusy['den:llamacpp'] = true"); out.llamaBusy = ghost.opProgramBlock(pc, pc.report.programs[0]); run("delete opUnBusy['den:llamacpp']");
@@ -423,7 +425,7 @@ class TestTheRowsAndTheConfirm:
         assert "<h3>Uninstall the model engine (llama.cpp) from DEN-PC?</h3>" in d["llamacpp"]
         assert "This removes the engine program from DEN-PC. Your downloaded models stay. It frees about 1.5 GB. You can install it again any time: loading a model gets it again." in d["llamacpp"]
         assert "<h3>Uninstall Higgs voice from DEN-PC?</h3>" in d["voice"] and "Your own voice clips stay." in d["voice"]
-        assert "<h3>Uninstall the local decision model from DEN-PC?</h3>" in d["decisions"] and "Your other providers are not affected." in d["decisions"]
+        assert "<h3>Uninstall decision model?</h3>" in d["decisions"] and "DEN-PC" in d["decisions"] and "Other providers aren't affected." in d["decisions"]
         for text in d.values():
             assert 'class="vc-dialog"' in text and ">Cancel</button>" in text and ">Uninstall</button>" in text and 'class="vc-ft"' in text
             assert "code" not in text.replace("sign-in code", "").replace("code>", "") or "token" not in text.lower()

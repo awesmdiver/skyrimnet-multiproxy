@@ -153,7 +153,7 @@ async def test_still_cut_off_gives_the_new_message_not_the_broken_json_one(proxy
         return "", {"output_tokens": mt, "stop_reason": "max_tokens"}
     with pytest.raises(HTTPException) as e:
         await proxy_module._recover_cut_off("", dict(CUT), True, ask, 256, "rid", "claude-sonnet-5-5")
-    assert e.value.status_code == 502 and e.value.detail == "The AI ran out of room before it finished its answer."
+    assert e.value.status_code == 502 and e.value.detail == "Output limit reached · The AI ran out of room before finishing its answer."
     assert "broken answer" not in e.value.detail
 
 

@@ -54,7 +54,7 @@ class TestChooseRunOn:
     def test_automatic_without_a_card_or_a_free_memory_reading_stays_off_the_card(self):
         assert de.choose_run_on("automatic", hardware(gpu=False, free_vram_gb=None), self.NEED)[0] == "cpu"
         mode, why = de.choose_run_on("automatic", hardware(free_vram_gb=None, vendor="amd"), self.NEED)
-        assert mode == "cpu" and "graphics card free for the game" in why
+        assert mode == "cpu" and why == "MultiProxy can't read this card's free memory, so it runs on system memory. Choose Graphics card to use the card."
 
     def test_the_players_choice_is_followed(self):
         assert de.choose_run_on("gpu", hardware(free_vram_gb=0.5), self.NEED) == ("gpu", "You chose the graphics card.")
@@ -157,7 +157,7 @@ class TestInstall:
     async def test_no_room_on_the_drive_refuses_but_little_memory_only_warns(self, tmp_path):
         engine, _, _ = make_engine(tmp_path, hw=hardware(free_disk_gb=0.1))
         fit = engine.fit_check()
-        assert fit["verdict"] == "refuse" and "isn't enough room" in fit["reasons"][0]
+        assert fit["verdict"] == "refuse" and "Not enough disk space" in fit["reasons"][0]
         with pytest.raises(de.DecisionError):
             engine.start_install()
         real = de.DecisionEngine(lambda: tmp_path / "real", engine.store, lambda: {"model": "kev-4b"}, lambda: tmp_path, None, hardware_fn=lambda f: hardware(free_disk_gb=1.0))
@@ -167,7 +167,7 @@ class TestInstall:
         fit = engine2.fit_check()
         assert fit["verdict"] == "warn" and fit["runOn"] == "cpu" and any("system memory" in w for w in fit["warnings"])
         engine3, _, _ = make_engine(tmp_path / "c", hw=hardware(gpu=False, free_vram_gb=None))
-        assert engine3.fit_check()["verdict"] == "warn" and "No graphics card" in engine3.fit_check()["warnings"][0]
+        assert engine3.fit_check()["verdict"] == "warn" and "No graphics card found" in engine3.fit_check()["warnings"][0]
 
 
 # ---- starting: where, and what the status says --------------------------------------------------------------------------------------------------
@@ -568,6 +568,19 @@ class TestAStopMultiProxyCausedIsNamedAsWhatItWas:
         assert engine.status()["detail"] == "" and "unexpectedly" not in engine.log_tail()
         await engine.close()
 
+    async def test_a_restart_is_marked_in_the_status_until_it_is_ready_or_failed(self, tmp_path):
+        engine, _, _ = await installed_engine(tmp_path)
+        assert engine.status()["restarting"] is False
+        await engine.restart()
+        s = engine.status()                      # it came back ready: the mark is gone
+        assert s["state"] == "ready" and s["restarting"] is False
+        engine.restarting = True                 # still loading after the call returned: the mark stays, also for a page opened now
+        engine.state = "starting"
+        assert engine.status()["restarting"] is True
+        engine.state = "died"                    # failed: back to the normal buttons
+        assert engine.status()["restarting"] is False
+        await engine.close()
+
     async def test_a_plain_stop_is_just_stopped(self, tmp_path):
         engine, _, _ = await installed_engine(tmp_path)
         await engine.stop()
@@ -582,5 +595,5 @@ class TestAStopMultiProxyCausedIsNamedAsWhatItWas:
         with pytest.raises(de.DecisionNotReady):
             await engine.answer("x", {"q": {"type": "noul", "instructions": "?"}})
         s = engine.status()
-        assert s["state"] == "died" and "The model stopped unexpectedly" in s["detail"]
+        assert s["state"] == "died" and "Stopped unexpectedly · " in s["detail"]
         await engine.close()

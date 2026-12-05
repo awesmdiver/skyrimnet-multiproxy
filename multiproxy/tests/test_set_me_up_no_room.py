@@ -21,7 +21,7 @@ def test_no_room_with_a_paired_pc_names_it_and_the_model_that_fits_there():
     p = no_room_plan(other_pcs=[pc()])
     n = p["noRoom"]
     assert all(o["verdict"] == "no" for o in sm.chat_options(card(16), True, 10 * GB)) and p["chat"] is None
-    assert n["warning"] == "There isn't enough VRAM (graphics memory) to run models alongside Skyrim on this PC."
+    assert n["warning"] == "Not enough graphics memory · Not enough graphics memory to run models alongside Skyrim on this PC."
     assert n["steps"] == [{"text": "Den PC is paired. Set up models there. It has room for Gemma 4 26B-A4B.", "button": "Open Other devices", "action": "pc", "id": "den-pc"}] or \
         n["steps"][0]["text"].startswith("Den PC is paired. Set up models there. It has room for Gemma 4")
     assert n["steps"][0]["button"] == "Open Other devices" and n["steps"][0]["id"] == "den-pc" and len(n["steps"]) == 1
@@ -140,7 +140,7 @@ def test_no_room_panel_draws_the_numbered_steps_with_their_buttons_and_they_go_t
       console.log(JSON.stringify([shots, afterPc, afterAdd, afterCloud]));
     """)
     (with_pc, without_pc, fine), after_pc, after_add, after_cloud = out
-    assert "There isn&#39;t enough VRAM (graphics memory) to run models alongside Skyrim on this PC." in with_pc and "smu-warn" in with_pc
+    assert "Not enough graphics memory to run models alongside Skyrim on this PC." in with_pc and "mp-wl" in with_pc
     assert "Den PC is paired. Set up models there." in with_pc and "Open Other devices" in with_pc and 'type="radio"' not in with_pc and "Quick decisions" in with_pc
     assert "Cloud models handle dialogue better" not in with_pc and "Add a PC" not in with_pc
     assert "Use another PC for the models. Add one here." in without_pc and ">Add a PC<" in without_pc and "Or use a cloud model." in without_pc and ">Open Providers<" in without_pc

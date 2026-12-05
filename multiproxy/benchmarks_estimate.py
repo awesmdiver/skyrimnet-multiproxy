@@ -87,7 +87,7 @@ def estimate_gpu_need(size_bytes: int, facts, settings: dict, slots: int, per_sl
     vision = int(mmproj_size / MIB) + lem.VISION_EXTRA_MB if mmproj_size else 0
     total = weights + cache + vision + lem.COMPUTE_MIN_MB + lem.PROCESS_OVERHEAD_MB
     return Need(total, margin_mb(total), CONFIDENCE_WEAK, SOURCE_FALLBACK, slots, per_slot_tokens, ctx,
-                {"weightsMb": weights, "visionMb": vision, "cacheMb": cache, "computeMb": lem.COMPUTE_MIN_MB, "engineMb": lem.PROCESS_OVERHEAD_MB}, est.reason or "The model's details were not available.")
+                {"weightsMb": weights, "visionMb": vision, "cacheMb": cache, "computeMb": lem.COMPUTE_MIN_MB, "engineMb": lem.PROCESS_OVERHEAD_MB}, est.reason or "Model details unavailable · The model's details weren't available.")
 
 
 def verdict(need: Need, free_mb: Optional[float]) -> Optional[str]:

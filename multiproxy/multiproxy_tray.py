@@ -34,6 +34,7 @@ import build_info
 import hidden_process
 import local_channel
 import process_watch
+import readable_json
 import settings_files
 
 PROGRAM_DIR = Path(__file__).resolve().parent
@@ -44,7 +45,7 @@ START_TIMEOUT_SECONDS = 90                  # models are warmed and every AI is 
 POLL_SECONDS = 1.5
 LOCK_PORT_DEFAULT = 18777                   # one tray app per device: whoever holds this local port is the one
 LOG_LINES_SHOWN = 300
-RELEASES_URL = "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/latest"
+RELEASES_URL = "https://fateless.ai/plugins/awesmdiver/skyrimnet-multiproxy"          # where to get a new MultiProxy: its Fateless page (the same as multiproxy.FATELESS_PAGE_URL; the tray does not import the server)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -59,15 +60,22 @@ def icon_color(state: str, ready: int) -> str:
     return "red"
 
 
+NO_AI_HOVER = "No AI set up · MultiProxy is running; voice and decisions still work."
+
+
 def hover_text(state: str, ready: int = 0, total: int = 0, reason: str = "") -> str:
     if state == "running":
+        if total and not ready:
+            return NO_AI_HOVER                                        # the yellow icon's meaning, in words
         return f"MultiProxy is running · {ready} of {total} models ready"
     if state == "starting":
         return "MultiProxy: starting…"
     if state == "failed":
-        return f"MultiProxy couldn't start: {reason.rstrip('.')}. Click 'View recent activity' to see why."      # whole: it is also the first line of the menu (the icon's hover is cut at 127 characters where it is set)
+        if " · " in reason:
+            return reason                     # explain_start_failure's own "Lead · details" line (Gemini's words, 2026-12-04)
+        return f"MultiProxy didn't start · {reason.rstrip('.')}. Click 'View recent activity' to see why."      # whole: it is also the first line of the menu (the icon's hover is cut at 127 characters where it is set)
     if state == "crashed":
-        return "MultiProxy stopped. Click 'View recent activity' to see why, then try again."
+        return "MultiProxy stopped · Click 'View recent activity' to see why, then try again."
     return "MultiProxy: stopped"
 
 
@@ -84,7 +92,7 @@ def menu_model(*, version: str, state: str, start_with_windows: bool, start_with
         {"key": "version", "text": " · ".join([version] + ([f"built {build}"] if build else []) + [STATE_WORDS.get(state, 'Stopped')]), "enabled": False},
         {"key": "-", "text": None},
         {"key": "open_dashboard", "text": "Open dashboard", "default": True},
-        {"key": "toggle_server", "text": "Stop MultiProxy" if state in ("running", "starting") else "Start MultiProxy"},
+        {"key": "toggle_server", "text": "Shut down MultiProxy" if state in ("running", "starting") else "Start MultiProxy"},
         {"key": "view_logs", "text": "View recent activity"},
         {"key": "live_log", "text": "Watch activity live"},
         {"key": "-", "text": None},
@@ -104,12 +112,12 @@ def explain_start_failure(log_lines: list, exit_code: Optional[int], port: int) 
     text = "\n".join(log_lines[-40:])
     if re.search(r"Port \d+ is already in use|port \d+ is already in use", text) or "address already in use" in text.lower():
         if "another MultiProxy" in text:
-            return "MultiProxy is already running. Check the icons by your clock."
-        return "another program is using MultiProxy's address. Check Help to change it."
+            return "MultiProxy already running · MultiProxy is already running. Check clock icons, or click 'View recent activity'."
+        return "Port in use · Another program uses MultiProxy's address. Check Help to change it, or click 'View recent activity'."
     m = re.search(r"No module named '([^']+)'", text)
     if m:
-        return "a needed file is missing. Please reinstall MultiProxy."
-    return "something went wrong while starting. Click 'View recent activity' to see why."
+        return "Missing required file · A needed file is missing. Reinstall MultiProxy, or click 'View recent activity'."
+    return "MultiProxy didn't start · Something went wrong while starting. Click 'View recent activity' to see why."
 
 
 def should_quit_for_skyrim(*, auto_close: bool, owned_by_skyrim: bool, closed_seq: int, handled_seq: Optional[int]) -> bool:
@@ -236,7 +244,7 @@ class ServerHost:
     def __init__(self, program_dir: Path, *, popen: Callable = hidden_process.popen, log_path: Optional[Path] = None, env_extra: Optional[dict] = None):
         self.dir = Path(program_dir)
         self._popen = popen
-        self.log_path = Path(log_path) if log_path else Path(settings_files.settings_dir(self.dir)) / "multiproxy.log"
+        self.log_path = Path(log_path) if log_path else Path(settings_files.logs_dir(self.dir)) / "multiproxy.log"
         self.env_extra = env_extra or {}
         self.proc = None
         self.state = "stopped"
@@ -523,7 +531,7 @@ class Controller:
         if e.set(on):
             cfg = settings_files.read_json(self.config_path)
             cfg["start_with_windows"] = on
-            settings_files.write_json(self.config_path, cfg)
+            readable_json.write_private(self.config_path, cfg)
 
     def do_start_stop_skyrim(self) -> None:
         if not self.mod_detected():
@@ -584,6 +592,96 @@ def make_icon(color: str):
     return img
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Making sure Windows really has the icon (2026-12-01)
+# pystray adds the icon with one Shell_NotifyIcon call and throws away the answer. Right after an installer closes and restarts the program the taskbar can be too busy to take it,
+# and then nothing says so: the icon is simply missing until Explorer restarts. (pystray does add it again when Explorer restarts: TaskbarCreated.)
+# ---------------------------------------------------------------------------------------------------------------------------------
+ICON_LOOK_PAUSES = (2, 4)                   # seconds before the first look, then before the second (so at 2 s and at 6 s after the icon was added)
+ICON_RETRY_PAUSES = (3, 5, 10, 15, 30)      # after each new try: how long to wait before looking again; this many tries, then stop quietly
+ICON_MISSING_LINE = "The tray icon was not in Windows' taskbar; adding it again (try {n} of {total})"
+ICON_GAVE_UP_LINE = "The tray icon is still not in Windows' taskbar after {total} tries; giving up. MultiProxy keeps running: start it again from the Start menu to open the dashboard"
+
+
+class IconKeeper:
+    """Looks twice that Windows has the icon and adds it again, a few times with a pause, when it does not. Opens no window and sends no notification: it only writes log lines.
+    `present()` -> True / False / None (cannot tell: nothing is done); `add_again()` adds it; `wait(seconds)` -> True when the program is quitting (then everything stops)."""
+
+    def __init__(self, present: Callable, add_again: Callable, log: Callable, wait: Callable, look_pauses=ICON_LOOK_PAUSES, retry_pauses=ICON_RETRY_PAUSES):
+        self.present, self.add_again, self.log, self.wait = present, add_again, log, wait
+        self.look_pauses, self.retry_pauses = tuple(look_pauses), tuple(retry_pauses)
+
+    def _looks_missing(self) -> Optional[bool]:
+        try:
+            ok = self.present()
+        except Exception:
+            return None
+        return None if ok is None else not ok
+
+    def run(self) -> str:
+        """-> "ok" (it was there both times), "fixed", "gave up", "unknown" (cannot tell here) or "stopped" (the program was quitting)."""
+        missing = False
+        for pause in self.look_pauses:
+            if self.wait(pause):
+                return "stopped"
+            missing = self._looks_missing()
+            if missing is None:
+                return "unknown"
+            if missing:
+                break
+        if not missing:
+            return "ok"
+        total = len(self.retry_pauses)
+        for n, pause in enumerate(self.retry_pauses, 1):
+            self.log(ICON_MISSING_LINE.format(n=n, total=total))
+            try:
+                self.add_again()
+            except Exception:
+                pass                        # (the look below decides whether it worked)
+            if self.wait(pause):
+                return "stopped"
+            missing = self._looks_missing()
+            if missing is None:
+                return "unknown"
+            if not missing:
+                return "fixed"
+        self.log(ICON_GAVE_UP_LINE.format(total=total))
+        return "gave up"
+
+
+def windows_icon_present(icon) -> Optional[bool]:
+    """Does Windows have this pystray icon? True / False, or None when it cannot be asked (not Windows, or pystray looks different). Two questions, both must say yes: a
+    "change the tooltip" request for it (refused when the icon was never added) and where its square is (Shell_NotifyIconGetRect)."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    try:
+        from pystray._util import win32
+        hwnd, uid = icon._hwnd, id(icon)
+    except Exception:
+        return None
+    data = win32.NOTIFYICONDATAW(cbSize=ctypes.sizeof(win32.NOTIFYICONDATAW), hWnd=hwnd, hID=uid, uFlags=win32.NIF_TIP, szTip=(icon.title or "")[:127])
+    if not win32.Shell_NotifyIcon(win32.NIM_MODIFY, data):
+        return False
+
+    class IconId(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT), ("guidItem", ctypes.c_byte * 16)]
+    try:
+        get_rect = ctypes.windll.shell32.Shell_NotifyIconGetRect
+        get_rect.argtypes, get_rect.restype = (ctypes.POINTER(IconId), ctypes.POINTER(wintypes.RECT)), ctypes.c_long
+        ident, rect = IconId(ctypes.sizeof(IconId), hwnd, uid), wintypes.RECT()
+        return get_rect(ctypes.byref(ident), ctypes.byref(rect)) == 0
+    except (AttributeError, OSError):
+        return True                          # (an older Windows without that call: the first answer stands)
+
+
+def windows_add_again(icon) -> None:
+    """Take the icon out and put it in again, through pystray's own public switch."""
+    icon.visible = False
+    icon.visible = True
+
+
 class Tray:
     def __init__(self, ctl: Controller):
         import pystray                       # ImportError here is caught by the caller: no tray, the server still runs
@@ -635,6 +733,9 @@ class Tray:
         def setup(icon):
             icon.visible = True
             threading.Thread(target=self._poll_loop, daemon=True).start()
+            if sys.platform == "win32":
+                keeper = IconKeeper(lambda: windows_icon_present(icon), lambda: windows_add_again(icon), self.ctl.log, self.ctl.quit_requested.wait)
+                threading.Thread(target=keeper.run, daemon=True).start()
         self.icon = self.pystray.Icon("SkyrimNet MultiProxy", make_icon("yellow"), "MultiProxy: starting…", self._menu())
         threading.Thread(target=self._watch_quit, daemon=True).start()
         self.icon.run(setup)
@@ -754,9 +855,12 @@ def _tray_log(program_dir: Path):
     log = logging.getLogger("multiproxy-tray")
     if not log.handlers:
         log.setLevel(logging.INFO)
-        h = logging.handlers.RotatingFileHandler(Path(settings_files.settings_dir(program_dir)) / "multiproxy-tray.log", maxBytes=200_000, backupCount=1, encoding="utf-8")
+        moved = settings_files.move_old_logs(program_dir)        # first start after the logs got their own folder: bring the old ones along
+        h = logging.handlers.RotatingFileHandler(Path(settings_files.ensure_logs_dir(program_dir)) / "multiproxy-tray.log", maxBytes=200_000, backupCount=1, encoding="utf-8")
         h.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S"))
         log.addHandler(h)
+        if moved:
+            log.info("Moved the old log files into the logs folder: " + ", ".join(moved))
     return log
 
 
@@ -797,7 +901,7 @@ def run_tray(args) -> int:
     return 0
 
 
-LIVE_LOG_FAILED = "Could not start the live activity window: {why}"
+LIVE_LOG_FAILED = "Couldn't open activity window · Couldn't start the live activity window: {why}"
 LIVE_LOG_PRESS_ENTER = "Press Enter to close this window."
 
 
@@ -834,7 +938,7 @@ def main(argv: Optional[list] = None) -> int:
     ap = argparse.ArgumentParser(description="SkyrimNet MultiProxy")
     ap.add_argument("command", nargs="?", default="run", choices=["run", "view-logs", "live-log", "quit"])
     ap.add_argument("--from-skyrim", action="store_true", help="the Skyrim mod started this (so closing Skyrim may quit it)")
-    ap.add_argument("--log", default=str(SETTINGS_DIR / "multiproxy.log"))
+    ap.add_argument("--log", default=str(SETTINGS_DIR / settings_files.LOGS_DIRNAME / "multiproxy.log"))
     args = ap.parse_args(argv)
     if args.command == "quit":                      # used by the installer: ask a running tray app to stop its server and quit, and wait for it to go
         lock = SingleInstance()

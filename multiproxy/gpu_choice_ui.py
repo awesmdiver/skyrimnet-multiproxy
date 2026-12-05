@@ -62,12 +62,12 @@ function gcRender() {
         ' onchange="gcSet(' + i + ',' + j + ', this.value)">' +
         pc.cards.map(c => '<option value="' + esc(c.id) + '"' + (c.id === chosen ? ' selected' : '') + '>' + esc(gcCardLabel(c, pc.cards)) + '</option>').join('') +
         '<option value=""' + (chosen === '' ? ' selected' : '') + '>' + esc(GC_AUTOMATIC) + '</option></select></div>';
-      if (ai.note) h += '<div class="st-hint gc-sub">' + esc(ai.note) + '</div>';
+      if (ai.note) h += ai.note.indexOf(' · ') > 0 ? mpWarn(ai.note, { cls: 'gc-sub' }) : '<div class="st-hint gc-sub">' + esc(ai.note) + '</div>';          // our own notes are warnings; an engine's own words stay muted
       if (ai.restartNeeded) {
         h += '<div class="st-hint gc-sub">' + esc(GC_RESTART_HINT) + ' <button' + (gcBusy[k] || !pc.online ? ' disabled' : '') + ' onclick="gcRestart(' + i + ',' + j + ')">' +
           esc(gcBusy[k] ? GC_RESTARTING : GC_RESTART_BUTTON) + '</button></div>';
       }
-      if (gcMsg[k]) h += '<div class="st-err gc-sub">' + esc(gcMsg[k]) + '</div>';
+      if (gcMsg[k]) h += mpWarn(gcMsg[k], { err: true, cls: 'st-err gc-sub' });
     });
   });
   el.innerHTML = h;
@@ -88,7 +88,7 @@ async function gcRestart(i, j) {
   gcBusy[k] = true;
   gcRender();
   try {
-    if (ai.key === 'decisions') await stPost('/config/decisions/restart', here ? {} : { pc: pc.id });
+    if (ai.key === 'decisions') await stPost('/config/decisions/restart', { pc: pc.id });      // always named: with nothing named it goes to wherever the decision model runs, which may be another device
     else if (ai.key === 'voice') await stPost(here ? '/config/voice/restart' : '/config/voice/pc/restart', here ? {} : { id: pc.id });
     else {
       const id = ai.key.slice(6);

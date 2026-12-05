@@ -270,7 +270,7 @@ def test_the_benchmarks_line_is_for_an_amd_card_only_and_links_the_issues_page()
     for key in ("amd", "mixedPicked"):
         h = out[key]
         text = re.sub(r"<[^>]+>", "", h).replace("&#39;", "'")
-        assert text == "AMD cards are new in MultiProxy and not fully tested. If something looks wrong, please tell us on the project's Issues page."
+        assert text == "AMD support is experimental: not fully tested yet. If something looks wrong, tell us on the project's Issues page."
         assert 'href="https://github.com/awesmdiver/skyrimnet-multiproxy/issues"' in h and ">Issues page</a>" in h
 
 
@@ -291,7 +291,7 @@ def test_the_graphics_memory_panel_line_is_for_an_amd_card_only():
     assert r.returncode == 0, r.stderr[-800:]
     nvidia, blank, none, amd_html = json.loads(r.stdout.strip().splitlines()[-1])
     assert nvidia == "" and blank == "" and none == ""
-    assert re.sub(r"<[^>]+>", "", amd_html).replace("&#39;", "'") == "AMD cards are new in MultiProxy and not fully tested. If something looks wrong, please tell us on the project's Issues page."
+    assert re.sub(r"<[^>]+>", "", amd_html).replace("&#39;", "'") == "AMD support is experimental: not fully tested yet. If something looks wrong, tell us on the project's Issues page."
     assert 'href="https://github.com/awesmdiver/skyrimnet-multiproxy/issues"' in amd_html and "lm-muted" in amd_html
 
 

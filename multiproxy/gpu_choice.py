@@ -22,9 +22,9 @@ from typing import Any, Callable, Optional
 import gpu_nvml
 import hidden_process
 
-CARD_GONE = "The graphics card you chose ({name}) isn't in this device anymore, so Automatic is used."
-CARD_NOT_USABLE = "The software installed here can't use {name}, so Automatic is used."
-CARD_NOT_LISTED = "The software didn't list {name}, so Automatic is used."
+CARD_GONE = "Graphics card unavailable · Chosen card (`{name}`) isn't in this device anymore, so **Automatic** is used."
+CARD_NOT_USABLE = "Graphics card unsupported · Installed software can't use `{name}`, so **Automatic** is used."
+CARD_NOT_LISTED = "Graphics card not listed · Software didn't list `{name}`, so **Automatic** is used."
 NAME_NOISE = re.compile(r"\b(nvidia|geforce|amd|radeon|intel|r|tm|graphics|corporation|laptop|gpu|\(r\)|\(tm\))\b", re.I)
 
 

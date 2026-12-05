@@ -38,13 +38,19 @@ class FakeLocal:
     def __init__(self, ids=("chat",), choices=None):
         self.servers = {i: SimpleNamespace(state="running", proc=SimpleNamespace(returncode=None)) for i in ids}
         self.guard_stops, self.stopped, self.choices = {}, [], choices or {}
+        self.started, self.size = [], 0                     # (a model's file size in bytes: 0 unless a test says)
 
     async def stop(self, mid):
         self.servers[mid].state = "stopped"
         self.stopped.append(mid)
 
+    async def start(self, mid):
+        self.guard_stops.pop(mid, None)                     # (the real start ends the note)
+        self.servers[mid].state = "running"
+        self.started.append(mid)
+
     def installed(self):
-        return [SimpleNamespace(id=i, name=f"Model {i}") for i in self.servers]
+        return [SimpleNamespace(id=i, name=f"Model {i}", size=self.size) for i in self.servers]
 
     def _choice_for(self, mid):
         return self.choices.get(mid)
@@ -254,8 +260,102 @@ async def test_the_note_is_there_after_a_stop_and_gone_when_the_game_closes(tmp_
 
 
 def test_the_words_are_in_one_place_and_the_notice_names_the_model():
-    assert gg.notice("Gemma 4 26B A4B") == "Stopped Gemma 4 26B A4B: Skyrim's graphics memory was nearly full."
-    assert set(gg.WORDS) == {"notice", "switchTitle", "switchHint"}
+    assert gg.notice("Gemma 4 26B A4B") == "Paused for Skyrim memory · Stopped `Gemma 4 26B A4B` while Skyrim's graphics memory was nearly full."
+    assert gg.notice("Gemma 4 26B A4B", True).startswith("Stopped for Skyrim memory · Stopped `Gemma 4 26B A4B` three times recently")
+    assert gg.plain(gg.notice("Gemma") + " " + gg.WORDS["repeat"]) == "Stopped Gemma while Skyrim's graphics memory was nearly full. Press Start when ready."
+    assert set(gg.WORDS) == {"notice", "wait", "repeatNotice", "repeat", "answer", "switchTitle", "switchHint", "unreadable"}
+
+
+# ---- waiting for room, then starting again (2026-11-19) ---------------------------------------------------------------------------
+async def stop_it(g, mon):
+    mon.set_free(NEARLY_FULL)
+    await steps(g, 4)                                       # low for six seconds: stopped
+    assert g.local.stopped and g.local.servers["chat"].state == "stopped"
+
+
+@pytest.mark.asyncio
+async def test_no_restart_while_memory_is_low_and_none_before_the_minimum_even_with_room(tmp_path):
+    g, local, mon, *_ = make(tmp_path)
+    await stop_it(g, mon)
+    await steps(g, 20)                                      # 40 more seconds, still low: stays stopped
+    assert local.started == []
+    mon.set_free(8 * GB)                                    # room again, but it has been under a minute since the stop
+    await steps(g, 5)
+    assert local.started == [] and g.clock() < gg.RESUME_MIN_SECONDS + 10
+
+
+@pytest.mark.asyncio
+async def test_it_starts_once_there_is_room_for_the_hold_and_the_note_ends(tmp_path):
+    g, local, mon, _, clock = make(tmp_path)
+    await stop_it(g, mon)
+    mon.set_free(8 * GB)
+    while clock() < gg.RESUME_MIN_SECONDS + gg.RESUME_HOLD_SECONDS + 10:
+        await g.step()
+    assert local.started == ["chat"] and local.guard_stops == {} and g.starts == ["chat"]
+    assert clock() - 6 >= gg.RESUME_MIN_SECONDS, "never faster than the minimum after the stop"
+
+
+@pytest.mark.asyncio
+async def test_a_dip_in_the_room_restarts_the_hold(tmp_path):
+    g, local, mon, _, clock = make(tmp_path)
+    await stop_it(g, mon)
+    while clock() < gg.RESUME_MIN_SECONDS + 2:
+        await g.step()
+    mon.set_free(8 * GB)
+    await steps(g, 3)                                       # 6 s of room
+    mon.set_free(NEARLY_FULL)
+    await steps(g, 1)
+    mon.set_free(8 * GB)
+    await steps(g, 3)                                       # 6 s again: never 10 in a row
+    assert local.started == []
+
+
+@pytest.mark.asyncio
+async def test_the_model_must_fit_not_just_the_reserve(tmp_path):
+    g, local, mon, _, clock = make(tmp_path)
+    local.size = 6 * GB * 1024 * 1024                       # a 6 GB model needs reserve + 6 GB + headroom
+    await stop_it(g, mon)
+    mon.set_free(5 * GB)                                    # more than the reserve, less than the model needs
+    while clock() < 200:
+        await g.step()
+    assert local.started == []
+    mon.set_free(12 * GB)
+    while clock() < 240:
+        await g.step()
+    assert local.started == ["chat"]
+
+
+@pytest.mark.asyncio
+async def test_three_stops_in_ten_minutes_ends_the_automatic_restarts_and_says_so(tmp_path):
+    g, local, mon, _, clock = make(tmp_path)
+    for n in range(gg.REPEAT_STOPS):
+        mon.set_free(NEARLY_FULL)
+        await steps(g, 4)
+        assert local.servers["chat"].state == "stopped"
+        mon.set_free(8 * GB)
+        if n < gg.REPEAT_STOPS - 1:
+            while not local.started or len(local.started) <= n:
+                await g.step()
+    assert "chat" in local.guard_repeat and len(local.started) == gg.REPEAT_STOPS - 1
+    await steps(g, 100)                                     # plenty of room and time: it stays off until the player presses Start
+    assert len(local.started) == gg.REPEAT_STOPS - 1
+    assert gg.WORDS["repeat"] == "Press **Start** when ready."
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_lines_follow_the_guard_state(tmp_path, running):
+    local = running
+    mon = FakeMonitor()
+    mon.set_free(NEARLY_FULL)
+    g, *_ = make(tmp_path, local, mon)
+    await steps(g, 4)
+    assert local.guard_wait("tiny-chat") == gg.WORDS["wait"]
+    local.guard_repeat.add("tiny-chat")
+    assert local.guard_wait("tiny-chat") == gg.WORDS["repeat"]
+    snap = await local.snapshot()
+    assert next(m for m in snap["installed"] if m["id"] == "tiny-chat")["guardWait"] == gg.WORDS["repeat"]
+    local.guard_stops.clear()
+    assert local.guard_wait("tiny-chat") == ""
 
 
 # ---- with a real LocalModels (a fake engine process behind it) -----------------------------------------------------------
@@ -267,19 +367,20 @@ async def test_stop_note_start_with_the_real_model_and_the_request_answer_is_the
     g, *_ = make(tmp_path, local, mon)
     await steps(g, 4)
     assert local.state_of("tiny-chat")[0] == "stopped"
-    assert local.guard_note("tiny-chat") == "Stopped Tiny Chat: Skyrim's graphics memory was nearly full."
+    assert local.guard_note("tiny-chat") == "Paused for Skyrim memory · Stopped `Tiny Chat` while Skyrim's graphics memory was nearly full."
     # what Skyrim's requests meet is exactly what a model stopped with the Stop button gives, which Routing already hands to the next AI in the job's route
     r = await client.post("/v1/chat/completions", json=_chat())
     assert r.status_code == 503 and "stopped" in json.dumps(r.json())
     import routing
     assert routing.failure_kind(r.status_code, json.dumps(r.json())) == "failed"
-    # more readings, even good ones: the guard never starts it again by itself
+    assert r.json()["error"]["message"] == gg.WORDS["answer"], "the plain, quick answer for a model the guard stopped"
+    # good readings right away: not before the minimum wait after the stop
     mon.set_free(8 * GB)
     await steps(g, 10)
     assert local.state_of("tiny-chat")[0] == "stopped"
     # the snapshot (the Local models tab) carries the note, and the Start button path clears it
     snap = await local.snapshot()
-    assert next(m for m in snap["installed"] if m["id"] == "tiny-chat")["guardNote"].startswith("Stopped Tiny Chat: Skyrim's graphics memory")
+    assert next(m for m in snap["installed"] if m["id"] == "tiny-chat")["guardNote"].startswith("Paused for Skyrim memory · Stopped `Tiny Chat` while Skyrim's graphics memory")
     s = await local.start("tiny-chat")
     await s.ready.wait()
     assert s.state == "running" and local.guard_note("tiny-chat") == ""
@@ -290,7 +391,7 @@ async def test_stop_note_start_with_the_real_model_and_the_request_answer_is_the
 def test_the_overview_says_it_once_with_a_start_button():
     from test_overview import base
     inp = base(local_models=[{"id": "gemma", "name": "gemma-4-12b", "modelName": "local/gemma", "state": "stopped",
-                              "guardNote": "Stopped gemma-4-12b: Skyrim's graphics memory was nearly full."}])
+                              "guardNote": "Paused for Skyrim memory · Stopped `gemma-4-12b` while Skyrim's graphics memory was nearly full."}])
     a = [x for x in inp["attention"] if "Skyrim's graphics memory was nearly full" in x["line"]]
     assert len(a) == 1 and a[0]["level"] == "warn" and a[0]["action"]["kind"] == "start" and a[0]["action"]["url"] == "/config/local-models/start"
     assert a[0]["action"]["body"] == {"id": "gemma"}
@@ -304,7 +405,7 @@ async def test_the_switch_is_on_by_default_is_saved_and_drives_the_guard(proxy_m
     r = await client.get("/config/settings")
     s = r.json()
     assert s["graphicsGuard"] is True
-    assert s["graphicsGuardWords"] == {"title": gg.WORDS["switchTitle"], "hint": gg.WORDS["switchHint"]}
+    assert s["graphicsGuardWords"] == {"title": gg.WORDS["switchTitle"], "hint": gg.WORDS["switchHint"], "unreadable": gg.WORDS["unreadable"]} and s["graphicsGuardReadable"] is True
     assert proxy_module.graphics_guard._enabled() is True
     r = await client.post("/config/settings", json={"graphicsGuard": False})
     assert r.json()["graphicsGuard"] is False

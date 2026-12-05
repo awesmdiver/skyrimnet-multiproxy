@@ -223,7 +223,7 @@ class TestChatThroughTheRoute:
         from fastapi import HTTPException
         r = self._post(proxy_module, test_client, AsyncMock(side_effect=HTTPException(status_code=502, detail="upstream down")))
         assert r.status_code >= 500
-        assert lines(facts, "failed (")
+        assert lines(facts, "failed: Server error · The service had a server error (`502`).")
 
     def test_a_reply_asked_for_twice_says_so(self, proxy_module, test_client, facts):
         rec = rf.RequestRecord("r9")

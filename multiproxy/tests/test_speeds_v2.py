@@ -493,7 +493,7 @@ class TestPageScript:
         assert _run_node(proxy_module, "console.log(JSON.stringify(orderRoles(['Memory','Vision'])))") == '["Memory","Vision"]'
 
     def test_the_defaults_are_words_and_last_hour(self, proxy_module):
-        assert _run_node(proxy_module, "console.log(speedUnit, healthShow)") == "words hour"
+        assert _run_node(proxy_module, "console.log(speedUnit, currentSpeedRange)") == "words today"
 
     def test_a_saved_choice_is_restored(self, proxy_module):
         script = "store['speeds.unit']='tokens'; store['speeds.healthShow']='ready';\n"
@@ -509,43 +509,9 @@ class TestPageScript:
         script = "setSpeedUnit = function(u){ speedUnit = u; prefSet('speeds.unit', u); };\nsetSpeedUnit('tokens'); console.log(store['speeds.unit'])"
         assert _run_node(proxy_module, script) == "tokens"
 
-    def test_reliability_words(self, proxy_module):
-        out = _run_node(proxy_module, "console.log([reliabilityText({pct:99,level:'ok'}), reliabilityText({pct:94,level:'warn'}), reliabilityText({pct:80,level:'bad'})].join('|'))")
-        assert out == "Reliable · 99%|Some errors · 94%|Unreliable · 80%"
-
     def test_short_verdict_wording(self, proxy_module):
         out = _run_node(proxy_module, "console.log([shortVerdict('ok','dialogue','Dialogue'), shortVerdict('warn','gamemaster','Game Master'), shortVerdict('ok','background','Memory'), shortVerdict('bad','vision','Vision')].join('|'))")
         assert out == "Quick for Dialogue|A bit slow for Game Master|Fine for Memory|Slow for Vision"
-
-    def test_a_card_shows_the_mockups_numbers(self, proxy_module):
-        script = """
-          currentThresholds = {dialogue:{good:2,slow:4}}; currentStartsThresholds = {dialogue:{good:1.5,slow:3}};
-          const html = renderSpeedRow({model:'claude-sonnet-5', avg:1.6, calls_total:5, roles:[{label:'Dialogue',class:'dialogue',category:'dialogue'}],
-            v2:{provider:'Claude', reliability:{pct:99,level:'ok'}, first_token:0.9, full:{fastest:0.8,typical:1.6,slowest:4.1},
-                speed:{words:62.4,tokens:83.2,estimated:false}, strip:[{e:1.0,ok:true},{e:0,ok:false}], failure_line:'1 failed: 1 "too busy"'}});
-          console.log(['Starts talking in','0.9s','Full reply in','1.6s','62 <small>words/s','via Claude','Reliable · 99%','Quick for Dialogue','0.8s fastest','typical 1.6s','4.1s slowest','Last 2 replies','1 failed'].every(t => html.includes(t)));
-        """
-        assert _run_node(proxy_module, script) == "true"
-
-    def test_estimated_speed_gets_the_approx_sign_and_tokens_switch_changes_units(self, proxy_module):
-        script = """
-          currentThresholds = {}; currentStartsThresholds = {};
-          const m = {model:'m', avg:2, calls_total:1, roles:[], v2:{reliability:{pct:100,level:'ok'}, first_token:null, first_token_note:'whole_reply',
-            full:{fastest:2,typical:2,slowest:2}, speed:{words:38,tokens:51,estimated:true}}};
-          const words = renderSpeedRow(m); speedUnit = 'tokens'; const toks = renderSpeedRow(m);
-          console.log(words.includes('≈ 38 <small>words/s') && toks.includes('≈ 51 <small>tokens/s') && words.includes('Sends the whole reply at once'));
-        """
-        assert _run_node(proxy_module, script) == "true"
-
-    def test_no_data_shows_dashes_not_zeros(self, proxy_module):
-        script = """
-          currentThresholds = {}; currentStartsThresholds = {};
-          const html = renderSpeedRow({model:'codex/x', avg:6.2, calls_total:3, roles:[], v2:{reliability:{pct:100,level:'ok'}, first_token:null, first_token_note:'whole_reply',
-            full:{fastest:6.2,typical:6.2,slowest:6.2}, speed_note:null, speed:null}});
-          console.log(html.includes('<span class="n">—</span>') && !html.includes('0 <small>'));
-        """
-        assert _run_node(proxy_module, script) == "true"
-
 
 # ---------------- honest labels on older history, and one "full reply" number (Speeds v2 fixes) ----------------
 
@@ -600,27 +566,6 @@ class TestOlderHistoryLabels:
         v2 = test_client.get("/stats/speeds?range=all").json()["models"][0]["v2"]
         assert (v2["first_token"], v2["first_token_note"], v2["speed"], v2["speed_note"]) == (None, "not_measured", None, "not_measured")
 
-    @pytest.mark.skipif(NODE is None, reason="Node isn't installed")
-    def test_the_card_says_not_measured_yet_for_both_and_never_whole_reply(self, proxy_module):
-        text = _text(_card_html(proxy_module, """{model:'claude-sonnet-5', avg:1.7, calls_total:5, roles:[],
-            v2:{provider:'Claude', reliability:{pct:100,level:'ok'}, first_token:null, first_token_note:'not_measured', speed:null, speed_note:'not_measured',
-                full:{fastest:1.2,typical:1.7,slowest:2.4}, strip:[]}}"""))
-        assert text.count("Not measured yet") == 2
-        assert "Sends the whole reply at once" not in text
-
-    def test_the_card_says_whole_reply_only_when_that_is_known(self, proxy_module):
-        text = _text(_card_html(proxy_module, """{model:'gpt-5.3-codex', avg:6.2, calls_total:3, roles:[],
-            v2:{provider:'Codex', reliability:{pct:100,level:'ok'}, first_token:null, first_token_note:'whole_reply', speed:null, speed_note:null,
-                full:{fastest:6.2,typical:6.2,slowest:6.2}, strip:[]}}"""))
-        assert "Sends the whole reply at once" in text and "Not measured yet" not in text
-
-    def test_a_model_with_no_successes_says_no_data_yet(self, proxy_module):
-        text = _text(_card_html(proxy_module, """{model:'x', avg:0.2, calls_total:1, roles:[],
-            v2:{provider:'OpenRouter', reliability:{pct:0,level:'bad'}, first_token:null, first_token_note:'no_data', speed:null, speed_note:'not_measured',
-                full:{fastest:null,typical:null,slowest:null}, strip:[{e:0.2,ok:false}]}}"""))
-        assert "No data yet" in text and "Not measured yet" not in text
-
-
 class TestOneFullReplyNumber:
     def test_the_headline_is_the_median_of_successes_never_below_fastest(self, proxy_module):
         # fast failures (which fail in a fraction of a second) mixed with slower successes
@@ -629,20 +574,6 @@ class TestOneFullReplyNumber:
         full = proxy_module._v2_model_stats(rows)["full"]
         assert full == {"fastest": 6.6, "typical": 7.6, "slowest": 9.0}
         assert full["typical"] >= full["fastest"]
-
-    def test_the_card_headline_equals_the_bars_typical(self, proxy_module):
-        text = _text(_card_html(proxy_module, """{model:'glm-5.3', avg:3.5, calls_total:9, roles:[],
-            v2:{provider:'GLM', reliability:{pct:37,level:'bad'}, first_token:null, first_token_note:'whole_reply', speed:null, speed_note:null,
-                full:{fastest:6.6,typical:7.6,slowest:9.0}, strip:[]}}"""))
-        assert "Full reply in 7.6s" in text          # NOT the old average (3.5s, dragged down by fast failures)
-        assert "typical 7.6s" in text and "6.6s fastest" in text
-        assert "3.5s" not in text
-
-    def test_no_successes_means_a_dash_not_the_failures_time(self, proxy_module):
-        text = _text(_card_html(proxy_module, """{model:'openrouter/qwen/qwen3-vl', avg:0.2, calls_total:1, roles:[],
-            v2:{provider:'OpenRouter', reliability:{pct:0,level:'bad'}, first_token:null, first_token_note:'no_data', speed:null, speed_note:'not_measured',
-                full:{fastest:null,typical:null,slowest:null}, strip:[{e:0.2,ok:false}]}}"""))
-        assert "Full reply in —" in text and "0.2s" not in text
 
     def test_through_the_endpoint_the_numbers_agree(self, proxy_module, test_client):
         db, now = proxy_module.SPEED_HISTORY_DB, time.time()
@@ -675,13 +606,8 @@ class TestPageMarkup:
     def test_the_new_pieces_are_on_the_page(self, test_client, proxy_module, monkeypatch):
         monkeypatch.setattr(proxy_module, "ENABLE_SPEED_TRACKING", True)
         html = " ".join(test_client.get("/").text.split())
-        for text in (
-            "How your AIs are doing right now",
-            "A quick verdict for each service you've used lately, so you can spot a struggling one before your NPCs do.",
-            "Used in the last hour", "Every ready service", "words/s", "tokens/s",
-            "Starts talking", "Share of this job", "Reliability",
-            'id="healthShow"', 'id="roleTabs"', 'id="unitToggle"',
-        ):
+        for text in ("Start here", "Press Open on a row to see where the time goes.", 'id="skBody"', 'id="skShow"', 'id="skWhere"', 'placeholder="Search..."', ">Last hour<", ">By task<", "Share of this task", "Successes",
+                     'id="roleTabs"'):
             assert text in html, text
 
     def test_the_stats_grid_drops_to_two_columns_on_a_narrow_window(self, test_client, proxy_module, monkeypatch):

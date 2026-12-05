@@ -770,7 +770,7 @@ class TestServerLifecycle:
         await asyncio.wait_for(s.ready.wait(), 20)
         assert s.state == "running"
         state, message = await _wait_state(svc, "tiny-model", {"failed"})
-        assert "stopped unexpectedly" in message and "code 1" in message
+        assert "stopped unexpectedly" in message and "code `1`" in message
         with pytest.raises(lm.LocalModelError):
             await svc.ensure_ready("local/tiny-model")
 
@@ -885,14 +885,14 @@ class TestExplainFailure:
             assert "graphics memory" in lm.explain_failure(text, 1)
 
     def test_bad_model_file(self):
-        assert "couldn't be loaded" in lm.explain_failure("error: failed to load model 'x.gguf'", 1)
+        assert "Couldn't load model file" in lm.explain_failure("error: failed to load model 'x.gguf'", 1)
 
     def test_too_new_a_model_for_the_engine(self):
-        assert "doesn't know this kind of model" in lm.explain_failure("unknown model architecture: 'gemma9'", 1)
+        assert "doesn't recognize this kind of model" in lm.explain_failure("unknown model architecture: 'gemma9'", 1)
 
     def test_anything_else_mentions_the_exit_code(self):
-        assert "(code 3)" in lm.explain_failure("???", 3)
-        assert "(code" not in lm.explain_failure("", None)
+        assert "code `3`" in lm.explain_failure("???", 3)
+        assert "code `" not in lm.explain_failure("", None)
 
 
 @pytest.mark.asyncio

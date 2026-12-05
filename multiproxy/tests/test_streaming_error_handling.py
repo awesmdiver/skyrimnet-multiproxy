@@ -149,7 +149,7 @@ async def test_missing_key_raises_instead_of_streaming_an_error(proxy_module):
     ):
         chunks, error = await _drain(fn(None, [{"role": "user", "content": "hi"}], model, 100))
         assert chunks == []
-        _assert_raised(error, 500, contains="Add one on the Providers tab.")
+        _assert_raised(error, 500, contains="Add one in the Providers tab.")
 
 
 # ---- GLM / Nano-GPT (dedicated handlers) ----

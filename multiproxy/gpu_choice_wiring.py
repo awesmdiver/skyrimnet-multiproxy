@@ -22,11 +22,11 @@ VOICE = "voice"
 DECISIONS_LABEL = "Local decision model"
 VOICE_LABEL = "Higgs voice"
 
-NO_AI = "That AI isn't installed on that device."
-NO_CARD = "That graphics card isn't in that device anymore."
-NO_PC = "That device isn't set up for this."
-PC_OFFLINE = "That device is offline right now, so you can't change its graphics card."
-NO_ANSWER = "That device didn't answer."
+NO_AI = "AI not installed · That AI isn't installed on that device."
+NO_CARD = "Graphics card not found · That graphics card isn't in that device anymore."
+NO_PC = "Device not set up · That device isn't set up for this."
+PC_OFFLINE = "Device offline · That device is offline right now, so you can't change its graphics card."
+NO_ANSWER = "No reply from device"
 
 
 def stored_choices(load_cfg: Callable[[], dict]) -> dict:
@@ -154,7 +154,7 @@ def setup(app, load_cfg: Callable[[], dict], save_cfg: Callable[[dict], None], l
         try:
             return await asyncio.to_thread(answer)
         except Exception:
-            return err(500, "Couldn't read the graphics cards.")
+            return err(500, "Couldn't read graphics cards · MultiProxy couldn't read the graphics cards.")
 
     @app.post("/config/gpu-choice")
     async def gpu_choice_set(request: Request):

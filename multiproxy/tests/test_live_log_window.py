@@ -40,8 +40,8 @@ def test_a_live_log_that_fails_stays_open_says_what_went_wrong_and_writes_it_dow
     code = mt.run_live_log(tmp_path / "x.log", out=out, wait=lambda: waited.append(1), note=said.append, follow=broken)
     shown = out.getvalue()
     assert code == 1 and waited == [1], "it waits for Enter instead of closing"
-    assert "Could not start the live activity window: OSError: [Errno 22] Invalid argument" in shown and "Press Enter to close this window." in shown
-    assert said and "Could not start the live activity window: OSError" in said[0], "the same text goes to the tray's log"
+    assert "Couldn't start the live activity window: OSError: [Errno 22] Invalid argument" in shown and "Press Enter to close this window." in shown
+    assert said and "Couldn't start the live activity window: OSError" in said[0], "the same text goes to the tray's log"
 
 
 def test_a_broken_screen_does_not_hide_the_failure_from_the_log_and_ctrl_c_or_success_change_nothing(tmp_path):

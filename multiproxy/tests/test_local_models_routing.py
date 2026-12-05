@@ -214,7 +214,7 @@ async def test_start_and_stop_routes(running, client):
 @pytest.mark.asyncio
 async def test_folder_route_rejects_a_bad_path_with_a_plain_message(client):
     r = await client.post("/config/local-models/folder", json={"path": "relative/path"})
-    assert r.status_code == 400 and "full folder path" in r.json()["detail"]
+    assert r.status_code == 400 and ("full folder path" in r.json()["detail"] or "use a full path" in r.json()["detail"])
 
 
 @pytest.mark.asyncio

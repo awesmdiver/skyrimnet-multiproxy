@@ -68,7 +68,7 @@ async def test_a_picture_codex_cannot_take_is_refused_in_plain_words(proxy_modul
     with patch.object(proxy_module, "_codex_path", lambda: "/fake/codex"), patch.object(proxy_module, "_codex_logged_in", AsyncMock(return_value=True)):
         with pytest.raises(HTTPException) as e:
             await proxy_module.call_codex_direct("sys", bad, "gpt-5.5", 100)
-    assert e.value.status_code == 400 and e.value.detail == "The Codex subscription can't look at pictures. Pick another AI for Vision on the Routing page."
+    assert e.value.status_code == 400 and e.value.detail == "Vision not supported · The Codex subscription can't look at pictures. Pick another AI for Vision on the Routing page."
 
 
 @pytest.mark.asyncio
@@ -81,7 +81,7 @@ async def test_grok_refuses_a_picture_and_never_starts_the_program(proxy_module)
             [c async for c in proxy_module.call_grok_streaming("sys", WITH_PICTURE, "grok-4", 100)]
     started.assert_not_called()
     for err in (e, e2):
-        assert err.value.status_code == 400 and err.value.detail == "The Grok subscription can't look at pictures. Pick another AI for Vision on the Routing page."
+        assert err.value.status_code == 400 and err.value.detail == "Vision not supported · The Grok subscription can't look at pictures. Pick another AI for Vision on the Routing page."
 
 
 @pytest.mark.asyncio
@@ -108,4 +108,4 @@ async def test_copilot_on_a_courier_refuses_a_picture(tmp_path):
         pytest.skip("no host class")
     with pytest.raises(cp.CopilotError) as e:
         await host.chat(None, {"model": "copilot/default", "messages": WITH_PICTURE})
-    assert e.value.status == 400 and e.value.message == "The Copilot subscription can't look at pictures. Pick another AI for Vision on the Routing page."
+    assert e.value.status == 400 and e.value.message == "Vision not supported · The Copilot subscription can't look at pictures. Pick another AI for Vision on the Routing page."

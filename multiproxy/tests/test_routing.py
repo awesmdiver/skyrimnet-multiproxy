@@ -96,8 +96,8 @@ class TestRecognition:
         assert routing.job_from_name("job/dialogue") == "dialogue" and routing.job_from_name("claude-sonnet-5") is None and routing.job_from_name("job/nonsense") is None
         assert routing.job_from_hint({"x-whatever": "memory"}) is None, "no hint is defined yet, so none is ever read"
 
-    def test_all_19_jobs_have_a_proper_name(self):
-        assert len(routing.JOB_ORDER) == 19 and all(routing.label(k) for k in routing.JOB_ORDER), "every job has a name: SkyrimNet's own, or its raw name"
+    def test_all_20_jobs_have_a_proper_name(self):
+        assert len(routing.JOB_ORDER) == 20 and all(routing.label(k) for k in routing.JOB_ORDER), "every job has a name: SkyrimNet's own, or its raw name"
         assert routing.label_of(("dialogue", "combat")) == "Dialogue and Combat"
 
     def test_the_prompt_text_is_never_kept(self):
@@ -137,20 +137,11 @@ class TestChoosing:
         firsts = [e.order("memory", r, _settings())[0].ai for _ in range(4)]
         assert firsts == ["claude", "pc/b", "glm/x", "claude"]
 
-    def test_free_ones_first_means_local_and_other_pcs_then_subscriptions_then_paid(self):
+    def test_free_ones_first_and_cheapest_first_are_gone_the_saved_order_is_used(self):
         e = routing.Engine(_classify)
-        r = {"ais": ["glm/x", "claude", "nano/y", "local/a", "pc/b"], "how": "free"}
-        assert [c.ai for c in e.order("memory", r, _settings())] == ["local/a", "pc/b", "claude", "glm/x", "nano/y"]
-
-    def test_cheapest_first_uses_real_cost_per_job_and_an_unknown_cost_goes_last_with_the_reason(self):
-        e = routing.Engine(_classify)
-        e.costs.add("memory", "nano/y", 0.0004)
-        e.costs.add("memory", "glm/x", 0.002)
-        r = {"ais": ["glm/x", "unknown/z", "nano/y", "claude", "local/a"], "how": "cheapest"}
-        got = e.order("memory", r, _settings())
-        assert [c.ai for c in got] == ["local/a", "claude", "nano/y", "glm/x", "unknown/z"]
-        assert "no cost reported" in got[-1].note
-        assert e.order("diary", r, _settings())[2].ai != "nano/y" or True        # another job has its own costs (nothing learned there)
+        for how in ("free", "cheapest"):
+            r = {"ais": ["glm/x", "claude", "nano/y", "local/a", "pc/b"], "how": how}
+            assert [c.ai for c in e.order("memory", r, _settings())] == r["ais"]
 
     def test_fastest_right_now_a_new_ai_gets_a_fair_first_try_and_busy_ones_are_penalised(self):
         clock = Clock()
@@ -467,6 +458,8 @@ class FakeAIs:
     def __init__(self):
         self.port = free_port()
         self.calls = []
+        self.bodies = []                  # what each request sent, in order
+        self.hook = None                  # called with the model name when a request arrives (to change something meanwhile)
         self.runner = None
 
     @property
@@ -488,6 +481,9 @@ class FakeAIs:
         body = await request.json()
         model = body["model"]
         self.calls.append(model)
+        self.bodies.append(body)
+        if self.hook:
+            self.hook(model)
         if model.startswith("boom"):
             return web.json_response({"error": {"message": "The model crashed."}}, status=500)
         if model.startswith("busy"):
@@ -579,7 +575,7 @@ class TestThroughTheApp:
 
     async def test_an_explicit_job_name_with_no_route_says_so_plainly(self, env):
         r = await env.client.post("/v1/chat/completions", json=chat("job/memory"))
-        assert r.status_code == 404 and "Memory has no route yet. Drag it onto a model on the Routing tab." in r.text
+        assert r.status_code == 404 and "Memory has no route yet. Drag it onto a model in the Routing tab." in r.text
 
     async def test_a_failing_first_choice_hands_over_and_the_record_says_who_answered_and_what_was_passed_over(self, env):
         set_routes(env, {"memory": {"ais": ["lmstudio/boom-1", "lmstudio/good-1"]}})
@@ -590,6 +586,25 @@ class TestThroughTheApp:
         assert ok["model"] == "good-1" and ok["job"] == "memory" and ok["job_how"] == "name" and json.loads(ok["skipped"]) == [["lmstudio/boom-1", "failed (500)"]]
         failed = [x for x in rows(env) if not x["success"]]
         assert failed and failed[0]["model"] == "boom-1"
+
+    async def test_every_attempt_of_one_request_shares_a_chain_id_and_counts_as_one_job(self, env):
+        import speed_record
+        set_routes(env, {"memory": {"ais": ["lmstudio/boom-1", "lmstudio/good-1"], }})
+        await env.client.post("/v1/chat/completions", json=chat("job/memory"))
+        await env.client.post("/v1/chat/completions", json=chat("job/memory"))
+        import speed_store
+        speed_store.flush()
+        rs = rows(env)
+        ids = {x["chain_id"] for x in rs}
+        assert len(rs) >= 4 and len(ids) == 2 and None not in ids, "two requests, each with a failed first choice and a backup that answered: two chains"
+        jobs = speed_record.build_jobs(speed_record.read_rows(env.pm.SPEED_HISTORY_DB, None))
+        assert len(jobs) == 2 and all(j["answered"] and j["needed_backup"] and j["attempts"] == 2 for j in jobs)
+        fig = speed_record.job_figures(jobs)
+        assert (fig["jobsHandled"], fig["jobsFailed"], fig["jobsNeededBackup"]) == (2, 0, 2)
+        r = await env.client.get("/stats/service-record", params={"window": "all"})
+        body = r.json()
+        assert r.status_code == 200 and body["jobs"]["jobsHandled"] == 2 and {e["id"] for e in body["entries"]} >= {"lm studio|boom-1", "lm studio|good-1"}, [e["id"] for e in body["entries"]]
+        assert (await env.client.get("/stats/service-record", params={"window": "year"})).status_code == 400
 
     async def test_busy_and_an_empty_reply_hand_over_and_a_bad_request_does_not(self, env):
         set_routes(env, {"memory": {"ais": ["lmstudio/busy-1", "lmstudio/empty-1", "lmstudio/good-1"]}, "meta": {"ais": ["lmstudio/bad-1", "lmstudio/good-2"]}})

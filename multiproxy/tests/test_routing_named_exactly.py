@@ -97,14 +97,3 @@ def test_a_job_with_a_route_of_its_own_is_not_overwritten_by_the_copy(monkeypatc
     monkeypatch.setattr(multiproxy, "_seen_how", {}); monkeypatch.setattr(multiproxy, "_named_seen", set())
     multiproxy._copy_split_routes()
     assert cfg["routing"]["routes"]["alpha_bg"]["ais"] == ["mine"]
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_page_gives_the_job_its_own_chip_with_the_note_and_the_group_a_smaller_label(tmp_path):
-    v = view(named=["alpha_bg"])
-    o = _page(tmp_path, v, "alpha_bg")
-    assert o["label"] == "alpha_bg" or "alpha" in o["label"].lower()
-    assert "Named exactly in SkyrimNet, so it has its own route." in o["card"] and "Pin this job by name" not in o["card"]
-    g = _page(tmp_path, v, "bravo_bg")
-    assert g["label"].startswith("6 ") and "Named exactly" not in g["card"] and "Move one job on its own" in g["card"]
-    assert "These jobs look the same to MultiProxy, so they move together." in g["card"]

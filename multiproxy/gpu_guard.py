@@ -9,8 +9,10 @@ The old memory check only runs when a model STARTS. The game's own use then grow
   * When a card has had less free memory than the reserve (the larger of RESERVE_PERCENT of the card and RESERVE_FLOOR_MB) for TRIP_SECONDS in a row, it stops the built-in
     chat models on that card with the very call the Stop button makes (LocalModels.stop). Nothing else is MultiProxy's to stop here: not the quick-decisions model, not the
     voice, not Ollama or LM Studio, not anything on a Courier.
-  * It never starts the model again by itself. LocalModels.guard_stops remembers the stop so the Overview and the Local models tab can say so and offer Start; the note ends when
-    the player presses Start or when the game has closed.
+  * It starts the model again by itself only once there is room (the reserve + the model's size + headroom free for RESUME_HOLD_SECONDS), never sooner than RESUME_MIN_SECONDS
+    after the stop, and not at all after REPEAT_STOPS stops within REPEAT_WINDOW_SECONDS (then the player presses Start). A request never starts a model.
+    LocalModels.guard_stops remembers the stop so the Overview and the Local models tab can say so and offer Start; the note ends when
+    the model starts (by this guard or the player's Start) or when the game has closed.
 
 Every number below is an estimate, not a measurement; change them here. Nothing in this module imports MultiProxy.
 """
@@ -18,8 +20,11 @@ import asyncio
 import datetime
 import json
 import os
+import re
 import time
 from typing import Callable, Optional
+
+import manual_start
 
 READ_SECONDS = 2.0               # how often the free memory is read while the game is running
 TRIP_SECONDS = 5.0               # free memory must stay below the reserve this long, in a row: one dip while the game loads a cell must not trip it
@@ -27,17 +32,43 @@ RESERVE_PERCENT = 5.0            # estimate: a card with less than this share of
 RESERVE_FLOOR_MB = 1536          # ... and so is any card with less than this free (1.5 GB: on a 24 GB or 16 GB card 5 percent is less than this)
 PROCESS_CHECK_EVERY = 5          # reads between "is the game's program still there?" (that is how a crash with no "closed" notice is noticed)
 EVENTS_FILE = "graphics-guard-events.jsonl"      # one line per stop, kept for good: never pruned
+# Starting the model again (2026-11-19). The guard waits for room instead of leaving the model off for good, but never in a loop. All estimates, change them here.
+RESUME_MIN_SECONDS = 60.0        # never start a stopped model sooner than this after its stop, however many requests arrive (a request never starts a model)
+RESUME_HOLD_SECONDS = 10.0       # the free memory must stay enough this long, in a row, before the model starts
+RESUME_HEADROOM_MB = 1024        # the room needed is the reserve above + the model's file size + this much for its working memory
+REPEAT_STOPS = 3                 # this many guard stops of one model within REPEAT_WINDOW_SECONDS: it stops starting itself and the Overview says so
+REPEAT_WINDOW_SECONDS = 600.0
 
 # Every word the player sees from this feature. Kept here so the design side's wording pass has one place to read and change.
 WORDS = {
-    "notice": "Stopped {model}: Skyrim's graphics memory was nearly full.",
+    # The model row's warning line is notice + " " + wait, or repeatNotice + " " + repeat after repeated stops ("Lead-in · details", `values` as chips, **buttons** bold:
+    # Gemini's words, 2026-12-04; local_models_ui.py draws it with steps_ui.py's mpWarn, the Overview shows it without the marks).
+    "notice": "Paused for Skyrim memory · Stopped `{model}` while Skyrim's graphics memory was nearly full.",
+    "wait": "It restarts on its own when there's room.",
+    "repeatNotice": "Stopped for Skyrim memory · Stopped `{model}` three times recently while Skyrim's graphics memory was nearly full.",
+    "repeat": "Press **Start** when ready.",
+    "answer": "Your local model was stopped to protect Skyrim's graphics memory. It will start again when there is room.",
     "switchTitle": "Protect Skyrim's graphics memory",
     "switchHint": "On: Stops the local chat model if Skyrim runs low on graphics memory.<br>Off: Never stops the model automatically.",
+    "unreadable": "Memory guard inactive · Guard can't read this card, so it isn't protecting your graphics memory.",
 }
 
 
-def notice(model_name: str) -> str:
-    return WORDS["notice"].format(model=model_name)
+def can_read(gpu, cards=()) -> bool:
+    """Can the guard read this PC's card? It reads NVIDIA cards only, so it can't when the main card is another make and there is no NVIDIA card at all. A card not looked at yet
+    (None) is not claimed to be unreadable."""
+    if gpu is None or getattr(gpu, "vendor", "nvidia") == "nvidia":
+        return True
+    return any(getattr(c, "vendor", "") == "nvidia" for c in cards)
+
+
+def notice(model_name: str, repeated: bool = False) -> str:
+    return WORDS["repeatNotice" if repeated else "notice"].format(model=model_name)
+
+
+def plain(line: str) -> str:
+    """A warning line without its marks and lead-in ("Lead-in · details" -> the details, no `chips` or **bold**): for a place that names the problem itself (the Overview)."""
+    return re.sub(r"\*\*([^*]+)\*\*", r"\1", re.sub(r"`([^`]*)`", r"\1", line.split(" · ", 1)[-1]))
 
 
 def threshold_mb(total_mb: float) -> float:
@@ -71,6 +102,11 @@ class GraphicsGuard:
         self._ticks = 0
         self._task: Optional[asyncio.Task] = None
         self.reads = 0                                # how many times memory was read (tests: none while the game is closed or the switch is off)
+        self._history: dict = {}                      # model id -> clock times of its guard stops (kept while the game runs: the repeat count and the minimum wait)
+        self._room_since: dict = {}                   # model id -> when the free memory first was enough to start it again (this run of readings)
+        self.starts: list = []                        # model ids this guard started again, in order (tests, and the log has the same)
+        if not hasattr(local, "guard_repeat"):
+            local.guard_repeat = set()                # models stopped REPEAT_STOPS times lately: they no longer start by themselves
 
     # ---- the game ------------------------------------------------------------------------------------------
     def notify_started(self) -> None:
@@ -84,6 +120,9 @@ class GraphicsGuard:
     def _game_closed(self) -> None:
         self._assume = False
         self._low_since.clear()
+        self._room_since.clear()
+        self._history.clear()
+        self.local.guard_repeat.clear()
         self.local.guard_stops.clear()                # the note is only for while the game runs: afterwards the model is just stopped
 
     # ---- one look ------------------------------------------------------------------------------------------
@@ -108,6 +147,9 @@ class GraphicsGuard:
     async def tick(self) -> list:
         """One read and its decision -> the ids of the models stopped by it."""
         running = self._running_models()
+        if self.local.guard_stops:
+            await self._resume(running)
+            running = self._running_models()
         if not running:
             self._low_since.clear()
             return []
@@ -148,6 +190,7 @@ class GraphicsGuard:
                 self.log.exception(f"Graphics memory guard could not stop {name}")
                 continue
             self.local.guard_stops[mid] = {"at": self.wall().isoformat(timespec="seconds"), "name": name}
+            self._note_stop(mid)
             done.append(mid)
             skyrim_mb = await self._skyrim_use()
             event = {"time": self.wall().isoformat(timespec="seconds"), "model": name, "modelId": mid, "freeMb": int(free_mb), "totalMb": int(total_mb),
@@ -158,6 +201,63 @@ class GraphicsGuard:
             except OSError:
                 self.log.exception("Graphics memory guard could not save its event")
         return done
+
+    # ---- starting again ------------------------------------------------------------------------------------
+    def _recent_stops(self, model_id: str) -> int:
+        now = self.clock()
+        return len([t for t in self._history.get(model_id, []) if now - t <= REPEAT_WINDOW_SECONDS])
+
+    def _note_stop(self, model_id: str) -> None:
+        self._history.setdefault(model_id, []).append(self.clock())
+        self._room_since.pop(model_id, None)
+        if self._recent_stops(model_id) >= REPEAT_STOPS:
+            self.local.guard_repeat.add(model_id)
+
+    def _room_needed_mb(self, model_id: str, total_mb: float) -> float:
+        inst = next((m for m in self.local.installed() if m.id == model_id), None)
+        size_mb = (getattr(inst, "size", 0) or 0) / (1024 * 1024)
+        return threshold_mb(total_mb) + size_mb + RESUME_HEADROOM_MB
+
+    async def _resume(self, running: list) -> list:
+        """The models the guard stopped wait for room, then start again (once per model per RESUME_MIN_SECONDS, and not at all after REPEAT_STOPS stops in REPEAT_WINDOW_SECONDS:
+        that model and Skyrim do not fit together, so the player decides). Requests never start a model; only this does, and the player's Start button."""
+        load = getattr(self.local, "_load_cfg", None)
+        if load is not None and manual_start.is_on(load()):
+            return []                       # "Start local models myself": a model the guard stopped waits for the person's Start
+        now = self.clock()
+        for mid in [m for m in self.local.guard_repeat if self._recent_stops(m) < REPEAT_STOPS]:
+            self.local.guard_repeat.discard(mid)            # the stops are old enough now: it may start itself again
+        waiting = [mid for mid in self.local.guard_stops if mid not in running and mid not in self.local.guard_repeat]
+        for mid in [m for m in self._room_since if m not in waiting]:
+            del self._room_since[mid]
+        due = [mid for mid in waiting if now - (self._history.get(mid) or [now])[-1] >= RESUME_MIN_SECONDS]
+        if not due:
+            return []
+        self.reads += 1
+        readings = await asyncio.to_thread(self.monitor.card_memory)
+        started = []
+        for mid in due:
+            idx = await self._card_of(mid, readings) if readings and any(readings) else None
+            if idx is None:
+                self._room_since.pop(mid, None)             # no reading is no news
+                continue
+            used, total = readings[idx]
+            if total - used < self._room_needed_mb(mid, total):
+                self._room_since.pop(mid, None)
+                continue
+            since = self._room_since.setdefault(mid, now)
+            if now - since < RESUME_HOLD_SECONDS:
+                continue
+            self._room_since.pop(mid, None)
+            try:
+                await self.local.start(mid)                 # (this also ends the "stopped to protect Skyrim" note)
+            except Exception:
+                self.log.exception(f"Graphics memory guard could not start {mid} again")
+                continue
+            self.starts.append(mid)
+            started.append(mid)
+            self.log.info(f"Graphics memory guard started {mid} again: {int(total - used)} MB free out of {int(total)} MB")
+        return started
 
     async def _skyrim_use(self) -> Optional[int]:
         """The game's graphics memory, from a fresh reading when there is one, else the last one seen."""

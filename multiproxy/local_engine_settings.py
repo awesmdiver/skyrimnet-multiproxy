@@ -168,12 +168,17 @@ def validate_for_build(settings: dict, known_flags: Optional[set] = None) -> tup
     keep = []
     for it in parsed.extra_items:
         if known_flags is not None and not it["known"] and it["flag"].lower() not in known_flags:
-            reset.append({"setting": "extraArgs", "was": " ".join(it["tokens"]), "now": "", "reason": "This version of the engine does not list that flag."})
+            was = " ".join(it["tokens"])
+            reset.append({"setting": "extraArgs", "was": was, "now": "", "reason": "This version of the engine does not list that flag.",
+                          "line": f"Flag no longer listed · `{it['flag']}` isn't listed in this version of the engine."})
             continue
         keep += it["tokens"]
     for group in (parsed.refused, parsed.unavailable, parsed.invalid):
         for d in group:
-            reset.append({"setting": "extraArgs", "was": f"{d['flag']} {d['value']}".strip(), "now": "", "reason": d.get("reason") or "No longer allowed."})
+            was = f"{d['flag']} {d['value']}".strip()
+            reset.append({"setting": "extraArgs", "was": was, "now": "", "reason": d.get("reason") or "No longer allowed.",
+                          "line": f"Flag no longer allowed · `{was}` is no longer allowed." + (f" {d['reason']}" if d.get("reason") else "")})
+    # (`line`: the warning line the "engine was updated" note shows for a dropped flag, Gemini's words 2026-12-04; a setting that went back shows "was (reason)")
     s["extraArgs"] = keep
     return s, reset
 
@@ -317,8 +322,28 @@ class HardwareFacts:
                 "memoryGb": round(self.memory_mb / 1024, 1) if self.memory_mb else None, "experimental": self.experimental}
 
 
-def resolve_fit_target_mb(settings: dict, *, has_game: bool, skyrim_peak_mb: Optional[int], card_mb: Optional[int]) -> tuple:
-    """-> (megabytes to keep free, where the number came from). A number the player set is used as it is. Automatic is worked out: on a device with the game, Skyrim's
+# The most our own engines may push "memory to keep free" up to is the card's size less this. The engine's own free figure is already about 1.6 GB under the card's size
+# (RTX 5090), and what llama.cpp does with a target bigger than that figure has not been tried, so adding our engines must not take the number there.
+ENGINE_ROOM_MB = 4096
+
+
+def add_our_engines(target_mb: int, others: Optional[dict]) -> int:
+    """`target_mb` plus what our own other engines hold on the card (`others`: {"mb", "cardMb"}, from LocalModels.others_on_card), for an engine that cannot see them.
+    Adding stops at the card's size less ENGINE_ROOM_MB; a number already above that is left as it is, and nothing is ever lowered."""
+    if not others or not others.get("mb") or not others.get("cardMb"):
+        return target_mb
+    return max(target_mb, min(target_mb + int(others["mb"]), int(others["cardMb"]) - ENGINE_ROOM_MB))
+
+
+def resolve_fit_target_mb(settings: dict, *, has_game: bool, skyrim_peak_mb: Optional[int], card_mb: Optional[int], others: Optional[dict] = None) -> tuple:
+    """-> (megabytes to keep free, where the number came from). `others` (only for a command or a dry run, never for the number a screen shows as the game's) adds our own
+    running engines on top of either kind of number (`add_our_engines`). See `_game_target_mb` for the rest."""
+    mb, why = _game_target_mb(settings, has_game=has_game, skyrim_peak_mb=skyrim_peak_mb, card_mb=card_mb)
+    return add_our_engines(mb, others), why
+
+
+def _game_target_mb(settings: dict, *, has_game: bool, skyrim_peak_mb: Optional[int], card_mb: Optional[int]) -> tuple:
+    """The number before our own engines. A number the player set is used as it is. Automatic is worked out: on a device with the game, Skyrim's
     learned busiest point plus a margin (before it is learned: a quarter of the card, 3 to 10 GB, plus the margin); on a device with no game, 1 GB."""
     v = settings.get("fitTargetMb", "auto")
     if v != "auto" and _int(v) is not None:
@@ -356,13 +381,13 @@ def presets_for(hw: HardwareFacts, has_game: bool, skyrim_peak_mb: Optional[int]
     """The presets the screen offers, each `{id, label, blurb, settings, enabled, experimental, reason}`. Suggestions are built only for one NVIDIA card; any
     other graphics setup gets the safe defaults (MultiProxy's own, which are known to start) with the Experimental label and no memory suggestion."""
     labels = {
-        "suggested": ("Suggested for this device", "Chosen for this graphics card. Fast, and leaves room for the game." if has_game else "Chosen for this graphics card."),
-        "fastest": ("Fastest replies", "One request at a time, as fast as it can go."),
+        "suggested": ("Suggested for this device", "Chosen for this graphics card. Leaves room for the game." if has_game else "Chosen for this graphics card."),
+        "fastest": ("Fastest replies", "One request at a time."),
         "share": ("Share the card", "Leaves more graphics memory free for the game." if has_game else "Leaves more graphics memory free."),
     }
     if hw.experimental or not hw.memory_mb or hw.card_count == 0:
-        why = ("This graphics setup is new to MultiProxy, so it starts with the safe settings." if hw.experimental
-               else "MultiProxy can't read this device's graphics card, so it starts with the safe settings.")
+        why = ("This graphics setup is new to MultiProxy, so it starts with safe settings." if hw.experimental
+               else "MultiProxy couldn't read this device's graphics card, so it starts with safe settings.")
         safe = copy.deepcopy(DEFAULT_SETTINGS)
         safe["preset"] = "suggested"
         out = [{"id": "suggested", "label": labels["suggested"][0], "blurb": why, "settings": safe, "enabled": True, "experimental": hw.experimental, "reason": ""}]

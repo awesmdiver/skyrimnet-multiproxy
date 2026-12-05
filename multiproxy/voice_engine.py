@@ -8,6 +8,7 @@ Numbers here come from `docs/plans/2026-10-01-higgs-measurements.md` (RTX 5090 t
 """
 import asyncio
 import base64
+import contextvars
 import io
 from contextlib import asynccontextmanager
 import json
@@ -40,7 +41,7 @@ from voice_downloads import DownloadStore, FileSpec, InternetSource, Source, lin
 # ---------------------------------------------------------------------------------------------------------------------------------
 # What is installed, and where it comes from
 # ---------------------------------------------------------------------------------------------------------------------------------
-ENGINE_VERSION = "v0.9.5"          # pinned: tested with this release (published 2026-11-14; was v0.9.0, git 795c45fb, until 2026-11-16); upstream releases fast, so a newer one is only ever offered after it's been tested
+ENGINE_VERSION = "v0.9.7"          # pinned: tested with this release (published 2026-11-30; was v0.9.6 until 2026-11-30, v0.9.5 until 2026-11-23, v0.9.0, git 795c45fb, before 2026-11-16); upstream releases fast, so a newer one is only ever offered after it's been tested
 _RELEASE = "https://github.com/0xShug0/audio.cpp/releases/download/" + ENGINE_VERSION + "/"
 
 MODEL_NAME = "higgs-audio-v3-tts-4b-q8_0.gguf"
@@ -93,6 +94,22 @@ BREEZE_LICENSE_FILES = (
 # The license page on Hugging Face (the same commit): what the card's "license" link opens.
 BREEZE_LICENSE_URL = "https://huggingface.co/audio-cpp/audio.cpp-gguf/blob/7a103b33f04120535bdfe97b5f65b79d3c90d708/Breeze-TTS-2-GGUF/LICENSE"
 
+# "Emotion strength" (Breeze only): the engine's own `guidance_scale` request option (a float; 1 is the engine's default and costs nothing, anything else doubles the work per step).
+# The player picks a whole number 1 to 10 on the Voice tab. A line that carries a direction (an emotion or style tag) is sent with it when the number is above the default; any other line
+# is sent exactly as before. Measured on an RTX 5090: about +0.15 to 0.35 s per line and +0.25 GB of graphics memory at any value above 1. It changes how the line is DELIVERED, not how loud it is.
+EMOTION_STRENGTH_DEFAULT = 1
+EMOTION_STRENGTH_MAX = 10
+
+
+def clean_strength(v: Any) -> int:
+    """A saved or sent emotion strength as a whole number from EMOTION_STRENGTH_DEFAULT to EMOTION_STRENGTH_MAX; anything that is not a number is the default."""
+    try:
+        n = int(round(float(v)))
+    except (TypeError, ValueError, OverflowError):
+        return EMOTION_STRENGTH_DEFAULT
+    return max(EMOTION_STRENGTH_DEFAULT, min(EMOTION_STRENGTH_MAX, n))
+
+
 # What each Higgs-style tag means as a spoken direction, for a voice that takes a free-text `instruct` (Breeze). A tag that has no entry here (pauses, sound effects, "expressive")
 # is dropped. Measured 2026-11-16: on audio.cpp v0.9.5 a direction changes the audio (a "slowly and sadly" line was 60 % longer); v0.9.0 ignored it.
 DIRECTIONS = {
@@ -118,13 +135,23 @@ def direction_from_tags(text: str) -> str:
     return ("Speak " + ", ".join(parts) + ".") if parts else ""
 
 
+def spoken_parts(vm, text: str) -> tuple:
+    """(what the engine is given to speak, the spoken direction or "") for a line that already went through the tag conversion. THE one place this is decided: every real line
+    goes through it (`_speech_body`, on this device and on a Courier), and so does Quick Test's "What the voice hears", so the preview can't say something other than what is spoken."""
+    direction = direction_from_tags(text) if vm.directions else ""
+    if not vm.uses_tags:
+        text = _ANY_TAG.sub("", text)                           # only Higgs knows the <|emotion:fear|> tags: anywhere else they would be read out loud
+    return text, direction
+
+
 TASKS = ("vad", "asr", "diar", "sep", "gen", "tts", "clon", "vc", "s2s", "align", "vdes", "spk", "svc", "midi")   # the task names the real engine (audio.cpp v0.9.0) accepts in server.json
 
 
 @dataclass(frozen=True)
 class Take:
-    """One way a voice model can run ("How it should sound", Breeze only): which file, the engine settings that go with it, the graphics memory the check uses, and the words and
-    rounded numbers the card shows (all measured on one RTX 5090 with the clip already prepared: docs/plans/2026-11-18-breeze-speed.md)."""
+    """One way a voice model can run ("How it should sound", Breeze only): which file, the engine settings that go with it, the graphics memory the check uses, and the words the card
+    shows. The speed is a WORD from the order the four ways measured in (docs/plans/2026-11-18-breeze-speed.md, taken on one fast card): never a number of seconds, because the
+    seconds are that card's, not the player's (standing order, 2026-11-21). The player's own time comes from their own lines: see VoiceEngine.note_own_time."""
     key: str
     label: str                # the card's name for it
     one_line: str             # how it sounds, in plain words
@@ -132,8 +159,7 @@ class Take:
     options: tuple            # the engine settings for this take (same shape as VoiceModel.options; it replaces them)
     vram_bytes: int           # what the memory check uses: the measured figure plus a little room
     vram_vulkan_bytes: int
-    short_line: str           # as the card shows them (rounded)
-    fifteen_words: str
+    speed: str                # a speed word compared with the other ways: Quickest, Quick, A little slower or Slowest (SPEED_WORDS)
     memory_text: str
     converts: bool = False    # the engine converts the file when the voice starts (about 20 s on the trial card): the start is allowed longer
 
@@ -164,6 +190,10 @@ class VoiceModel:
     directions: bool = False   # takes a free-text `instruct` ("Speak slowly and sadly."): the line's tags are turned into one (DIRECTIONS) instead of just being removed
     takes: tuple = ()          # the ways it can run (Take); empty for a voice with only one. The row's own `file`, `options` and `vram_*` are the default take's (nothing changes for anyone who never chooses)
     default_take: str = ""
+    new: bool = False          # shown with a "New" tag on the card's voice list for one release
+    retired: bool = False      # no longer offered to a device that does not have it already (it keeps working where it is installed); `warning` is its one line on the card
+    warning: str = ""
+    extra_body: tuple = ()     # extra request settings this voice always wants, as (name, value) pairs (MOSS: how long a line may be)
 
     def take(self, key: Optional[str]) -> Optional[Take]:
         return next((t for t in self.takes if t.key == key), None)
@@ -189,7 +219,17 @@ class VoiceModel:
         return ((self.companion,) if self.companion is not None else ()) + tuple(self.licence_files)
 
 
+SPEED_WORDS = ("Fastest", "Fast", "Moderate", "Slowest")      # the only speed claims the cards make: an order, never seconds (2026-11-23 words; the order is the measured one: Quickest, More natural, Standard, Most natural)
+OWN_SHORT_LINE_MS = (1000, 4000)   # a line that speaks for 1 to 4 seconds is "a short line" when the player's own time is worked out (under 1 s is MultiProxy's own "Hm." that prepares a voice clip)
+OWN_TIMES_KEPT = 10            # how many of the player's own short-line times are kept per way of running (the card shows their middle one)
 GIB = 1024**3
+# How many voices Breeze keeps prepared (audio.cpp's `breeze_tts.reference_cache_slots`, default 1, minimum 0, no upper limit in its model_specs/breeze_tts.json). The same
+# for every "How it should sound" row, and for voice_service's CLIP_PLACES / PREPARE_MODELS. Measured 2026-12-03 (engine v0.9.7, CUDA 13.3, Q8_0, RTX 5090, 8 to 128 voices of
+# 10, 20 and 30 s): the server's own graphics memory stayed within 20 MB from 8 to 128 prepared voices (4,566 to 4,588 MB, the Windows per-process counter) and its system
+# memory moved the same with 16 slots as with 128, so a prepared voice costs well under 1 MB and nothing is added to the memory figures. A remembered voice: 0.5 to 0.6 s for
+# a 5-word line; one worked out again: 1.2 s. So a busy scene (a tavern, a court) of up to 128 speakers keeps every voice ready. TECHNICAL.md, "Breeze keeps 128 voices ready".
+BREEZE_VOICE_SLOTS = 128
+
 VOICE_MODELS = {
     "higgs": VoiceModel(
         "higgs", "Higgs voice", "Higgs", "Expressive voices with emotions. Needs a recent graphics card with about 6 GB of memory.", MODEL, "higgs_audio_tts", "tts", "higgs",
@@ -208,12 +248,29 @@ VOICE_MODELS = {
         # 2 slots changed nothing with four voices (they push each other out), 8 and 16 were no faster. No graphics memory cost showed (peak over what was in use with four 30 s clips: 5.0 GiB with
         # 4 slots, 5.5 GiB without; the figure above, 6.4 GiB, already covers it). The option works only WITH the family prefix (the bare name is accepted and does nothing).
         options=(("session_options", {"qwen3_tts.voice_prompt_cache_slots": 4}),)),
+    # VoxCPM2 and MOSS-TTS Nano (2026-11-21): from the same repository commit as Qwen3-TTS, by size and SHA-256 (Hugging Face's listing, and the copies used for the listening test were hashed again: equal).
+    # Both are Apache-2.0 (VoxCPM2: OpenBMB's model card; MOSS-TTS Nano: the OpenMOSS repository's LICENSE file, Apache License 2.0). Measured on the RTX 5090 (CUDA, Q8_0, engine v0.9.5) as the whole card's
+    # increase: VoxCPM2 +3.2 GB loaded and +4.0 GB speaking, MOSS +0.7 GB and +1.0 to 1.6 GB; the figures here are the peak plus about half a GB of room. The Vulkan and ordinary-memory figures are estimates.
+    # Neither needs a clip (a line with none is spoken in the model's own voice), neither needs the words of a clip, and neither takes a direction: `instruct` is accepted and ignored by both.
+    "voxcpm2": VoiceModel(
+        "voxcpm2", "VoxCPM2 voice", "VoxCPM2", "Copies a voice from a short clip.",
+        FileSpec(name="voxcpm2-q8_0.gguf", url=_HF_VOICES + "VoxCPM2-GGUF/voxcpm2-q8_0.gguf",
+                 size=2_955_000_480, sha256="c8e01ab4416011e12a28f24ede298a1aa5ce64b43f8e8aaad53b1e2fe7c96432"),
+        "voxcpm2", "tts", "voxcpm2", int(4.5 * GIB), int(5.0 * GIB), 4 * GIB, "voxcpm2-apache-2026-11", "OpenBMB",
+        "https://huggingface.co/openbmb/VoxCPM2", new=True),
+    "mossnano": VoiceModel(
+        "mossnano", "MOSS-TTS Nano voice", "MOSS-TTS Nano", "For PCs that are short on graphics memory.",
+        FileSpec(name="moss-tts-nano-100m-q8_0.gguf", url=_HF_VOICES + "MOSS-TTS-Nano-100M-GGUF/moss-tts-nano-100m-q8_0.gguf",
+                 size=193_337_984, sha256="3b9c138ce4093514b6493b77abaf3e62f4d2ac58412616d2f7ee89cca28be388"),
+        "moss_tts_nano", "tts", "moss", int(2.0 * GIB), int(2.2 * GIB), 2 * GIB, "moss-tts-nano-apache-2026-11", "OpenMOSS",
+        "https://github.com/OpenMOSS/MOSS-TTS-Nano/blob/main/LICENSE", new=True),
     "chatterbox": VoiceModel(
         "chatterbox", "Chatterbox voice", "Chatterbox", "Natural voices that copy a short clip. Needs about 5 GB of graphics memory.",
         FileSpec(name="chatterbox-q8_0.gguf", url=_HF_VOICES + "Chatterbox-GGUF/chatterbox-q8_0.gguf",
                  size=2_088_393_668, sha256="d586dd1aa59613cab8046176fb7ca5ba191c02a9b10ffa5b0d892ed22b470656"),
         "chatterbox", "clon", "chatterbox", int(4.3 * GIB), int(4.9 * GIB), 5 * GIB, "chatterbox-mit-2026-10", "Resemble AI",
         "https://github.com/resemble-ai/chatterbox/blob/master/LICENSE", needs_clip=True,
+        retired=True, warning="No longer supported · This voice is no longer supported. Try `VoxCPM2` instead.",
         # Same finding (2026-11-19, RTX 5090): a line of a voice that is not the one just heard cost 2.7 s (10 s clip), 3.8 s (20 s), 4.5 s (30 s); with 4 slots 1.7 to 1.8 s whatever the clip (1 to 2.8 s saved
         # a turn). 2 slots did nothing with four voices, 8 was no faster. 4 slots cost no graphics memory (4.0 GiB peak over what was in use, as without; the figure above is 4.3). The BARE spelling is used:
         # every run with it finished. (The family-prefixed spelling was not shown to be better or worse: the one run that tried it crashed with ggml's "GGML_ASSERT(ctx->mem_buffer != NULL)", but so did every
@@ -227,19 +284,19 @@ VOICE_MODELS = {
         "Breeze is for personal, non-commercial use only, and you need permission to copy anyone's voice. MultiProxy will download the files for you.",
         needs_clip=True, needs_words=True, companion=ASR_FILE, licence_files=BREEZE_LICENSE_FILES, directions=True,
         # The engine keeps the worked-out voice clip of ONE voice by default, so a game where two characters take turns redoes the clip's work on every line (measured 2026-11-18:
-        # +0.4 s for a 10 s clip, +1.2 s for 20 s, +1.5 s for 30 s on a RTX 5090). 16 slots: same audio, no extra graphics memory seen, the second line of a voice is 2x faster.
-        options=(("session_options", {"breeze_tts.reference_cache_slots": 16}),),
+        # +0.4 s for a 10 s clip, +1.2 s for 20 s, +1.5 s for 30 s on a RTX 5090). BREEZE_VOICE_SLOTS (128) keeps that many voices ready: same audio, no memory to add (below).
+        options=(("session_options", {"breeze_tts.reference_cache_slots": BREEZE_VOICE_SLOTS}),),
         # "How it should sound" (2026-11-19). The row above is Standard: nothing changes for anyone who never chooses. Memory: the measured peak over what was already in use, plus half a GB of
         # room for a normal line (Standard keeps its older, roomier 6 GB); the Vulkan figure is a tenth more, like the others (not measured). Words and numbers: design/mockup-breeze-sound-choice.html.
         takes=(
-            Take("quickest", "Quickest", "A smaller, lighter version. Faster on long lines and easier on graphics memory.", BREEZE_Q4K,
-                 (("session_options", {"breeze_tts.reference_cache_slots": 16}),), int(5.0 * GIB), int(5.5 * GIB), "about 0.3 s", "about 1.1 s", "4.3 GB"),
-            Take("standard", "Standard", "The file you already have. A good balance of speed and sound.", BREEZE_MODEL,
-                 (("session_options", {"breeze_tts.reference_cache_slots": 16}),), int(6.0 * GIB), int(6.6 * GIB), "about 0.4 s", "about 1.3 s", "5 GB"),
-            Take("more", "More natural", "Uses the full-quality model to sound more natural. Same speed as Standard, but takes about 20 seconds longer to start.", BREEZE_BF16,
-                 (("session_options", {"breeze_tts.reference_cache_slots": 16, "weight_type": "q8_0"}),), int(5.5 * GIB), int(6.0 * GIB), "about 0.3 s", "about 1.2 s", "5 GB", converts=True),
+            Take("quickest", "Quickest", "A smaller, lighter version. Easier on graphics memory.", BREEZE_Q4K,
+                 (("session_options", {"breeze_tts.reference_cache_slots": BREEZE_VOICE_SLOTS}),), int(5.0 * GIB), int(5.5 * GIB), SPEED_WORDS[0], "4.3 GB"),
+            Take("standard", "Standard", "A good balance of speed and sound.", BREEZE_MODEL,
+                 (("session_options", {"breeze_tts.reference_cache_slots": BREEZE_VOICE_SLOTS}),), int(6.0 * GIB), int(6.6 * GIB), SPEED_WORDS[2], "5 GB"),
+            Take("more", "More natural", "Sounds more natural. It takes a little longer to warm up the first time they speak.", BREEZE_BF16,
+                 (("session_options", {"breeze_tts.reference_cache_slots": BREEZE_VOICE_SLOTS, "weight_type": "q8_0"}),), int(5.5 * GIB), int(6.0 * GIB), SPEED_WORDS[1], "5 GB", converts=True),
             Take("most", "Most natural", "The full-quality model at higher detail. A bit slower on long lines and needs much more graphics memory.", BREEZE_BF16,
-                 (("session_options", {"breeze_tts.reference_cache_slots": 16, "weight_type": "f16"}),), int(8.0 * GIB), int(8.8 * GIB), "about 0.4 s", "about 1.7 s", "8 GB", converts=True),
+                 (("session_options", {"breeze_tts.reference_cache_slots": BREEZE_VOICE_SLOTS, "weight_type": "f16"}),), int(8.0 * GIB), int(8.8 * GIB), SPEED_WORDS[3], "8 GB", converts=True),
         ), default_take="standard"),
 }
 DEFAULT_VOICE_MODEL = "higgs"
@@ -263,17 +320,17 @@ class Build:
 
 BUILDS = {
     "win-cuda13.3": Build("win-cuda13.3", "NVIDIA graphics card (recent driver)", "cuda", (
-        _asset("audio-v0.9.5-bin-windows-x64-cuda13.3.zip", 280_869_815, "9d413d8565ad26e1ae33743e9c884e733f1684169be6f8934e1af9ee2e57a872"),
-        _asset("audio-v0.9.5-cudart-windows-x64-cuda13.3.zip", 575_457_454, "8614040110cc5852b1dd2192e80344295500f4fa7f3199a51c737c2c7549c3dc")),
-        1_150_000_000),                                                  # measured: 1.11 GB unpacked from the v0.9.5 archives (was 1.1 GB)
-    # Not run by us (only 13.3 was measured). Same publisher, checksums from the release page; the release notes say it adds older (Pascal) cards.
+        _asset("audio-v0.9.7-bin-windows-x64-cuda13.3.zip", 284_446_511, "151c940ec23a0cfa1b6daba554f086bc4e232762095350c6f519c104b30125c7"),
+        _asset("audio-v0.9.7-cudart-windows-x64-cuda13.3.zip", 575_457_454, "09da3ba1498629ffd21a085ae14d66cc191f3c80faec30307a04301419da74b0")),
+        1_150_000_000),                                                  # measured: 1.12 GB unpacked from the v0.9.7 archives (the same as v0.9.6)
+    # Same publisher, checksums from the release page; its release notes say it adds older (Pascal) cards. We have no older card or driver: it was only run on an RTX 5090 (v0.9.7).
     "win-cuda12.4": Build("win-cuda12.4", "NVIDIA graphics card (older driver)", "cuda", (
-        _asset("audio-v0.9.5-bin-windows-x64-cuda12.4.zip", 469_569_407, "81f38a0a62935bdf4b2605541a21d50223b2e12b661887031705dd8a369f844b"),
-        _asset("audio-v0.9.5-cudart-windows-x64-cuda12.4.zip", 607_273_675, "fa55dfaff1d4b5c6e8fac460d64f380b9df76cd46435f187c39b05700f623a7e")),
-        2_150_000_000),                                                  # the archives' own listing: 2.09 GB unpacked (v0.9.5; the engine was not run on this build)
+        _asset("audio-v0.9.7-bin-windows-x64-cuda12.4.zip", 473_504_040, "441597172ea58ce1ff8d0b78e30e65dbc71897cb8d2abd6df0bc717e64120cce"),
+        _asset("audio-v0.9.7-cudart-windows-x64-cuda12.4.zip", 607_273_675, "4a4118d416c211671709c2237cd0ea3b8be4783f02ad894dff8571fabf4cc99a")),
+        2_150_000_000),                                                  # the archives' own listing: 2.10 GB unpacked (v0.9.7; run only on an RTX 5090, never on an older card or driver)
     "win-vulkan": Build("win-vulkan", "other graphics card (AMD, Intel)", "vulkan", (
-        _asset("audio-v0.9.5-bin-windows-x64-vulkan.zip", 85_685_046, "dc103660e5fac85860677af2b39361154d863953777ab812d891721e6e163148"),),
-        260_000_000, needs_speed_check=True),                            # the archive's own listing: 254 MB unpacked (v0.9.5; was 170 MB)
+        _asset("audio-v0.9.7-bin-windows-x64-vulkan.zip", 88_370_681, "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be"),),
+        265_000_000, needs_speed_check=True),                            # the archive's own listing: 261 MB unpacked (v0.9.7; 258 MB in v0.9.6, 170 MB in v0.9.0)
 }
 
 # The Linux builds (2026-10-05). Same publisher and release; size and SHA-256 are the values GitHub shows for the release's own files (the Windows
@@ -285,14 +342,14 @@ BUILDS = {
 LINUX_VULKAN_MEASURED = False
 LINUX_CUDA_LIBS = ("libcudart.so.12", "libcublas.so.12", "libcufft.so.11", "libnccl.so.2")      # the program's own list of needed libraries
 BUILDS["linux-cuda12.8"] = Build("linux-cuda12.8", "NVIDIA graphics card", "cuda", (
-    _asset("audio-v0.9.5-bin-ubuntu-x64-cuda12.8-colab.tar.gz", 231_408_582, "aee0c4d50f1fa7eed4daaeca791a29fddf350a0855c539c127041299293c992e"),),
-    300_000_000, system="linux", min_glibc=(2, 35))                                 # unpacked size measured: 293 MB (v0.9.5; was 273 MB); the program still asks for C library 2.35 at most
+    _asset("audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz", 234_267_567, "c4f4467c43f1b08c946eb9b9fa51bbe89b10e86f91df1fe44c662ff200b6b7d0"),),
+    300_000_000, system="linux", min_glibc=(2, 35))                                 # unpacked size measured: 299 MB (v0.9.7; 296 MB in v0.9.6); the program still asks for C library 2.35 at most
 # The Vulkan one is the publisher's "portable" build, not the plain one: the plain build died with an illegal instruction ("signal 4") 33 s after
 # starting on the test device's processor (Core Ultra 9 285K, no AVX-512), the same crash the plain Windows CPU build has on it; the portable build loads
 # the processor code that fits the machine (`libggml-cpu-*.so` next to the program), so it can't hit that.
 BUILDS["linux-vulkan"] = Build("linux-vulkan", "graphics card (Vulkan)", "vulkan", (
-    _asset("audio-v0.9.5-bin-ubuntu-x64-vulkan-portable.tar.gz", 90_609_676, "39be151ea211396adc6837560d00a440f8d2720b2c1e0c60778bd676335bdc06"),),
-    250_000_000, system="linux", needs_speed_check=True, min_glibc=(2, 43))         # unpacked size measured: 240 MB (v0.9.5; was 184 MB). v0.9.5's program asks for C library 2.43 (v0.9.0's: 2.38), measured from its own symbol versions: only the newest Linux distributions have it
+    _asset("audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz", 87_567_326, "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a"),),
+    250_000_000, system="linux", needs_speed_check=True, min_glibc=(2, 38))         # unpacked size measured: 230 MB (v0.9.7; 247 MB in v0.9.6). v0.9.7's program asks for C library 2.38 (v0.9.5 and v0.9.6 asked 2.43), measured from its own symbol versions: Ubuntu 24.04 has it again
 
 # Which NVIDIA build by driver version. NVIDIA's own documentation (CUDA compatibility, looked up 2026-10-02): CUDA 13.x runs on drivers
 # 580 or newer; CUDA 12.x runs on 528.33 or newer on Windows (minor-version compatibility), and 12.4 itself shipped with 551.61.
@@ -340,8 +397,77 @@ class VoiceEngineError(Exception):
         self.status, self.message = status, message
 
 
-NEEDS_WORDS = "Type the exact words spoken in the voice clip."
+NEEDS_WORDS = "Clip words needed · Type the exact words spoken in the voice clip."
+STREAMING_VOICES = ("breeze",)          # the voices the engine can stream (audio.cpp v0.9.5 or newer; `"mode": "streaming"` in server.json)
 WARMUP_WORDS = "Hello there. This is a short test of the voice."        # said to be what the warm-up's stand-in clip says (it is a tone; the engine only needs some text)
+
+# ---- the last-used voices, made ready again after a start (2026-12-03) ----
+# The voices that keep a prepared copy of their clip in the engine (Breeze 128, Qwen3-TTS 4, Chatterbox 4: their *cache_slots option) lose it when the engine stops. The voices whose real
+# lines were made are remembered, newest first, per voice model, in RECENT_VOICES_FILE beside the engine (the voice's name only: its clip and words are the ones already kept on this device,
+# never the text of a line). After a start and its warm-up, each is prepared again with one thrown-away word (the engine has no prepare-only call), newest first, in the background.
+RECENT_VOICES_FILE = "recent-voices.json"
+REWARM_WORD = "Hm."                     # the same one word the main device's clip preparer speaks (voice_service.PREPARE_WORD)
+REWARM_SECONDS = 20.0                   # the longest one voice may take to get ready
+REWARM_PAUSE_SECONDS = 0.5              # while a real line is waiting or being made: look again this often
+REWARM_BUSY_TRIES = 60                  # the engine said busy (something else is in it, like the main device's own clip preparer): try that voice again this many times, then leave it to its first line
+REWARM_YIELD_TRIES = 10                 # let go for a real line this many times on one voice, then leave it to its first real line
+
+
+def prepared_voice_slots(vm: "VoiceModel", take: Optional["Take"] = None) -> int:
+    """How many voices this voice model keeps prepared in the engine (its `*cache_slots` session option); 0 when it keeps none (Higgs, VoxCPM2, MOSS)."""
+    for kind, opts in (take.options if take is not None and take.options else vm.options):
+        if kind == "session_options":
+            for k, v in dict(opts).items():
+                if str(k).endswith("cache_slots"):
+                    try:
+                        return max(0, int(v))
+                    except (TypeError, ValueError):
+                        return 0
+    return 0
+
+
+class RecentVoices:
+    """The voices whose real lines were made here, newest first, per voice model: {"models": {"breeze": ["femalenord", ...]}}. Written whole to a side file and moved into place, so a
+    crash leaves the old list or the new one, never half of one. A list that can't be read is an empty list."""
+
+    def __init__(self, path_fn: Callable[[], Path]):
+        self._path_fn = path_fn
+
+    def _read(self) -> dict:
+        try:
+            with open(self._path_fn(), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            models = data.get("models") if isinstance(data, dict) else None
+            return {str(m): [str(k) for k in v if isinstance(k, str) and k] for m, v in models.items() if isinstance(v, list)} if isinstance(models, dict) else {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _write(self, models: dict) -> None:
+        path = self._path_fn()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "models": models}, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+
+    def load(self, model: str) -> list:
+        return list(self._read().get(model) or [])
+
+    def note(self, model: str, key: str, keep: int) -> None:
+        models = self._read()
+        mine = models.get(model) or []
+        if mine[:1] == [key] and len(mine) <= keep:
+            return                                  # (already the newest: nothing to write)
+        models[model] = ([key] + [k for k in mine if k != key])[:max(1, keep)]
+        self._write(models)
+
+    def drop(self, model: str, key: str) -> None:
+        models = self._read()
+        if key in (models.get(model) or []):
+            models[model] = [k for k in models[model] if k != key]
+            self._write(models)
 
 
 _ASR_TAG = re.compile(r"<[^>\n]{1,40}>")
@@ -373,8 +499,64 @@ class EngineTokenLimit(VoiceEngineError):
 class EngineBusy(VoiceEngineError):
     """The engine refused a line because it waited too long for its turn (the engine's own `busy_timeout_ms`)."""
 
-    def __init__(self, message: str = "The voice is busy right now."):
+    def __init__(self, message: str = "Voice is busy · The voice is busy right now."):
         super().__init__(503, message)
+
+
+TOOK_TOO_LONG = "Voice timed out · The voice took too long to speak that line."
+BEING_FREED = "Resetting stuck line · The voice is busy clearing a line that got stuck."
+
+
+class LineTimedOut(VoiceEngineError):
+    """A line ran past its time limit inside the engine (2026-12-03). The engine may still be working on it after the connection is closed (audio.cpp does not always stop a
+    line it was asked for), so the engine manager frees the voice after this (`VoiceEngine.free_stuck`)."""
+
+    def __init__(self):
+        super().__init__(504, TOOK_TOO_LONG)
+
+
+# ---- a stuck line, and what each line did, in this device's voice log (2026-12-03: a line hung on another PC for 60 s and every line after it was refused as busy) ----
+LINE_WATCH_SECONDS = 15           # a line still running past this gets a "still running" log line every 15 s, with the card's memory in use and free
+STUCK_PROBE_BUSY_MS = 5000        # after a stuck line is let go: how long a short test line may wait for the engine to take it
+STUCK_PROBE_SECONDS = 30          # ... and how long it may take once taken
+STUCK_CANCEL_AGE = 30             # lines of ours this long in the engine when the voice is freed are let go too (they wait behind the stuck one)
+STUCK_BUSY_SECONDS = 10           # the engine says "busy" this long while none of MultiProxy's lines is in it: it is stuck on a line nobody is waiting for, so it is freed
+STUCK_RESULT_SECONDS = 30         # a second request to free the voice within this time (the main device, after this device already did it) gets the same answer
+BUSY_LOG_SECONDS = 10             # busy refusals are written to the log at most once every 10 s (with how many there were)
+LOG_ROLL_BYTES = 1_000_000        # the voice log rolls over at about 1 MB ...
+LOG_ROLL_KEEP = 2                 # ... keeping two older copies (voice-engine.log.1 and .2), so it can never fill the disk
+
+
+def gpu_memory_text() -> str:
+    """The graphics card's memory in use and free, as the log writes it ("14,702 MB in use, 1,290 MB free"), from nvidia-smi. Other cards: "not known"."""
+    row = _nvidia_query("memory.used,memory.free")
+    try:
+        used, free = int(float(row[0])), int(float(row[1]))
+    except (TypeError, ValueError, IndexError):
+        return "graphics memory not known"
+    return f"graphics memory {used:,} MB in use, {free:,} MB free"
+
+
+def roll_log(path: Path) -> None:
+    """An engine's log rolls over at about 1 MB, keeping two older copies (`.1`, `.2`), so a long evening of lines can never fill the disk."""
+    try:
+        if path.stat().st_size < LOG_ROLL_BYTES:
+            return
+    except OSError:
+        return
+    for i in range(LOG_ROLL_KEEP, 0, -1):
+        src = path if i == 1 else path.with_name(f"{path.name}.{i - 1}")
+        try:
+            os.replace(src, path.with_name(f"{path.name}.{i}"))
+        except OSError:
+            pass
+
+
+def last_output_lines(text: Optional[str], n: int = 4, width: int = 400) -> str:
+    """The last few lines a program printed, as one short log line (empty lines and the engine's own progress dots left out)."""
+    lines = [x.strip() for x in str(text or "").splitlines() if x.strip() and x.strip().strip(".") != ""]
+    out = " | ".join(lines[-n:])
+    return out[-width:]
 
 
 def voice_key_of(voice: Optional[str]) -> str:
@@ -418,19 +600,20 @@ def explain_refusal(status: int, txt: str, line_text: str = "") -> tuple[str, st
         words = words[:REFUSAL_WORDS_MAX].rstrip() + "…"
     low = f"{words} {txt[:300] if isinstance(txt, str) else ''}".lower()
     if status == 429 or any(w in low for w in _BUSY_WORDS):
-        kind, lead = "busy", "The voice was busy with another line"
+        kind, lead = "busy", "Voice busy with line"
     elif any(w in low for w in _MEMORY_WORDS):
-        kind, lead = "memory", "The voice ran out of memory"
+        kind, lead = "memory", "Voice out of memory"
     elif any(w in low for w in _NOT_LOADED_WORDS):
-        kind, lead = "not_loaded", "The voice isn't loaded yet"
+        kind, lead = "not_loaded", "Voice not loaded yet"
     elif any(w in low for w in _CLIP_WORDS):
-        kind, lead = "clip", "The voice refused the voice clip"
+        kind, lead = "clip", "Voice clip refused"
     elif not words:
-        return "unreadable", f"The voice refused that line and its answer couldn't be read (it answered {status})."
+        return "unreadable", f"Line refused · Voice refused that line (`{status}`), and its reply couldn't be read."
     else:
-        kind, lead = "other", "The voice refused that line"
-    said = f"it said: {words}" if words else "it gave no reason"
-    return kind, f"{lead} (the voice program answered {status}; {said})."
+        kind, lead = "other", "Line refused"
+    if not words:
+        return kind, (f"{lead} · Voice refused that line (`{status}`) without giving a reason." if kind == "other" else f"{lead} · Voice answered `{status}` without giving a reason.")
+    return kind, f"{lead} · Voice answered `{status}`: {words}" + ("" if words.endswith((".", "…", "!", "?")) else ".")
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -576,9 +759,9 @@ def detect_hardware(folder: Path) -> Hardware:
 def choose_build(hw: Hardware, name: str = "Higgs voice") -> tuple:
     """(build key, reasons it can't be) for this device. CPU is never offered: measured at over two minutes a line on Windows."""
     if hw.system not in ("windows", "linux"):
-        return None, [f"{name} isn't ready for this kind of device yet. It works on Windows and Linux devices with a graphics card."]
+        return None, [f"Device not supported · `{name}` works on Windows and Linux devices with a graphics card."]
     if not hw.gpu:
-        return None, [f"{name} needs a graphics card, and this device doesn't seem to have a suitable one."]
+        return None, [f"Graphics card needed · `{name}` needs a suitable graphics card, and none was found on this device."]
     if hw.system == "linux":
         return _choose_linux_build(hw, name)
     if hw.gpu.vendor == "nvidia":
@@ -588,7 +771,7 @@ def choose_build(hw: Hardware, name: str = "Higgs voice") -> tuple:
             return "win-cuda13.3", []
         if hw.driver >= DRIVER_MIN_CUDA12:
             return "win-cuda12.4", []
-        return None, [f"This device's NVIDIA graphics driver ({hw.driver:g}) is too old. Update to version {DRIVER_MIN_CUDA12:g} or newer, then try again."]
+        return None, [f"NVIDIA driver too old · Driver `{hw.driver:g}` is too old. Update to `{DRIVER_MIN_CUDA12:g}` or newer, then try again."]
     return "win-vulkan", []
 
 
@@ -597,14 +780,14 @@ def _choose_linux_build(hw: Hardware, name: str = "Higgs voice") -> tuple:
     measured on a Linux graphics card (`LINUX_VULKAN_MEASURED`): until then an AMD or Intel card, or an NVIDIA card without the libraries, gets a plain reason."""
     if hw.gpu.vendor == "nvidia":
         if hw.driver is not None and hw.driver < DRIVER_MIN_CUDA12_LINUX:
-            return None, [f"This device's NVIDIA graphics driver ({hw.driver:g}) is too old. Update to version {DRIVER_MIN_CUDA12_LINUX:g} or newer, then try again."]
+            return None, [f"NVIDIA driver too old · Driver `{hw.driver:g}` is too old. Update to `{DRIVER_MIN_CUDA12_LINUX:g}` or newer, then try again."]
         if not hw.cuda_missing:               # nothing missing, or couldn't tell (the warm-up says if it can't run)
             return "linux-cuda12.8", []
         if not LINUX_VULKAN_MEASURED:
-            return None, [f"{name} needs NVIDIA's CUDA 12 libraries on this device (missing: " + ", ".join(hw.cuda_missing) + "). "
-                          "Install your distribution's CUDA 12 runtime packages (cuBLAS, cuFFT and NCCL), then try again."]
+            return None, [f"CUDA 12 libraries missing · `{name}` needs `" + ", ".join(hw.cuda_missing) + "`. "
+                          "Install your distribution's CUDA 12 runtime (`cuBLAS`, `cuFFT`, `NCCL`), then try again."]
     elif not LINUX_VULKAN_MEASURED:
-        return None, [f"On Linux, {name} works with NVIDIA graphics cards today. AMD and Intel cards haven't been tested yet."]
+        return None, [f"NVIDIA card required on Linux · `{name}` works with NVIDIA cards on Linux today; AMD and Intel aren't tested yet."]
     return "linux-vulkan", []
 
 
@@ -619,8 +802,8 @@ def assess(hw: Hardware, vm: Optional[VoiceModel] = None, kept_fn: Optional[Call
         return fit
     b = BUILDS[build]
     if b.min_glibc and hw.glibc is not None and hw.glibc < b.min_glibc:
-        fit.reasons.append(f"This Linux is too old for Higgs voice (its system libraries are version {hw.glibc[0]}.{hw.glibc[1]}, but {b.min_glibc[0]}.{b.min_glibc[1]} or newer is needed). "
-                           "Ubuntu 24.04 or newer works.")
+        fit.reasons.append(f"Linux version too old · System libraries are `{hw.glibc[0]}.{hw.glibc[1]}`, but Higgs voice needs `{b.min_glibc[0]}.{b.min_glibc[1]}` or newer "
+                           "(Ubuntu 24.04 or newer works).")
         fit.verdict = "refuse"
         return fit
     fit.speed_check = b.needs_speed_check
@@ -629,7 +812,7 @@ def assess(hw: Hardware, vm: Optional[VoiceModel] = None, kept_fn: Optional[Call
         fit.need_disk_bytes -= kept_fn([vm.file] + list(vm.extra_files()) + list(b.files))
     # (downloads are kept, so the first install needs room for the downloads AND the unpacked engine; the model is linked, not copied)
     if hw.free_disk_bytes is not None and hw.free_disk_bytes < fit.need_disk_bytes:
-        fit.reasons.append(f"There isn't enough room on that drive. {vm.name} needs about {gb(fit.need_disk_bytes)} free, but only {gb(hw.free_disk_bytes)} is free.")
+        fit.reasons.append(f"Not enough disk space · `{vm.name}` needs about {gb(fit.need_disk_bytes)} free, and only {gb(hw.free_disk_bytes)} is available on that drive.")
         fit.verdict = "refuse"
         return fit
     if hw.driver_notice and b.backend == "cuda":          # the driver is new enough on paper to start the CUDA 12.4 build, but reports a CUDA older than it was made for: never run on one, so it is said, not hidden
@@ -637,17 +820,17 @@ def assess(hw: Hardware, vm: Optional[VoiceModel] = None, kept_fn: Optional[Call
         fit.flags.append("driver")
     need_vram = vm.vram_vulkan_bytes if b.backend == "vulkan" else vm.vram_bytes
     if hw.free_vram_bytes is not None and hw.free_vram_bytes < need_vram:
-        fit.warnings.append(f"Warning: Only {gb(hw.free_vram_bytes)} of graphics memory is free, but it needs {gb(need_vram)}. Closing Skyrim or other local models helps it run.")
+        fit.warnings.append(f"Low graphics memory · Only {gb(hw.free_vram_bytes)} of graphics memory is free, and it needs {gb(need_vram)}. Closing Skyrim or local models helps it run.")
         fit.flags.append("vram")
     if hw.free_ram_bytes is not None and hw.free_ram_bytes < vm.ram_bytes:
-        fit.warnings.append(f"Warning: Only {gb(hw.free_ram_bytes)} of system memory is free. Close other programs if it won't start.")
+        fit.warnings.append(f"Low system memory · Only {gb(hw.free_ram_bytes)} of system memory is free. Close other programs if it won't start.")
         fit.flags.append("ram")
     if hw.system == "linux" and hw.gpu and hw.gpu.vendor == "nvidia" and hw.cuda_missing and b.backend == "vulkan":
-        fit.warnings.append("Warning: NVIDIA's CUDA 12 libraries (" + ", ".join(hw.cuda_missing) + ") aren't installed here, so Higgs voice will use Vulkan, which is slower. "
-                            "Install your distribution's CUDA 12 runtime packages (cuBLAS, cuFFT and NCCL) and install Higgs voice again to speed it up.")
+        fit.warnings.append("Using slower Vulkan mode · Missing CUDA 12 (`" + ", ".join(hw.cuda_missing) + "`). "
+                            "Install `cuBLAS`, `cuFFT`, and `NCCL`, then reinstall Higgs voice for quicker replies.")
         fit.flags.append("cuda-libs")
     if b.needs_speed_check:
-        fit.warnings.append("This device will test one spoken line after installing to make sure it is fast enough.")
+        fit.warnings.append("Test line after install · This device will test one spoken line after installing to make sure it keeps up.")
         fit.flags.append("speed")
     fit.verdict = "warn" if fit.warnings else "ok"
     return fit
@@ -777,7 +960,13 @@ def plain_install_reason(e: BaseException) -> str:
     return ""
 
 
-STILL_RUNNING = "The old voice is still running and holding onto its files. Press **Stop**, then try again."
+def damaged_file(error: str) -> str:
+    """The file named in a failed safety check: the first `value` in the words (voice_downloads), else what comes before " didn't pass" (older words)."""
+    m = re.search(r"`([^`]+)`", error or "")
+    return m.group(1) if m else (error or "").split(" didn't pass")[0]
+
+
+STILL_RUNNING = "Old voice still running · It's still holding onto its files. Press **Stop**, then try again."
 STOP_WAIT_SECONDS = 10.0
 NOISY_LINE = b"CUDA graph warmup complete"          # the engine prints this hundreds of times; it buries the real lines
 
@@ -897,14 +1086,14 @@ def _plain_reason(reason: str) -> str:
 
 
 def _known_cause(reason: str) -> str:
-    """A short plain cause for the engine's own errors that name one (never a path or a number), else ""."""
+    """Which known cause the engine's own error names ("task", "reference" or "file"; explain_death words it), else ""."""
     low = (reason or "").lower()
     if "unsupported task" in low:
-        return "the voice engine doesn't know this setup's task name."
+        return "task"
     if "reference" in low and any(h in low for h in ("missing", "not found", "no such", "cannot open", "failed to open", "failed to read")):
-        return "its reference clip is missing."
+        return "reference"
     if any(h in low for h in ("no such file", "not found", "cannot open", "failed to open", "does not exist")):
-        return "a file it needs is missing."
+        return "file"
     return ""
 
 
@@ -913,34 +1102,42 @@ def explain_death(log_tail: str, exit_code: Optional[int], seconds_alive: float,
     went wrong, that is the cause shown; the antivirus advice is only for an engine that printed nothing at all (None: not known)."""
     low = (log_tail or "").lower()
     if any(h in low for h in ("out of memory", "cudamalloc failed", "failed to allocate", "vk_error_out_of_device_memory")):
-        return "The voice ran out of graphics memory. Close other programs and start it again."
+        return "Out of graphics memory · The voice ran out of graphics memory. Close other programs and start it again."
     if not IS_WINDOWS:
         m = re.search(r"error while loading shared libraries: (\S+?):", low)
         if m:
-            return f"A system file Higgs voice needs ({m.group(1)}) isn't installed. Install your distribution's package for it, then start the voice again."
+            return f"Missing system file · Higgs voice needs `{m.group(1)}`. Install your distribution's package for it, then start the voice again."
         if any(h in low for h in ("libvulkan.so", "vk_error_incompatible_driver", "no vulkan", "ggml_vulkan: no devices found", "registry 'vulkan' has no device")):
-            return "This device's graphics driver has no Vulkan support. Install or update the graphics driver, then start the voice again."
+            return "No Vulkan driver support · Install or update this device's graphics driver, then start the voice again."
         if exit_code in (-4, 132):
-            return "This device's processor can't run this voice engine."
+            return "Processor not supported · This device's processor can't run this voice engine."
     if exit_code in (3221225501, -1073741795):
-        return "This device's processor can't run this voice engine."
+        return "Processor not supported · This device's processor can't run this voice engine."
     if exit_code in (3221225781, -1073741515):
-        return "A Windows file is missing. Uninstall the voice and install it again."
+        return "Missing Windows file · Uninstall the voice and install it again."
     own = engine_own_error(engine_printed or "")
     if own:
         known = _known_cause(own)
         if known:
-            return f"{name} couldn't start: {known} Open **Log** to see why."
+            return {"task": f"Unknown setup task · `{name}` couldn't start: engine doesn't recognize this task name. Open **Log** to see why.",
+                    "reference": f"Reference clip missing · `{name}` couldn't start because its reference clip is missing. Open **Log** to see why.",
+                    "file": f"Required file missing · `{name}` couldn't start because a needed file is missing. Open **Log** to see why."}[known]
         why = _plain_reason(own)
-        return f"{name} couldn't start with this setup." + (f" The engine said: {why}" if why else " Open **Log** to see why.")
+        return f"Voice couldn't start · `{name}` couldn't start with this setup." + (f" Engine said: {why}" if why else " Open **Log** to see why.")
     if engine_printed is not None and engine_printed.strip():
-        return "The voice engine stopped as soon as it started. Open **Log** to see why."
+        return "Voice stopped right away · The voice engine stopped as soon as it started. Open **Log** to see why."
     if seconds_alive < DIED_AT_ONCE_SECONDS:
         if not IS_WINDOWS:
-            return f"{name} stopped as soon as it started. Check its log (use Open folder to find it). A graphics driver problem is the usual cause."
-        where = f" Allow this folder, then start it again: `{folder}`" if folder else " Allow the voice engine's folder (use Open folder to find it), then start it again."
-        return f"{name} stopped as soon as it started and the engine said nothing. Your antivirus or Windows Smart App Control may have blocked it." + where
-    return "The voice stopped unexpectedly. Check its details."
+            return f"Voice stopped right away · `{name}` stopped immediately—usually a graphics driver issue. Check its log via **Open folder**."
+        where = f"allow `{folder}`, then start again." if folder else "allow the engine folder (**Open folder**), then start again."
+        return f"Voice may be blocked · `{name}` stopped silently. Antivirus or Smart App Control may block it—" + where
+    return "Stopped unexpectedly · The voice stopped unexpectedly. Check its details."
+
+
+# What the words-of-the-clip step did for the line being made in this task: "remembered", "worked out in N s", or "" (none needed or none found). The Courier sends it back with a
+# relayed line (WORDS_HEADER) so the main device's log entry can say it.
+WORDS_NOTE: contextvars.ContextVar = contextvars.ContextVar("multiproxy_words_note", default="")
+WORDS_HEADER = "X-MultiProxy-Clip-Words"
 
 
 @dataclass
@@ -978,7 +1175,7 @@ STEP_LABELS = {"engine": "Voice engine", "model": "Voice model", "warmup": "Firs
 # Which graphics card (Routing, step 8). The engine's own `--list-devices` prints `Vulkan:1 "Intel(R) Graphics" [IGPU]` (no memory size, no permanent id; checked against
 # the shipped v0.9.0 builds 2026-10-02) and takes `device` (that index, per backend) in server.json. The CUDA builds list only the NVIDIA cards and honour CUDA_VISIBLE_DEVICES.
 # ---------------------------------------------------------------------------------------------------------------------------------
-VOICE_SAME_NAME = "Two graphics cards have the same name ({name}). Higgs voice can't tell them apart, so it's using Automatic."
+VOICE_SAME_NAME = "Matching graphics card names · Two cards are named `{name}`, so Higgs voice can't tell them apart and uses **Automatic**."
 
 
 def parse_voice_devices(text: str, backend: str) -> list:
@@ -1020,6 +1217,75 @@ def voice_plan(choice: Optional[dict], cards: list, backend: str, exe, devices_f
 # ---------------------------------------------------------------------------------------------------------------------------------
 # The manager
 # ---------------------------------------------------------------------------------------------------------------------------------
+class _NoSecondEngine:
+    """Stands in where the second Breeze engine's module is not present: never chosen, never running."""
+    detail = ""
+
+    def active(self) -> bool:
+        return False
+
+    def wants(self) -> bool:
+        return False
+
+    def slots(self) -> int:
+        return 1
+
+    def status(self) -> dict:
+        return {"state": "off", "installed": False, "use": False}
+
+    async def stop(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+
+class _LineWatch:
+    """One real line through this device's engine, in the voice log: what it was (voice, characters, a new voice or not), a "still running" line every 15 s while it runs
+    long (with the card's memory), and how it ended (time, first sound, or the error). Never the words of the line."""
+
+    def __init__(self, engine: "VoiceEngine", voice: Optional[str], text: str, test: bool):
+        self.engine, self.voice, self.t0, self.first, self.test = engine, voice_key_of(voice), time.time(), None, test
+        new = self.voice not in engine._voices_seen
+        what = "Test line" if test else "Line"
+        engine.log(f"{what} started: voice {self.voice}, {len(text or '')} characters" + (", a new voice (its clip is prepared first)" if new else ""))
+        self._task = asyncio.ensure_future(self._tick())
+
+    async def _tick(self) -> None:
+        try:
+            while True:
+                await asyncio.sleep(LINE_WATCH_SECONDS)
+                mem = await asyncio.to_thread(gpu_memory_text)
+                self.engine.log(f"Line still running after {time.time() - self.t0:.0f} s (voice {self.voice}): {mem}")
+        except asyncio.CancelledError:
+            pass
+
+    def first_sound(self) -> None:
+        if self.first is None:
+            self.first = time.time()
+
+    def drop(self) -> None:
+        """No end line for this one (a busy refusal: those are counted and written a few at a time)."""
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    def end(self, error: str = "") -> None:
+        if self._task is None:
+            return
+        self._task.cancel()
+        self._task = None
+        took = time.time() - self.t0
+        if error:
+            self.engine.log(f"Line failed after {took:.1f} s (voice {self.voice}): {error}")
+            return
+        self.engine._voices_seen.add(self.voice)
+        if not self.test:
+            self.engine._note_recent(self.voice)          # (remembered on disk: made ready again after the next start)
+        first = f", first sound after {self.first - self.t0:.1f} s" if self.first is not None else ""
+        self.engine.log(f"Line finished in {took:.1f} s (voice {self.voice}{first})")
+
+
 class VoiceEngine:
     def __init__(self, folder_fn: Callable[[], Path], store: DownloadStore, redact: Callable[[str], str] = lambda s: s,
                  builds: Optional[dict] = None, model: FileSpec = MODEL, launcher: Optional[Callable[[Path, Path, Path], list]] = None,
@@ -1049,6 +1315,7 @@ class VoiceEngine:
         self.last_line_ms: Optional[float] = None
         self.last_rtf: Optional[float] = None
         self.lines_done = 0
+        self._own_skip_next = True              # the first real line after a start is not counted: it carries the voice's warm-up
         self.speed_check: Optional[dict] = None
         self.waiting_fn: Callable[[], int] = lambda: 0
         self._vram_baseline: Optional[int] = None
@@ -1063,12 +1330,27 @@ class VoiceEngine:
         self.model = model
         self.after_take_start: Optional[Callable[[], None]] = None       # called once the voice is running again after a change of "How it should sound" (the main device uses it to prepare the saved clips again: a restart forgets them)
         self.take_key = ""                       # how the chosen voice runs ("How it should sound"; Breeze only: quickest | standard | more | most); "" for a voice with only one way
+        self.streaming_entry = False             # the running engine was started with a streaming entry (see _write_server_config)
+        self.second = _NoSecondEngine()          # the OPTIONAL second Breeze engine is attached by voice_wiring.setup on the main device (voice_breezecpp.py); this file also runs on a Courier, which has none
+        self.emotion_strength = clean_strength(self._read_state().get("emotionStrength"))        # Breeze's "Emotion strength" (see EMOTION_STRENGTH_DEFAULT); kept in the state file
         active = self._read_state().get("active")
         if active in self.catalog:
             self._apply_model(active)
         self._pump = None
         self._reaping = None
         self.output = OutputBuffer()
+        self._voices_seen: set = set()           # voices this engine has spoken a line for since it started (the log says "a new voice" for the others)
+        self._in_engine: dict = {}               # every request of ours that is in the engine now: its task -> the time it was sent (a stuck one is let go by its task)
+        self._freeing: Optional[asyncio.Future] = None       # the voice being freed after a stuck line (free_stuck): lines wait for it instead of being refused at once
+        self._freed: Optional[tuple] = None      # (when, what was done) for the last time the voice was freed
+        self._restarted_since_ok = False         # freeing restarted the voice and no line has worked since: it is not restarted again by itself
+        self._busy_alone_since: Optional[float] = None       # "busy" answers while none of our lines is in the engine, since...
+        self._busy_logged = (0.0, 0)             # (when the last busy refusal was logged, how many since)
+        self.recent = RecentVoices(lambda: self.folder / RECENT_VOICES_FILE)        # the last-used voices, made ready again after a start (_rewarm)
+        self.on_voice_ready: Optional[Callable[[str], None]] = None         # told each voice _rewarm made ready (the main device's clip preparer then leaves it alone)
+        self._real_lines = 0                     # real lines (not a voice being prepared) between their arrival here and their end: getting voices ready waits while any is
+        self._rewarm_task: Optional[asyncio.Future] = None
+        self._prep_req: Optional[asyncio.Future] = None      # the one preparing request in the engine now (let go the moment a real line arrives)
         self._refresh_state()
 
     # ---- which voice model ----
@@ -1108,11 +1390,11 @@ class VoiceEngine:
     async def select_model(self, key: str) -> None:
         """Choose which installed (or still to be installed) voice model this PC uses. A running voice is stopped first."""
         if key not in self.catalog:
-            raise VoiceEngineError(400, "MultiProxy doesn't recognize that voice.")
+            raise VoiceEngineError(400, "Unknown voice · MultiProxy doesn't recognize that voice.")
         if key == self.model_key:
             return
         if self.job and self.job.state == "running":
-            raise VoiceEngineError(409, f"{self.voice_name} is installing. Wait for it to finish first.")
+            raise VoiceEngineError(409, f"Install in progress · `{self.voice_name}` is installing right now. Wait for it to finish first.")
         async with self._lock:
             await self._stop_quietly(keep_state=True)
             if self._recorded() is not None:
@@ -1171,6 +1453,23 @@ class VoiceEngine:
         with open(self.state_file, "w", encoding="utf-8") as f:
             json.dump(d, f, indent=1)
 
+    def set_emotion_strength(self, value: Any) -> int:
+        """Choose Breeze's emotion strength (1 to 10; anything else is clamped or becomes 1) and keep it. Returns the number now in use."""
+        n = clean_strength(value)
+        self._write_state(emotionStrength=n)
+        self.emotion_strength = n
+        return n
+
+    @property
+    def inworld_door(self) -> bool:
+        """The Inworld-style door (streaming voice, voice_inworld.py) is switched on: Breeze is then written with a streaming entry. Off unless the state file says so (part 2 adds the Voice tab choice)."""
+        return bool(self._read_state().get("inworldDoor"))
+
+    def set_inworld_door(self, on: bool) -> bool:
+        """Switch the door on or off (kept in the state file). The engine entry changes at the NEXT start of the voice; True when a restart is needed for it to apply."""
+        self._write_state(inworldDoor=bool(on))
+        return bool(on) != bool(self.streaming_entry) and self.state in ("ready", "starting", "getting_ready")
+
     def installed(self) -> bool:
         d = self._read_state()
         return bool(d.get("installed")) and self.find_exe() is not None and (self.models_dir / self.model.name).is_file()
@@ -1194,11 +1493,15 @@ class VoiceEngine:
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {self.redact(message.replace('**', ''))}"   # the stars are for the screen only
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
+            self._roll_log()
             with open(self.log_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
         except OSError:
             pass
         self.output.add("multiproxy", line[20:])           # (the same words without the time: the window shows its own)
+
+    def _roll_log(self) -> None:
+        roll_log(self.log_file)
 
     def output_since(self, since: int = 0, limit: int = 200) -> dict:
         """What the Engine output window shows: the lines after number `since` (the last `limit` when `since` is 0), which voice model is loaded and the engine's state."""
@@ -1250,7 +1553,7 @@ class VoiceEngine:
                 return 0
             if sys.platform == "win32":
                 import gpu_counters
-                mb = (gpu_counters.read_pid(proc.pid) or {}).get("dedicated_mb")
+                mb = (gpu_counters.read_pid(proc.pid) or {}).get("own_mb")
             else:
                 import gpu_monitor
                 out = gpu_monitor._run(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"])
@@ -1259,12 +1562,30 @@ class VoiceEngine:
         except Exception:
             return 0
 
+    def on_card(self) -> list:
+        """The voice's programs that hold graphics memory (the second Breeze engine too), for LocalModels.others_on_card (the chat engine cannot see them)."""
+        procs = [(self.proc, self.state), (getattr(self.second, "proc", None), getattr(self.second, "state", ""))]
+        alive = [(p, state) for p, state in procs if p is not None and p.poll() is None]
+        if not alive:
+            return []
+        build = self.builds.get(self._read_state().get("build")) or next(iter(self.builds.values()), None)
+        if build is not None and build.backend == "cpu":
+            return []
+
+        def estimate() -> int:
+            vm = self.catalog[self.model_key]
+            row = vm.with_take(self.take_key) if vm.take(self.take_key) is not None else vm
+            return (row.vram_vulkan_bytes if build is not None and build.backend == "vulkan" else row.vram_bytes) // (1024 * 1024)
+
+        card = (self._choice() or {}).get("id")
+        return [{"name": "voice", "pid": p.pid, "loading": state in ("starting", "getting_ready"), "card": card, "estimate": estimate} for p, state in alive]
+
     def model_for(self, key: Optional[str] = None) -> VoiceModel:
         """A voice model by key (None: the chosen one). Raises a plain 400 for a key MultiProxy doesn't know."""
         if key in (None, "", self.model_key):
             return self.vmodel
         if key not in self.catalog:
-            raise VoiceEngineError(400, "MultiProxy doesn't recognize that voice.")
+            raise VoiceEngineError(400, "Unknown voice · MultiProxy doesn't recognize that voice.")
         return self.catalog[key]
 
     def fit_check(self, key: Optional[str] = None, take: Optional[str] = None) -> Fit:
@@ -1272,7 +1593,7 @@ class VoiceEngine:
         if take:
             base = self.catalog[vm.key]
             if base.take(take) is None:
-                raise VoiceEngineError(400, "MultiProxy doesn't recognize that choice.")
+                raise VoiceEngineError(400, "Unknown choice · MultiProxy doesn't recognize that choice.")
             vm = base.with_take(take)                 # the voice run that way: its file, its memory figure
         fit = assess(self.hardware(), vm, lambda specs: sum(s.size for s in specs if self.store.has(s)))
         if fit.build and fit.build not in self.builds:
@@ -1284,7 +1605,7 @@ class VoiceEngine:
         vm = self.catalog[self.model_key]
         t = vm.take(key)
         if t is None:
-            raise VoiceEngineError(400, "MultiProxy doesn't recognize that choice.")
+            raise VoiceEngineError(400, "Unknown choice · MultiProxy doesn't recognize that choice.")
         return vm, t
 
     def takes_info(self) -> list:
@@ -1294,7 +1615,7 @@ class VoiceEngine:
         for t in vm.takes:
             f = vm.with_take(t.key).file
             on_disk = (self.models_dir / f.name).is_file()
-            out.append({"key": t.key, "label": t.label, "oneLine": t.one_line, "shortLine": t.short_line, "fifteenWords": t.fifteen_words, "memory": t.memory_text,
+            out.append({"key": t.key, "label": t.label, "oneLine": t.one_line, "speed": t.speed, "ownSeconds": self.own_seconds(t.key), "memory": t.memory_text,
                         "downloadBytes": f.size, "needsDownloadBytes": 0 if on_disk else f.size, "onDisk": on_disk, "converts": t.converts, "chosen": t.key == self.take_key})
         return out
 
@@ -1312,14 +1633,14 @@ class VoiceEngine:
         need = 0 if on_disk or self.store.has(row.file) else row.file.size
         fit.need_disk_bytes = need + (DISK_MARGIN_BYTES if need else 0)
         if need and hw.free_disk_bytes is not None and hw.free_disk_bytes < fit.need_disk_bytes:
-            fit.reasons.append(f"There isn't enough room on that drive. {vm.name} needs about {gb(fit.need_disk_bytes)} free, but only {gb(hw.free_disk_bytes)} is free.")
+            fit.reasons.append(f"Not enough disk space · `{vm.name}` needs about {gb(fit.need_disk_bytes)} free, and only {gb(hw.free_disk_bytes)} is available on that drive.")
             fit.verdict = "refuse"
             return fit
         build = self.builds.get(self._read_state().get("build"))
         figure = row.vram_vulkan_bytes if build is not None and build.backend == "vulkan" else row.vram_bytes
         fit.need_vram_bytes, fit.free_vram_bytes = figure, hw.free_vram_bytes
         if hw.free_vram_bytes is not None and hw.free_vram_bytes < figure:
-            fit.warnings.append(f"{vm.name} needs about {gb_plain(figure)}, but only {gb_plain(hw.free_vram_bytes)} of graphics memory is free. Choose another option or close other programs.")
+            fit.warnings.append(f"Low graphics memory · `{vm.name}` needs about {gb_plain(figure)}, with only {gb_plain(hw.free_vram_bytes)} of graphics memory free. Pick another option or close other programs.")
             fit.flags.append("vram")
             fit.verdict = "warn"
         return fit
@@ -1339,7 +1660,7 @@ class VoiceEngine:
         if key == self.take_key:
             return
         if self.job and self.job.state == "running":
-            raise VoiceEngineError(409, f"{self.voice_name} is installing. Wait for it to finish first.")
+            raise VoiceEngineError(409, f"Install in progress · `{self.voice_name}` is installing right now. Wait for it to finish first.")
         if not self.installed():                                   # nothing to switch yet: remember the choice, the install fetches that file
             async with self._lock:
                 self._set_take(t)
@@ -1395,13 +1716,13 @@ class VoiceEngine:
         except LocalModelError as e:
             job.state, job.error = "error", (e.message if hasattr(e, "message") else str(e)).replace("Hit Download", "Hit Install")
             if "safety check" in job.error:
-                job.bad_file = job.error.split(" didn't pass")[0]
+                job.bad_file = damaged_file(job.error)
             self.log(f"Download failed: {job.error}")
         except VoiceEngineError as e:
             job.state, job.error = "error", e.message
             self.log(f"Switching to {t.label} failed: {e.message}")
         except Exception as e:
-            job.state, job.error = "error", f"Couldn't download the file for {t.label}. Check the log for details."
+            job.state, job.error = "error", f"Take download failed · Couldn't download the file for `{t.label}`. Check the log for details."
             job.reason = plain_install_reason(e)
             self.log(f"Download failed: {e.__class__.__name__}: {e}")
 
@@ -1442,7 +1763,7 @@ class VoiceEngine:
                 await asyncio.to_thread(unpack_archive, a, target)
             exe = self.find_exe()
             if not exe:
-                raise LocalModelError(502, "The download failed. Press **Install** to try again.")
+                raise LocalModelError(502, "Download failed · Press **Install** to try again.")
             if os.name != "nt":
                 os.chmod(exe, 0o755)           # the Linux tarballs have no executable permission set (measured)
             job.step = "model"
@@ -1464,23 +1785,24 @@ class VoiceEngine:
             if self.state in ("ready", "too_slow"):
                 job.state = "done"
             else:
-                job.state, job.error = "error", self.detail or f"{self.voice_name} didn't start."
+                job.state, job.error = "error", self.detail or f"Voice didn't start · `{self.voice_name}` didn't start after installing."
         except asyncio.CancelledError:
             job.state = "cancelled"
             self.state = "stopped" if self.installed() else "not_installed"
-            self.log("Install cancelled (downloads so far are kept, so it carries on from there)")
+            self.log("Install cancelled (you pressed Cancel; downloads so far are kept, so it carries on from there)" if getattr(job, "cancel_asked", False) else
+                     "Install stopped (MultiProxy was closing or restarting; downloads so far are kept, so it carries on from there)")
             raise
         except LocalModelError as e:
             job.state, job.error = "error", (e.message if hasattr(e, "message") else str(e)).replace("Hit Download", "Hit Install")
             if "safety check" in job.error:
-                job.bad_file = job.error.split(" didn't pass")[0]
+                job.bad_file = damaged_file(job.error)
             self.state = "stopped" if self.installed() else "not_installed"
             self.log(f"Install failed: {job.error}")
         except Exception as e:
             if isinstance(e, PermissionError) or getattr(e, "winerror", None) in (5, 32):
                 job.state, job.error = "error", STILL_RUNNING
             else:
-                job.state, job.error = "error", f"Something went wrong while installing {self.voice_name}. Its log has the details."
+                job.state, job.error = "error", f"Install failed · Something went wrong installing `{self.voice_name}`. Check its log for details."
             job.reason = plain_install_reason(e)
             self.state = "stopped" if self.installed() else "not_installed"
             self.log(f"Install failed: {e.__class__.__name__}: {e}")
@@ -1496,6 +1818,7 @@ class VoiceEngine:
     def cancel_install(self) -> bool:
         if self.job and self.job.state == "running" and self.job.task:
             job = self.job
+            job.cancel_asked = True
             job.task.cancel()
             # (a task cancelled before it ever ran never reaches its own "cancelled" line: say it here, or the job would stay "running" and block every later action)
             job.task.add_done_callback(lambda _t: setattr(job, "state", "cancelled") if job.state == "running" else None)
@@ -1511,7 +1834,9 @@ class VoiceEngine:
 
     def _write_server_config(self, port: int, backend: str, device: int = 0) -> Path:
         vm = self.vmodel
-        entry = {"id": vm.engine_id, "family": vm.family, "path": str(self.models_dir / self.model.name).replace("\\", "/"), "task": vm.task, "mode": "offline"}
+        self.streaming_entry = bool(vm.key in STREAMING_VOICES and self.inworld_door)          # ONE entry, never two: a second loaded copy cost about 3 GB more (measured 2026-11-23), and a streaming entry answers a plain call too
+        entry = {"id": vm.engine_id, "family": vm.family, "path": str(self.models_dir / self.model.name).replace("\\", "/"), "task": vm.task,
+                 "mode": "streaming" if self.streaming_entry else "offline"}
         for opt_key, opt in vm.options:
             entry[opt_key] = dict(opt)
         cfg = {"host": "127.0.0.1", "port": port, "backend": backend, "device": device, "threads": 1, "lazy_load": False, "models": [entry]}
@@ -1532,12 +1857,22 @@ class VoiceEngine:
             self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=3))
         return self._session
 
-    async def start(self) -> None:
+    async def start(self, _previous: bool = False) -> None:
         async with self._lock:
+            if self.second.active():
+                return
+            if not _previous and self.second.wants():               # the second Breeze engine, only when chosen: it must pass every check before it is called ready
+                self.state, self.detail = "starting", "Loading the voice…"
+                if await self.second.start():
+                    await self._stop_quietly(keep_state=True, second=False)       # (never both engines loaded together)
+                    self.state, self.detail = "ready", ""
+                    return
+                self.log(self.second.detail or "The second Breeze engine didn't start.")
+                self.state, self.detail = ("ready", "") if self.proc and self.proc.poll() is None else ("stopped", "")      # the previous engine, if it was running, keeps going
             if self.state in ("ready", "too_slow") and self.proc and self.proc.poll() is None:
                 return
             if not self.installed():
-                raise VoiceEngineError(409, f"{self.voice_name} isn't installed yet.")
+                raise VoiceEngineError(409, f"Voice not installed · `{self.voice_name}` isn't installed yet.")
             await self._stop_quietly(keep_state=True)
             st = self._read_state()
             build = self.builds.get(st.get("build")) or next(iter(self.builds.values()))
@@ -1568,12 +1903,15 @@ class VoiceEngine:
                 self.proc = hidden_process.popen(self._launcher(exe, cfg, trace), cwd=str(exe.parent), stdin=subprocess.DEVNULL,
                                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **extra)
             except OSError as e:
-                self._died(None, f"couldn't be started ({e})")
+                self._died(None, f"Voice couldn't start · Couldn't start `{self.voice_name}` ({e}).")
                 return
             self._pump = threading.Thread(target=pump_engine_output, args=(self.proc.stdout, self.folder / "engine-stdout.log", lambda t: self.output.add("engine", self.redact(t))), daemon=True)
             self._pump.start()
             self._record_pid(self.proc.pid, Path(self._launcher(exe, cfg, trace)[0]).name)
+            hidden_process.tie_to_this_process(self.proc)          # (on a Courier: the engine ends when the Courier does, even if it is killed: no copy is left running behind it)
+            self._own_pid = self.proc.pid
             self.started_at = time.time()
+            self._voices_seen = set()
             ok = await self._wait_healthy()
             if not ok:
                 return
@@ -1585,14 +1923,17 @@ class VoiceEngine:
                 if self.proc.poll() is not None:
                     self._died(self.proc.returncode)
                 else:
-                    self.state, self.detail = "error", f"{self.voice_name} started, but its test line failed. {e.message}"
+                    self.state, self.detail = "error", f"Voice test failed · `{self.voice_name}` started, but its test line failed" + (f" ({e.message.split(' · ', 1)[0]}): {e.message.split(' · ', 1)[1]}" if " · " in e.message else f": {e.message}")
                     self.log(self.detail)
                 return
             self._write_state(first_run_done=True)
             self.state, self.detail = "ready", ""
+            self._own_skip_next = True
             if build.needs_speed_check:
                 await self._speed_check()
             self.log(f"Ready after {time.time() - self.started_at:.1f} s")
+            if self.state == "ready":
+                self._begin_rewarm()
 
     def _warmup_clip_seconds(self) -> float:
         """The warm-up's stand-in voice sample. The two voices that always copy a sample (Qwen3-TTS, Chatterbox) get a longer one than Higgs's 1 s: a few seconds is what they are
@@ -1615,7 +1956,7 @@ class VoiceEngine:
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 pass
             await asyncio.sleep(0.25)
-        self.state, self.detail = "error", "The voice took too long to load. Close other programs and try again."
+        self.state, self.detail = "error", "Voice timed out loading · Took too long to load. Close other programs and try again."
         self.log(self.detail)
         kill_tree_sync(self.proc.pid)
         return False
@@ -1637,8 +1978,9 @@ class VoiceEngine:
                 printed = f.read()[-20000:]
         except OSError:
             pass
-        self.detail = explain_death(tail, exit_code, alive, self.voice_name, printed, str(self.engine_dir)) if not because else f"{self.voice_name} {because}."
-        self.log(f"Engine stopped (exit code {exit_code}, {alive:.1f} s after start): {self.detail}")
+        self.detail = explain_death(tail, exit_code, alive, self.voice_name, printed, str(self.engine_dir)) if not because else because
+        last = last_output_lines(self.redact(printed or ""))
+        self.log(f"Engine stopped (exit code {exit_code}, {alive:.1f} s after start): {self.detail}" + (f" Its last output: {last}" if last else ""))
 
     async def _speed_check(self) -> None:
         """Vulkan only: one timed real line. Too slow for live talk -> say so and stop pretending it's usable."""
@@ -1652,26 +1994,63 @@ class VoiceEngine:
         self.log(f"Speed check: {rtf if rtf is None else round(rtf, 2)} (limit {SPEED_LIMIT_RTF})")
         if not ok:
             self.state = "too_slow"
-            self.detail = f"This graphics card is too slow for live conversation. Try another device, or uninstall {self.voice_name}."
+            self.detail = f"Too slow for live talk · This graphics card can't keep up with live conversation. Try another device, or uninstall `{self.voice_name}`."
+
+    def spoken_parts(self, text: str) -> tuple:
+        """`spoken_parts` for the voice this device runs now."""
+        return spoken_parts(self.vmodel, text)
 
     async def synthesize(self, text: str, ref_wav: Optional[bytes] = None, *, temperature: Optional[float] = None, seed: Optional[int] = None,
-                         top_p: Optional[float] = None, busy_timeout_ms: Optional[int] = None, timeout: float = 60, voice: Optional[str] = None) -> SpeechResult:
+                         top_p: Optional[float] = None, busy_timeout_ms: Optional[int] = None, timeout: float = 60, voice: Optional[str] = None,
+                         guidance_scale: Optional[int] = None, exact: Optional[dict] = None, test: bool = False, _direct: bool = False) -> SpeechResult:
         """One line through the engine. Raises VoiceEngineError (503) at once when the engine isn't ready, EngineBusy when the engine
         itself says the line waited too long."""
+        if not _direct and self.second.active():
+            return await self.second.synthesize(text, ref_wav, temperature=temperature, seed=seed, top_p=top_p, busy_timeout_ms=busy_timeout_ms, timeout=timeout, voice=voice,
+                                                guidance_scale=guidance_scale, **({"exact": exact} if exact is not None else {}))
+        real = self._real_line_in(busy_timeout_ms)
+        try:
+            return await self._synthesize(text, ref_wav, temperature=temperature, seed=seed, top_p=top_p, busy_timeout_ms=busy_timeout_ms, timeout=timeout, voice=voice,
+                                          guidance_scale=guidance_scale, exact=exact, test=test)
+        finally:
+            self._real_line_out(real)
+
+    async def _synthesize(self, text: str, ref_wav: Optional[bytes], *, temperature, seed, top_p, busy_timeout_ms, timeout, voice, guidance_scale, exact, test) -> SpeechResult:
+        await self._wait_while_freed(busy_timeout_ms)
         if self.state != "ready" or not self.proc or self.proc.poll() is not None:
             if self.proc and self.proc.poll() is not None and self.state in ("ready", "getting_ready", "starting"):
                 self._died(self.proc.returncode)
-            raise VoiceEngineError(503, "The voice isn't running.")
+            raise VoiceEngineError(503, "Voice not running · The voice isn't running right now.")
         sent = ref_wav
-        for attempt in (0, 1):
-            ref_wav = self.clips.resolve(voice, sent)          # the player's own clip for that voice, else the first one SkyrimNet sent (voice_clips.py)
-            words = await self._line_words(voice, ref_wav)
-            try:
-                return await self._speak(text, ref_wav, temperature=temperature, seed=seed, top_p=top_p, busy_timeout_ms=busy_timeout_ms, timeout=timeout,
-                                         reference_text=words)
-            except VoiceEngineError as e:
-                if attempt or not self._retry_after_bad_clip(e, voice):
-                    raise
+        watch = self._watch(voice, text, test, busy_timeout_ms)
+        try:
+            for attempt in (0, 1):
+                ref_wav = self.clips.resolve(voice, sent)          # the player's own clip for that voice, else the first one SkyrimNet sent (voice_clips.py)
+                words = await self._line_words(voice, ref_wav)
+                try:
+                    res = await self._speak(text, ref_wav, temperature=temperature, seed=seed, top_p=top_p, busy_timeout_ms=busy_timeout_ms, timeout=timeout,
+                                            reference_text=words, guidance_scale=guidance_scale, exact=exact, quiet=test)
+                    if not test:                      # (a Quick Test line is never one of the player's own game times)
+                        self.note_own_time(res.wall_ms, res.audio_ms)
+                    self._line_worked(watch)
+                    return res
+                except VoiceEngineError as e:
+                    if attempt or not self._retry_after_bad_clip(e, voice):
+                        raise
+        except VoiceEngineError as e:
+            self._line_failed(watch, e, voice, busy_timeout_ms)
+            raise
+        except BaseException:
+            if watch:
+                watch.end("stopped before it finished (the line was given up on)")
+            raise
+
+    async def speak_sample(self, text: str, ref_wav: bytes, reference_text: str, strength: int, *, seed: Optional[int] = None, timeout: float = 90) -> SpeechResult:
+        """One sample line for the Hear emotions page: made with the clip and the words it says handed in (not looked up by voice name), at exactly `strength` (1 sends nothing
+        extra, whatever number is chosen for real lines). Raises VoiceEngineError when the engine isn't ready."""
+        if self.state != "ready" or not self.proc or self.proc.poll() is not None:
+            raise VoiceEngineError(503, "Voice not running · The voice isn't running right now.")
+        return await self._speak(text, ref_wav, seed=seed, timeout=timeout, reference_text=reference_text, guidance_scale=clean_strength(strength))
 
     # ---- the words of a clip, worked out by the voice itself (Qwen3-ASR) ----
     def can_transcribe(self) -> bool:
@@ -1687,17 +2066,22 @@ class VoiceEngine:
     async def _line_words(self, voice: Optional[str], ref_wav: Optional[bytes]) -> str:
         """The words spoken in the clip a line is made with: the typed or already-worked-out ones, else (Qwen3-TTS only) worked out now, once, and kept beside the clip.
         "" when there are none and none can be had: the line is then refused with the plain sentence, as before this existed."""
+        WORDS_NOTE.set("")
         words = self.clips.words_for(voice)
         vm = self.vmodel
         if words or ref_wav is None or not vm.needs_words or vm.companion is None:
+            if words and vm.needs_words:
+                WORDS_NOTE.set("remembered")
             return words
         from voice_clips import voice_key
         key = voice_key(voice or "")
         if not key or not self.can_transcribe() or self.clips.words_failed(key, ref_wav):      # (no model here: nothing to try, and nothing to remember as a failure)
             return ""
+        t_lock = time.time()
         async with self._asr_lock:
             words = self.clips.words_for(voice)               # (another line of the same new voice may just have finished it)
             if words:
+                WORDS_NOTE.set(f"remembered (waited {time.time() - t_lock:.1f} s for another line working them out)" if time.time() - t_lock >= 0.1 else "remembered")
                 return words
             t0 = time.time()
             try:
@@ -1708,6 +2092,7 @@ class VoiceEngine:
                 return ""
             self.clips.save_auto_words(key, ref_wav, text)
             self.log(f"Worked out the words of the clip for {key} in {time.time() - t0:.1f} s ({len(text)} letters, language found by the model)")
+            WORDS_NOTE.set(f"worked out in {time.time() - t0:.1f} s")
             return text
 
     async def transcribe(self, wav: bytes) -> str:
@@ -1719,11 +2104,11 @@ class VoiceEngine:
         path = self.models_dir / comp.name if comp is not None else None
         exe = self.find_exe()
         if path is None or not path.is_file() or exe is None:
-            raise VoiceEngineError(409, "The speech-to-text tool isn't installed.")
+            raise VoiceEngineError(409, "Speech to text missing · The speech to text tool isn't installed.")
         try:
             body = await asyncio.to_thread(asr_clip, wav)
         except ClipFormatError:
-            raise VoiceEngineError(400, "The clip couldn't be read.")
+            raise VoiceEngineError(400, "Couldn't read clip · MultiProxy couldn't read that voice clip.")
         build = self.builds.get(self._read_state().get("build")) or next(iter(self.builds.values()))
         device, env = self._asr_launch
         last: Optional[VoiceEngineError] = None
@@ -1733,7 +2118,7 @@ class VoiceEngine:
             except VoiceEngineError as e:
                 last = e
                 self.log(f"Transcription on {backend} failed: {e.message}")
-        raise last or VoiceEngineError(502, "Couldn't understand the words in the clip.")
+        raise last or VoiceEngineError(502, "Couldn't hear clear words · Couldn't make out the words in that clip.")
 
     async def _transcribe_with(self, exe: Path, model_path: Path, wav16: bytes, backend: str, device: int, env) -> str:
         port = _free_port(*self._port_range)
@@ -1753,12 +2138,14 @@ class VoiceEngine:
                 proc = hidden_process.popen(self._launcher(exe, cfg_path, self.folder / "engine-asr-trace.log"), cwd=str(exe.parent), stdin=subprocess.DEVNULL,
                                             stdout=out, stderr=subprocess.STDOUT, **extra)
             except OSError as e:
-                raise VoiceEngineError(502, f"Couldn't start speech-to-text ({e.__class__.__name__}).")
+                raise VoiceEngineError(502, f"Speech to text failed · Couldn't start speech to text ({e.__class__.__name__}).")
+            hidden_process.tie_to_this_process(proc)
+            self.log(f"Working out the words of a new voice's clip: the speech-to-text helper started on {backend} (process ID {proc.pid})")
             session = await self._http()
             deadline = time.time() + ASR_LOAD_SECONDS
             while True:
                 if proc.poll() is not None:
-                    raise VoiceEngineError(502, "Speech-to-text crashed while starting.")
+                    raise VoiceEngineError(502, "Speech to text crashed · Speech to text crashed while starting.")
                 try:
                     async with session.get(f"http://127.0.0.1:{port}/health", timeout=aiohttp.ClientTimeout(total=3)) as r:
                         if r.status == 200:
@@ -1766,7 +2153,7 @@ class VoiceEngine:
                 except (aiohttp.ClientError, asyncio.TimeoutError):
                     pass
                 if time.time() > deadline:
-                    raise VoiceEngineError(504, "Speech-to-text took too long to load.")
+                    raise VoiceEngineError(504, "Speech to text timed out · Speech to text took too long to load.")
                 await asyncio.sleep(0.2)
             form = aiohttp.FormData()
             form.add_field("file", wav16, filename="clip.wav", content_type="audio/wav")
@@ -1775,18 +2162,18 @@ class VoiceEngine:
                 async with session.post(f"http://127.0.0.1:{port}/v1/audio/transcriptions", data=form, timeout=aiohttp.ClientTimeout(total=ASR_RUN_SECONDS)) as r:
                     txt = await r.text()
                     if r.status != 200:
-                        raise VoiceEngineError(502, f"Speech-to-text rejected the clip ({r.status}): {self.redact(txt[:200])}")
+                        raise VoiceEngineError(502, f"Clip rejected · Speech to text rejected the clip (`{r.status}`): {self.redact(txt[:200])}")
             except asyncio.TimeoutError:
-                raise VoiceEngineError(504, "Reading the words from the clip took too long.")
+                raise VoiceEngineError(504, "Reading words timed out · Reading the words from the clip took too long.")
             except aiohttp.ClientError as e:
-                raise VoiceEngineError(503, f"Couldn't reach the speech-to-text tool ({e.__class__.__name__}).")
+                raise VoiceEngineError(503, f"Can't reach speech to text · Couldn't reach the speech to text tool ({e.__class__.__name__}).")
             try:
                 raw = json.loads(txt).get("text", "")
             except (ValueError, AttributeError):
                 raw = txt
             words = clean_transcript(raw if isinstance(raw, str) else "")
             if not words:
-                raise VoiceEngineError(502, "No words were found in the clip.")
+                raise VoiceEngineError(502, "No words found · No speech was detected in that clip.")
             return words
         finally:
             if proc is not None and proc.poll() is None:
@@ -1817,20 +2204,25 @@ class VoiceEngine:
         e.kind = kind
         return e
 
-    def _speech_body(self, text: str, ref_wav: Optional[bytes], temperature, seed, top_p, busy_timeout_ms, reference_text: str = "") -> dict:
+    def _speech_body(self, text: str, ref_wav: Optional[bytes], temperature, seed, top_p, busy_timeout_ms, reference_text: str = "", guidance_scale=None, stream: bool = False,
+                     exact: Optional[dict] = None) -> dict:
         if ref_wav is not None and len(ref_wav) > REFERENCE_MAX_BYTES:
-            raise VoiceEngineError(400, "That voice clip is too big for the voice engine.")
+            raise VoiceEngineError(400, "Clip too large · That voice clip is too big for the voice engine.")
         vm = self.vmodel
         if ref_wav is None and vm.needs_clip:
-            raise VoiceEngineError(400, f"{vm.name} needs a voice clip for every voice.")
+            raise VoiceEngineError(400, f"Voice clip required · `{vm.name}` needs a voice clip for every voice.")
         if ref_wav is not None and vm.needs_words and not reference_text.strip():
             raise NeedsWords()
-        direction = direction_from_tags(text) if vm.directions else ""
-        if not vm.uses_tags:
-            text = _ANY_TAG.sub("", text)                       # only Higgs knows the <|emotion:fear|> tags: anywhere else they would be read out loud
+        if exact is not None:                                       # Quick Test's "Speak changes": the player's own words (and direction), as written
+            text, direction = str(exact.get("words") or ""), str(exact.get("how") or "").strip() if vm.directions else ""
+        else:
+            text, direction = spoken_parts(vm, text)
         body: dict[str, Any] = {"model": vm.engine_id, "input": text}
         if direction:
             body["instruct"] = direction                       # Breeze: the tags turned into a spoken direction (engine v0.9.5 or newer; v0.9.0 ignored it)
+            strength = self.emotion_strength if guidance_scale is None else clean_strength(guidance_scale)       # (a number sent with the line, from the main device, wins over this device's own)
+            if strength > EMOTION_STRENGTH_DEFAULT:
+                body["guidance_scale"] = float(strength)       # only a line with a direction, and only above 1: every other line is sent as before (and costs no more)
         if ref_wav is not None:
             body["voice_ref"] = {"type": "base64", "data": base64.b64encode(ref_wav).decode("ascii")}
         if ref_wav is not None and reference_text.strip():
@@ -1843,58 +2235,272 @@ class VoiceEngine:
             body["seed"] = seed
         if busy_timeout_ms is not None:
             body["busy_timeout_ms"] = max(1, int(busy_timeout_ms))
+        for k, v in vm.extra_body:
+            body.setdefault(k, v)
+        if stream:
+            body.update({"response_format": "pcm", "stream": True, "stream_format": "sse"})          # the engine's own streamed answer: SSE events with base64 24 kHz mono 16-bit PCM
         return body
 
     @asynccontextmanager
     async def open_speech(self, text: str, ref_wav: Optional[bytes] = None, *, temperature: Optional[float] = None, seed: Optional[int] = None,
-                          top_p: Optional[float] = None, busy_timeout_ms: Optional[int] = None, timeout: float = 60, voice: Optional[str] = None):
+                          top_p: Optional[float] = None, busy_timeout_ms: Optional[int] = None, timeout: float = 60, voice: Optional[str] = None,
+                          guidance_scale: Optional[int] = None, stream: bool = False, exact: Optional[dict] = None, _direct: bool = False):
         """Post one line to the engine and hand back its (successful) answer to be read in pieces: `async with engine.open_speech(...) as r:`.
         Every way the engine can refuse is turned into our plain errors here (busy, ran out of room, not ready...), before any audio is read."""
+        if not _direct and self.second.active():
+            async with self.second.open_speech(text, ref_wav, temperature=temperature, seed=seed, top_p=top_p, busy_timeout_ms=busy_timeout_ms, timeout=timeout, voice=voice,
+                                               guidance_scale=guidance_scale, **({"exact": exact} if exact is not None else {})) as r:
+                yield r
+            return
+        real = self._real_line_in(busy_timeout_ms)
+        try:
+            async with self._open_speech(text, ref_wav, temperature=temperature, seed=seed, top_p=top_p, busy_timeout_ms=busy_timeout_ms, timeout=timeout, voice=voice,
+                                         guidance_scale=guidance_scale, stream=stream, exact=exact) as r:
+                yield r
+        finally:
+            self._real_line_out(real)
+
+    @asynccontextmanager
+    async def _open_speech(self, text: str, ref_wav: Optional[bytes], *, temperature, seed, top_p, busy_timeout_ms, timeout, voice, guidance_scale, stream, exact):
+        await self._wait_while_freed(busy_timeout_ms)
         if self.state != "ready" or not self.proc or self.proc.poll() is not None:
             if self.proc and self.proc.poll() is not None and self.state in ("ready", "getting_ready", "starting"):
                 self._died(self.proc.returncode)
-            raise VoiceEngineError(503, "The voice isn't running.")
+            raise VoiceEngineError(503, "Voice not running · The voice isn't running right now.")
         sent = ref_wav
         session = await self._http()
         yielded = False
-        for attempt in (0, 1):
-            ref_wav = self.clips.resolve(voice, sent)
-            body = self._speech_body(text, ref_wav, temperature, seed, top_p, busy_timeout_ms, await self._line_words(voice, ref_wav))
+        watch = self._watch(voice, text, False, busy_timeout_ms)
+        me = asyncio.current_task()
+        try:
+            for attempt in (0, 1):
+                ref_wav = self.clips.resolve(voice, sent)
+                body = self._speech_body(text, ref_wav, temperature, seed, top_p, busy_timeout_ms, await self._line_words(voice, ref_wav), guidance_scale, stream, exact=exact)
+                try:
+                    self._in_engine[me] = time.time()
+                    async with session.post(f"http://127.0.0.1:{self.port}/v1/audio/speech", json=body, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
+                        if r.status == 503:
+                            try:
+                                err = await r.json(content_type=None)
+                            except Exception:
+                                err = {}
+                            if (err.get("error") or {}).get("type") == "server_busy":
+                                raise EngineBusy()
+                            raise VoiceEngineError(503, "Voice not ready · The voice isn't ready right now.")
+                        if r.status != 200:
+                            txt = (await r.text())[:400]
+                            if "max_tokens" in txt and "before EOC" in txt:          # the engine's own words for "ran out of room before the end of the line"
+                                raise EngineTokenLimit()
+                            raise self._refusal(r.status, txt, text)
+                        yielded = True
+                        if watch:
+                            watch.first_sound()                     # (the engine has accepted the line and its sound starts arriving)
+                        yield r
+                        self._line_worked(watch)
+                        return
+                except asyncio.TimeoutError:
+                    raise LineTimedOut()
+                except aiohttp.ClientError as e:
+                    self._check_alive()
+                    raise VoiceEngineError(503, f"Can't reach voice · Couldn't reach the voice ({e.__class__.__name__}).")
+                except VoiceEngineError as e:
+                    if yielded or attempt or not self._retry_after_bad_clip(e, voice):
+                        raise
+                finally:
+                    self._in_engine.pop(me, None)
+        except VoiceEngineError as e:
+            self._line_failed(watch, e, voice, busy_timeout_ms)
+            raise
+        except BaseException:
+            if watch:
+                watch.end("stopped before it finished (the line was given up on)")
+            raise
+
+    # ---- each line in the log, and a stuck line freed (2026-12-03) ----
+    def _watch(self, voice: Optional[str], text: str, test: bool, busy_timeout_ms: Optional[int]) -> Optional[_LineWatch]:
+        """The log record of one line. None for a voice being prepared (a one-word line that only goes in when the engine is free: busy_timeout_ms 1), which would only fill the log."""
+        if busy_timeout_ms is not None and int(busy_timeout_ms) <= 1:
+            return None
+        try:
+            return _LineWatch(self, voice, text, test)
+        except RuntimeError:                       # (no running loop: never in real use)
+            return None
+
+    def _check_alive(self) -> None:
+        """The engine stopped answering: if its program has exited, say so (exit code and its last output) now, not at the next status report."""
+        if self.proc is not None and self.proc.poll() is not None and self.state in ("ready", "getting_ready", "starting"):
+            self._died(self.proc.returncode)
+
+    def _line_worked(self, watch: Optional[_LineWatch]) -> None:
+        if watch:
+            watch.end()
+        self._busy_alone_since = None
+        self._restarted_since_ok = False
+
+    def _line_failed(self, watch: Optional[_LineWatch], e: VoiceEngineError, voice: Optional[str], busy_timeout_ms: Optional[int]) -> None:
+        """A line ended with an error: the log says it (with the engine's own words, which the error carries); a time-out frees the voice; a "busy" answer while none of our
+        lines is in the engine, for more than a short while, frees it too."""
+        if isinstance(e, (EngineBusy, EngineRefusedBusy)):
+            if busy_timeout_ms is not None and int(busy_timeout_ms) <= 1:
+                return                                                    # (a voice being prepared only goes in when the engine is free: no news)
+            self._note_busy(watch, voice, e)
+            return
+        if watch:
+            watch.end(e.message)
+        if isinstance(e, LineTimedOut):
+            self._start_freeing(f"a line for voice {voice_key_of(voice)} took too long and was let go")
+
+    def _note_busy(self, watch: Optional[_LineWatch], voice: Optional[str], e: VoiceEngineError) -> None:
+        now = time.time()
+        ours = [t for t in self._in_engine.values()]
+        if self._prep_req is not None and not self._prep_req.done():
+            ours.append(getattr(self, "_prep_since", now))           # (a voice being made ready again is in it: not "nothing of ours", so never a reason to free the voice)
+        last, count = self._busy_logged
+        count += 1
+        if watch:
+            watch.drop()                                                  # (refusals are written below, a few at a time, not one line each)
+        if now - last >= BUSY_LOG_SECONDS:
+            held = f"still working on a line of ours it started {now - min(ours):.0f} s ago" if ours else "working on something none of MultiProxy's lines is waiting for"
+            self.log(f"{count} line{'s' if count != 1 else ''} refused as busy (last: voice {voice_key_of(voice)}): the engine is {held}. {e.message}")
+            self._busy_logged = (now, 0)
+        else:
+            self._busy_logged = (last, count)
+        if ours:
+            self._busy_alone_since = None
+            return
+        if self._busy_alone_since is None:
+            self._busy_alone_since = now
+        elif now - self._busy_alone_since >= STUCK_BUSY_SECONDS:
+            self._start_freeing(f"the engine has said it is busy for {now - self._busy_alone_since:.0f} s while none of MultiProxy's lines is in it")
+
+    def _start_freeing(self, why: str) -> None:
+        """Free the voice in the background (lines that come meanwhile wait for it: _wait_while_freed)."""
+        if self._freeing is not None and not self._freeing.done():
+            return
+        try:
+            self._freeing = asyncio.ensure_future(self._free_stuck(why))
+        except RuntimeError:
+            pass
+
+    async def _wait_while_freed(self, busy_timeout_ms: Optional[int]) -> None:
+        """A line that comes while the voice is being freed waits for that (up to the time it may wait for its turn), and is only then refused as busy."""
+        f = self._freeing
+        if f is None or f.done() or asyncio.current_task() is f:
+            return
+        wait = 120.0 if busy_timeout_ms is None else max(0.0, min(120.0, int(busy_timeout_ms) / 1000.0))
+        done, _ = await asyncio.wait({f}, timeout=wait)
+        if not done:
+            raise EngineBusy(BEING_FREED)
+
+    async def free_stuck(self, why: str = "") -> dict:
+        """Free the voice after a line that got stuck: the lines of ours still in the engine are let go, a short test line checks the engine takes work again, and if it
+        doesn't the voice is restarted (once: not again until a line has worked). Returns {"done": "cancelled" | "restarted" | "failed" | "nothing", "detail"}. A second ask
+        while it runs, or just after, gets the same answer (the main device asks after this device has already started it by itself)."""
+        f = self._freeing
+        if f is None or f.done():
+            if self._freed and time.time() - self._freed[0] < STUCK_RESULT_SECONDS:
+                return self._freed[1]
+            self._start_freeing(why or "the main device says a line took too long")
+            f = self._freeing
+        if f is None:
+            return {"done": "nothing", "detail": ""}
+        return await asyncio.shield(f)
+
+    def _cancel_old_lines(self) -> int:
+        me, now, n = asyncio.current_task(), time.time(), 0
+        for task, t0 in list(self._in_engine.items()):
+            if task is not me and now - t0 >= STUCK_CANCEL_AGE and not task.done():
+                task.cancel()
+                n += 1
+        return n
+
+    async def _free_stuck(self, why: str) -> dict:
+        self.log(f"Freeing the voice: {why}. {await asyncio.to_thread(gpu_memory_text)}")
+        let_go = self._cancel_old_lines()
+        if let_go:
+            self.log(f"Let go of {let_go} line{'s' if let_go != 1 else ''} that had been in the engine for {STUCK_CANCEL_AGE} s or more")
+        if self.second.active():
+            out = {"done": "nothing", "detail": "The second Breeze engine makes the lines here; it was left as it is."}
+        elif self.state != "ready" or not self.proc or self.proc.poll() is not None:
+            self._check_alive()
+            out = {"done": "nothing", "detail": f"Voice not running · `{self.voice_name}` isn't running right now."}
+        else:
             try:
-                async with session.post(f"http://127.0.0.1:{self.port}/v1/audio/speech", json=body, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
-                    if r.status == 503:
-                        try:
-                            err = await r.json(content_type=None)
-                        except Exception:
-                            err = {}
-                        if (err.get("error") or {}).get("type") == "server_busy":
-                            raise EngineBusy()
-                        raise VoiceEngineError(503, "The voice isn't ready.")
-                    if r.status != 200:
-                        txt = (await r.text())[:400]
-                        if "max_tokens" in txt and "before EOC" in txt:          # the engine's own words for "ran out of room before the end of the line"
-                            raise EngineTokenLimit()
-                        raise self._refusal(r.status, txt, text)
-                    yielded = True
-                    yield r
-                    return
-            except asyncio.TimeoutError:
-                raise VoiceEngineError(504, "The voice took too long to speak that line.")
-            except aiohttp.ClientError as e:
-                raise VoiceEngineError(503, f"Couldn't reach the voice ({e.__class__.__name__}).")
+                await self._speak("Ready.", make_silence_wav(self._warmup_clip_seconds()), busy_timeout_ms=STUCK_PROBE_BUSY_MS, timeout=STUCK_PROBE_SECONDS,
+                                  reference_text=WARMUP_WORDS, quiet=True)
+                self.log("The voice took a test line after the stuck one was let go: it is free again")
+                out = {"done": "cancelled", "detail": ""}
+                self._busy_alone_since = None
             except VoiceEngineError as e:
-                if yielded or attempt or not self._retry_after_bad_clip(e, voice):
-                    raise
+                if self._restarted_since_ok:
+                    self.log(f"The voice still won't take a line ({e.message}), even after it was restarted. It is not restarted again by itself: press Restart for it.")
+                    out = {"done": "failed", "detail": e.message}
+                else:
+                    self.log(f"The voice still won't take a line after the stuck one was let go ({e.message}), so it is being restarted, once, by itself")
+                    self._restarted_since_ok = True
+                    try:
+                        await self.restart()
+                    except VoiceEngineError as e2:
+                        self.log(f"The restart didn't work: {e2.message}")
+                    if self.state == "ready":
+                        self.log("Restarted by itself after a stuck line: the voice is ready again")
+                        out = {"done": "restarted", "detail": ""}
+                        self._busy_alone_since = None
+                        if self.after_take_start is not None:
+                            try:
+                                self.after_take_start()          # (a restart forgets the voices it had ready: the main device prepares its saved clips again)
+                            except Exception:
+                                pass
+                    else:
+                        out = {"done": "failed", "detail": self.detail or f"Voice didn't restart · `{self.voice_name}` didn't start again."}
+                        self.log(f"The voice couldn't be restarted: {out['detail']}")
+        self._freed = (time.time(), out)
+        return out
 
     def note_line_done(self, wall_ms: Optional[float], rtf: Optional[float]) -> None:
         self.last_line_ms, self.last_rtf = wall_ms, rtf
         self.lines_done += 1
+        self.note_own_time(wall_ms, (wall_ms / rtf) if wall_ms and rtf else None)
+
+    # ---- the player's own time for a short line, per way of running (Breeze): their own real lines, never anything sent anywhere ----
+    def note_own_time(self, wall_ms: Optional[float], audio_ms: Optional[float]) -> None:
+        """Keep how long one of THIS player's real lines took, for the way of running now (only a voice with ways to choose from). The first short line after a start is dropped (it carries
+        the warm-up); only a short line counts (its speech is 1 to 4 seconds long, OWN_SHORT_LINE_MS), so the number the card shows is "a short line" and nothing else. Never raises."""
+        try:
+            vm = self.catalog[self.model_key]
+            if not vm.takes or not wall_ms:
+                return
+            if not audio_ms or not (OWN_SHORT_LINE_MS[0] <= audio_ms <= OWN_SHORT_LINE_MS[1]):
+                return
+            if self._own_skip_next:
+                self._own_skip_next = False
+                return
+            key = self.take_key or vm.default_take
+            times = dict(self._read_state().get("own_times") or {})
+            mine = list(times.get(f"{self.model_key}/{key}") or [])
+            mine.append(round(float(wall_ms)))
+            times[f"{self.model_key}/{key}"] = mine[-OWN_TIMES_KEPT:]
+            self._write_state(own_times=times)
+        except Exception:
+            pass
+
+    def own_seconds(self, take_key: str) -> Optional[float]:
+        """The middle of this player's own short-line times for that way of running, in seconds (one decimal); None until a second real line has been spoken."""
+        try:
+            mine = sorted(float(x) for x in ((self._read_state().get("own_times") or {}).get(f"{self.model_key}/{take_key}") or []))
+        except (TypeError, ValueError, AttributeError):
+            return None
+        return round(mine[len(mine) // 2] / 1000.0, 1) if mine else None
 
     async def _speak(self, text: str, ref_wav: Optional[bytes], *, temperature: Optional[float] = None, seed: Optional[int] = None,
-                     top_p: Optional[float] = None, busy_timeout_ms: Optional[int] = None, timeout: float = 60, reference_text: str = "") -> SpeechResult:
-        body = self._speech_body(text, ref_wav, temperature, seed, top_p, busy_timeout_ms, reference_text)
+                     top_p: Optional[float] = None, busy_timeout_ms: Optional[int] = None, timeout: float = 60, reference_text: str = "",
+                     guidance_scale: Optional[int] = None, body_override: Optional[dict] = None, exact: Optional[dict] = None, quiet: bool = False, prep: bool = False) -> SpeechResult:
+        body = body_override if body_override is not None else self._speech_body(text, ref_wav, temperature, seed, top_p, busy_timeout_ms, reference_text, guidance_scale, exact=exact)
         session = await self._http()
         t0 = time.time()
+        me = asyncio.current_task()
+        if not prep:                       # (a voice being made ready again is never one of "our lines in the engine": never let go as stuck, never a reason to free the voice)
+            self._in_engine[me] = t0
         try:
             async with session.post(f"http://127.0.0.1:{self.port}/v1/audio/speech", json=body, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
                 if r.status == 503:
@@ -1904,7 +2510,7 @@ class VoiceEngine:
                         err = {}
                     if (err.get("error") or {}).get("type") == "server_busy":
                         raise EngineBusy()
-                    raise VoiceEngineError(503, "The voice isn't ready.")
+                    raise VoiceEngineError(503, "Voice not ready · The voice isn't ready right now.")
                 if r.status != 200:
                     txt = (await r.text())[:400]
                     if "max_tokens" in txt and "before EOC" in txt:          # the engine's own words for "ran out of room before the end of the line"
@@ -1913,9 +2519,13 @@ class VoiceEngine:
                 wav = await r.read()
                 h = r.headers
         except asyncio.TimeoutError:
-            raise VoiceEngineError(504, "The voice took too long to speak that line.")
+            raise LineTimedOut()
         except aiohttp.ClientError as e:
-            raise VoiceEngineError(503, f"Couldn't reach the voice ({e.__class__.__name__}).")
+            self._check_alive()
+            raise VoiceEngineError(503, f"Can't reach voice · Couldn't reach the voice ({e.__class__.__name__}).")
+        finally:
+            if self._in_engine.get(me) == t0:
+                self._in_engine.pop(me, None)
 
         def num(k):
             try:
@@ -1923,12 +2533,161 @@ class VoiceEngine:
             except ValueError:
                 return None
         res = SpeechResult(wav=wav, wall_ms=num("X-AudioCPP-Wall-Ms") or (time.time() - t0) * 1000, audio_ms=num("X-AudioCPP-Audio-Duration-Ms"), rtf=num("X-AudioCPP-RTF"))
-        self.last_line_ms = res.wall_ms
-        self.last_rtf = res.rtf
-        self.lines_done += 1
+        if not quiet:                      # (a Quick Test line changes none of the figures the card shows)
+            self.last_line_ms = res.wall_ms
+            self.last_rtf = res.rtf
+            self.lines_done += 1
         return res
 
-    async def _stop_quietly(self, keep_state: bool = False) -> None:
+    async def design_clip(self, description: str, sentence: str, seed: int, timeout: float = 90) -> bytes:
+        """Breeze's voice design: a short clip of a NEW voice made from a written description (`instruct`) and a sample sentence, with no reference clip (unique NPC voices). Only the
+        voice models that take a direction can do this; the same seed and description give the same voice. Returns the WAV."""
+        if not self.vmodel.directions:
+            raise VoiceEngineError(400, "Breeze required · Making a voice from a description needs **Breeze**.")
+        if self.state != "ready" or not self.proc or self.proc.poll() is not None:
+            raise VoiceEngineError(503, "Voice not running · The voice isn't running right now.")
+        body = {"model": self.vmodel.engine_id, "input": _ANY_TAG.sub("", sentence), "instruct": description.strip(), "seed": int(seed)}
+        res = await self._speak(sentence, None, timeout=timeout, body_override=body)
+        return res.wav
+
+    # ---- the last-used voices, made ready again after a start (2026-12-03) ----
+    def _real_line_in(self, busy_timeout_ms: Optional[int]) -> bool:
+        """A real line has arrived (not a voice being prepared: those only go in when the engine is free, busy_timeout_ms 1). Getting voices ready pauses, and the one being made
+        ready now is let go, so the real line never waits for it."""
+        if busy_timeout_ms is not None and int(busy_timeout_ms) <= 1:
+            return False
+        self._real_lines += 1
+        if self._prep_req is not None and not self._prep_req.done():
+            self._prep_req.cancel()
+        return True
+
+    def _real_line_out(self, real: bool) -> None:
+        if real:
+            self._real_lines = max(0, self._real_lines - 1)
+
+    def _note_recent(self, key: str) -> None:
+        """A real line was made with this voice: it goes to the front of the list kept on disk (never raises)."""
+        try:
+            if not key or key == voice_key_of(None) or self.second.active():
+                return
+            keep = prepared_voice_slots(self.vmodel, self.vmodel.take(self.take_key))
+            if keep > 0:
+                self.recent.note(self.model_key, key, keep)
+        except Exception:
+            pass
+
+    def recent_voices(self) -> list:
+        """The voices this engine makes ready again after a start, newest first (for the voice running now)."""
+        try:
+            keep = prepared_voice_slots(self.vmodel, self.vmodel.take(self.take_key))
+            return self.recent.load(self.model_key)[:keep] if keep > 0 else []
+        except Exception:
+            return []
+
+    def _cancel_rewarm(self) -> None:
+        task = self._rewarm_task
+        self._rewarm_task = None
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+
+    def _begin_rewarm(self) -> None:
+        self._cancel_rewarm()
+        keys = self.recent_voices()
+        if not keys or self.second.active():
+            return
+        try:
+            self._rewarm_task = asyncio.ensure_future(self._rewarm(self.proc, keys))
+        except RuntimeError:
+            pass
+
+    def _rewarm_live(self, proc) -> bool:
+        return self.proc is proc and proc is not None and proc.poll() is None and self.state == "ready" and not self.second.active()
+
+    def _real_line_near(self) -> bool:
+        try:
+            waiting = int(self.waiting_fn() or 0)
+        except Exception:
+            waiting = 0
+        return self._real_lines > 0 or waiting > 0 or (self._freeing is not None and not self._freeing.done())
+
+    async def _rewarm(self, proc, keys: list) -> None:
+        """Make the last-used voices ready again, newest first, one at a time, each with one thrown-away word. A real line always goes first: while one is waiting or being made
+        this waits, and one arriving lets go of the voice being made ready (it is tried again after). A voice whose clip is gone is dropped from the list; any other failure is
+        logged and that voice left to its first real line, never a reason to free or restart the voice. Ends when the voice stops or restarts."""
+        model, n, t0 = self.model_key, len(keys), time.time()
+        ready, failed, dropped, done = 0, 0, 0, 0
+        self.log(f"Getting {n} recent voice{'s' if n != 1 else ''} ready again")
+        try:
+            for key in keys:
+                busy, yielded = 0, 0
+                while True:
+                    if not self._rewarm_live(proc):
+                        self.log(f"Stopped getting recent voices ready ({done} of {n} done): the voice stopped or restarted")
+                        return
+                    if self._real_line_near():
+                        await asyncio.sleep(REWARM_PAUSE_SECONDS)
+                        continue
+                    clip = self.clips.current_clip(key)
+                    if clip is None:
+                        self.recent.drop(model, key)
+                        dropped += 1
+                        self.log(f"Voice {key} was left out: its clip isn't here any more")
+                        break
+                    words = self.clips.words_for(key)
+                    if self.vmodel.needs_words and not words:
+                        failed += 1
+                        self.log(f"Voice {key} was left out: the words of its clip aren't saved yet (its first line works them out, as before)")
+                        break
+                    self._prep_since = time.time()
+                    self._prep_req = asyncio.ensure_future(self._speak(REWARM_WORD, clip, busy_timeout_ms=1, timeout=REWARM_SECONDS, reference_text=words, quiet=True, prep=True))
+                    try:
+                        await self._prep_req
+                        ready += 1
+                        if self.on_voice_ready is not None:
+                            try:
+                                self.on_voice_ready(key)
+                            except Exception:
+                                pass
+                        break
+                    except asyncio.CancelledError:
+                        if asyncio.current_task().cancelling():
+                            raise
+                        yielded += 1                         # (a real line arrived: it went first; this voice is tried again once it is done)
+                        if yielded >= REWARM_YIELD_TRIES:
+                            failed += 1
+                            self.log(f"Voice {key} was left to its first line: real lines kept coming")
+                            break
+                    except (EngineBusy, EngineRefusedBusy):
+                        busy += 1
+                        if busy >= REWARM_BUSY_TRIES:
+                            failed += 1
+                            self.log(f"Voice {key} was left to its first line: the engine stayed busy")
+                            break
+                        await asyncio.sleep(REWARM_PAUSE_SECONDS)
+                    except VoiceEngineError as e:
+                        failed += 1
+                        self.log(f"Couldn't get voice {key} ready again: {e.message}")
+                        self._check_alive()
+                        break
+                    finally:
+                        self._prep_req = None
+                done += 1
+            extra = "".join([f", {failed} left to their first line" if failed else "", f", {dropped} dropped (clip gone)" if dropped else ""])
+            self.log(f"Got {ready} of {n} recent voice{'s' if n != 1 else ''} ready again in {time.time() - t0:.1f} s{extra}")
+        except asyncio.CancelledError:
+            self.log(f"Stopped getting recent voices ready ({done} of {n} done): the voice stopped or restarted")
+            raise
+        except Exception as e:                       # (never takes the voice down with it)
+            self.log(f"Stopped getting recent voices ready: {e.__class__.__name__}")
+
+    def line_slots(self) -> int:
+        """How many lines may be made at once: one for audio.cpp, the second engine's own count (from the free graphics memory) when that one is running."""
+        return self.second.slots()
+
+    async def _stop_quietly(self, keep_state: bool = False, second: bool = True) -> None:
+        self._cancel_rewarm()
+        if second:
+            await self.second.stop()
         proc = self.proc
         if proc is not None and proc.poll() is None:
             await asyncio.to_thread(kill_tree_sync, proc.pid)          # (off the page's loop, so the other engines stop at the same time)
@@ -1975,6 +2734,8 @@ class VoiceEngine:
         if not same_image(await asyncio.to_thread(process_image, pid), image):
             self.pid_file.unlink(missing_ok=True)            # gone already, or the id now belongs to something else: leave that alone
             return True
+        if pid != getattr(self, "_own_pid", None):          # (not the one this manager started and is stopping now)
+            self.log(f"Stopped a copy of the voice engine left running from before (process ID {pid}), so it never runs twice")
         await asyncio.to_thread(kill_tree_sync, pid)
         deadline = time.time() + wait
         while time.time() < deadline:
@@ -2024,7 +2785,7 @@ class VoiceEngine:
         clips stay, and the other voice becomes the chosen one."""
         if model_key is not None:
             if model_key not in self.catalog:
-                raise VoiceEngineError(400, "MultiProxy doesn't recognize that voice.")
+                raise VoiceEngineError(400, "Unknown voice · MultiProxy doesn't recognize that voice.")
             others = [k for k in self.installed_models() if k != model_key]
             if others and model_key in self.installed_models():
                 return await self._uninstall_one(model_key, others)
@@ -2081,6 +2842,7 @@ class VoiceEngine:
 
     async def close(self) -> None:
         await self._stop_quietly()
+        await self.second.close()
         if self._session and not self._session.closed:
             await self._session.close()
 
@@ -2108,10 +2870,11 @@ class VoiceEngine:
         return {
             "state": self.state, "label": label, "detail": self.detail, "ready": self.state == "ready",
             "installed": self.installed(), "build": st.get("build"), "engineVersion": st.get("engine"),
-            "model": self.model_key, "modelName": self.vmodel.name, "installedModels": self.installed_models(), "take": self.take_key or None, "takes": self.takes_info(),
+            "model": self.model_key, "modelName": self.vmodel.name, "installedModels": self.installed_models(), "take": self.take_key or None, "takes": self.takes_info(), "emotionStrength": self.emotion_strength,
             "gpuMemoryMb": vram, "lastLineMs": round(self.last_line_ms) if self.last_line_ms else None,
             "lastLineRtf": round(self.last_rtf, 2) if self.last_rtf else None, "linesDone": self.lines_done, "linesWaiting": waiting,
             "speedCheck": self.speed_check, "gpuNote": self.gpu_note, "gpuCard": self.gpu_card, "install": self.job.to_json() if self.job else None,
             "installStep": STEP_LABELS.get(self.job.step) if self.job and self.job.state == "running" else None,
             "downloads": self.store.listing(),
+            "engine": "breeze-cpp" if self.second.active() else "audio.cpp", "secondEngine": self.second.status(),
         }
