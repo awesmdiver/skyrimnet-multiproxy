@@ -32,6 +32,9 @@ main { max-width:900px; margin:0 auto; padding:16px 18px; }
 .top { background:var(--surface); border-bottom:1px solid var(--border); }
 .banner { background:var(--banner); border-bottom:1px solid var(--border); }
 .build-field { font-size:13px; color:var(--muted); }
+/* The right-hand group: Latest build and Download, only when there is an update. It is its own group at the right end, so it coming and
+   going never moves the installed build on the left. */
+.update { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-left:auto; }
 
 .btn { font:inherit; font-size:13px; font-weight:600; color:var(--text); background:var(--surface-2); border:1px solid var(--border);
   border-radius:8px; padding:6px 12px; cursor:pointer; text-decoration:none; display:inline-block; }
@@ -48,7 +51,10 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
 .warnline { color:var(--warn); font-size:13.5px; min-height:22px; margin:6px 0 12px; }
 
-.filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+/* One sticky wrapper holds the title bar, build line and area chips; opaque so rows never show through. */
+.pin { position:sticky; top:0; z-index:20; background:var(--bg); box-shadow:0 1px 0 var(--border), 0 3px 8px rgba(0,0,0,.18); }
+.filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 18px; background:var(--bg); border-bottom:1px solid var(--border); }
+.filters > .chips { min-width:0; }
 .chips { display:flex; gap:6px; flex-wrap:wrap; }
 .chip { font:inherit; font-size:12.5px; font-weight:600; padding:3px 11px; border-radius:999px; border:1px solid var(--border);
   background:var(--surface-2); color:var(--muted); cursor:pointer; }
@@ -106,6 +112,20 @@ textarea.input { width:100%; resize:vertical; display:block; }
   .input.search { width:100%; }
   .top, .banner { padding:10px 12px; }
   main { padding:12px; }
+  .pin .top, .pin .banner { padding:6px 12px; gap:6px; }
+  .pin .btn { padding:4px 9px; }
+  .pin .top { flex-wrap:nowrap; }
+  .filters { flex-wrap:nowrap; padding:6px 12px; gap:8px; }
+  .chips { flex-wrap:nowrap; overflow-x:auto; flex:1 1 auto; scrollbar-width:thin; }
+  .chip { white-space:nowrap; flex:none; }
+  .input.search { width:140px; flex:none; }
+}
+/* Very short window: pin only the title bar and the chips; the build line scrolls away. */
+@media (max-height:500px) {
+  :root { --top-h:44px; }
+  .pin { display:contents; }
+  .pin .top { position:sticky; top:0; z-index:21; height:var(--top-h); padding-top:0; padding-bottom:0; flex-wrap:nowrap; }
+  .pin .filters { position:sticky; top:var(--top-h); z-index:20; padding-top:4px; padding-bottom:4px; }
 }
 h2:focus { outline:none; }
 
