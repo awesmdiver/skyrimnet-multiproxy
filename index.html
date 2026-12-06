@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="tester.css" />
 </head>
 <body>
+<div id="pin" class="pin">
 <header class="top">
   <h1 id="page-title">Tester page</h1>
   <span class="grow"></span>
@@ -17,12 +18,22 @@
 </header>
 
 <div id="banner" class="banner">
-  <span id="latest" class="muted">Loading…</span>
-  <span class="grow"></span>
-  <label class="build-field" for="build">Build you tested</label>
+  <label class="build-field" for="build">Build installed:</label>
   <input id="build" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
   <span id="build-from" class="tiny" hidden></span>
-  <a id="download" class="btn primary" target="_blank" rel="noopener noreferrer" hidden>Download</a>
+  <span id="count" class="muted">Loading…</span>
+  <span class="grow"></span>
+  <span id="update" class="update" hidden>
+    <span id="latest" class="muted"></span>
+    <a id="download" class="btn primary" target="_blank" rel="noopener noreferrer" hidden>Download</a>
+  </span>
+</div>
+  <div id="filters" class="filters" hidden>
+    <div id="chips" class="chips" role="group" aria-label="Filter by area"></div>
+    <span class="grow"></span>
+    <label class="sr" for="search">Search items</label>
+    <input id="search" class="input search" type="search" placeholder="Search items…" autocomplete="off" />
+  </div>
 </div>
 
 <main>
@@ -92,13 +103,7 @@
     </div>
 
     <div id="has-items" hidden>
-      <div class="filters">
-        <div id="chips" class="chips" role="group" aria-label="Filter by area"></div>
-        <span class="grow"></span>
-        <label class="sr" for="search">Search items</label>
-        <input id="search" class="input search" type="search" placeholder="Search items…" autocomplete="off" />
-      </div>
-      <p class="muted">Mark what works. Use <strong>Something's off</strong> on anything that doesn't. Your picks are saved in this browser.</p>
+      <p class="muted">Mark what works. Use <strong>Something's off</strong> on anything that doesn't.</p>
       <div id="list" class="cards"></div>
       <p id="nomatch" class="muted" hidden>No items match. Try another area or search.</p>
     </div>
