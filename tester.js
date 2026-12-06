@@ -51,6 +51,13 @@
     return cleanBuild(raw);
   }
 
+  /** https://github.com/<owner>/<repo>/releases/... for exactly this repo. */
+  function isReleaseUrl(repo, url) {
+    if (typeof url !== "string" || /\s/.test(url) || url.length > 300 || url.indexOf("..") !== -1) return false;
+    var prefix = "https://github.com/" + repo + "/releases/";
+    return url.length > prefix.length && url.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase();
+  }
+
   /** Keeps only well-formed items from data.json; everything is plain text. */
   function normalizeData(data) {
     var d = data && typeof data === "object" ? data : {};
@@ -68,12 +75,21 @@
         id: id,
         title: title.slice(0, 300),
         look: typeof it.look === "string" ? it.look.slice(0, 600) : "",
-        area: typeof it.area === "string" && it.area.trim() ? it.area.trim().slice(0, 60) : splitArea(title),
+        area: typeof it.area === "string" && it.area.trim() ? it.area.trim().slice(0, 60) : "Other",
         firstIn: typeof it.firstIn === "string" ? it.firstIn.slice(0, 60) : ""
       });
     });
-    var dl = typeof d.downloadUrl === "string" && /^https:\/\/[^\s]+$/.test(d.downloadUrl) ? d.downloadUrl : "";
+    // Only a release page of the project's own repo (a Download button must not lead anywhere else).
+    var repoOk = isValidRepo(d.repo) ? d.repo : "";
+    var dl = repoOk && isReleaseUrl(repoOk, d.downloadUrl) ? d.downloadUrl : "";
+    // Optional: build names oldest to newest. Without it the order the builds first appear in `items` is used (newest last).
+    var order = [];
+    (Array.isArray(d.buildOrder) ? d.buildOrder : []).slice(0, 200).forEach(function (b) {
+      var c = cleanBuild(b);
+      if (c && order.indexOf(c) === -1) order.push(c);
+    });
     return {
+      buildOrder: order,
       project: typeof d.project === "string" && d.project.trim() ? d.project.trim().slice(0, 80) : "Tester",
       repo: isValidRepo(d.repo) ? d.repo : "",
       updatedAt: typeof d.updatedAt === "string" ? d.updatedAt.slice(0, 40) : "",
@@ -81,6 +97,77 @@
       downloadUrl: dl,
       items: out
     };
+  }
+
+  /** build name -> rank (higher = newer). From `buildOrder` when the data has one, else the order the builds first appear in the items. */
+  function buildRanks(items, buildOrder) {
+    var ranks = {};
+    var n = 0;
+    (buildOrder || []).forEach(function (b) { if (!(b in ranks)) ranks[b] = n++; });
+    items.forEach(function (it) { if (it.firstIn && !(it.firstIn in ranks)) ranks[it.firstIn] = n++; });
+    return ranks;
+  }
+
+  /** Newer = bigger. A build's rank first, then the item's place in the list (the list runs oldest to newest). */
+  function recency(it, index, ranks) {
+    var r = it.firstIn && it.firstIn in ranks ? ranks[it.firstIn] : -1;
+    return r * 100000 + index;
+  }
+
+  /**
+   * One card per area: [{ area, items, newest }]. Items inside a card are newest first. Cards: the area holding the newest item first,
+   * then by area name; "Other" (items with no area) last. `all` is the full list (ranks and places are read from it), `items` the
+   * ones to show (all of them, or the search matches).
+   */
+  function groupItems(items, all, buildOrder) {
+    var ranks = buildRanks(all, buildOrder);
+    var place = {};
+    all.forEach(function (it, i) { place[it.id] = i; });
+    var map = {};
+    var groups = [];
+    items.forEach(function (it) {
+      var k = recency(it, place[it.id] || 0, ranks);
+      var g = map[it.area];
+      if (!g) { g = map[it.area] = { area: it.area, items: [], newest: -Infinity }; groups.push(g); }
+      g.items.push({ it: it, k: k });
+      if (k > g.newest) g.newest = k;
+    });
+    groups.forEach(function (g) {
+      g.items.sort(function (a, b) { return b.k - a.k; });
+      g.items = g.items.map(function (x) { return x.it; });
+    });
+    groups.sort(function (a, b) {
+      if ((a.area === "Other") !== (b.area === "Other")) return a.area === "Other" ? 1 : -1;
+      if (a.newest !== b.newest) return b.newest - a.newest;
+      return a.area < b.area ? -1 : a.area > b.area ? 1 : 0;
+    });
+    return groups;
+  }
+
+  /** { total, checked } for a card: checked = answered Works or Something's off. */
+  function cardCounts(items, picks) {
+    var checked = 0;
+    items.forEach(function (it) { var p = picks && picks[it.id]; if (p === "works" || p === "off") checked++; });
+    return { total: items.length, checked: checked };
+  }
+
+  /** Open when the tester left it open; with no choice yet, open while something in it is still unanswered. */
+  function cardOpen(stored, items, picks) {
+    if (stored === true || stored === false) return !stored;
+    var c = cardCounts(items, picks);
+    return c.checked < c.total;
+  }
+
+  /** The quiet count under an area name: "6 items · 2 checked". */
+  function cardLabel(counts) {
+    return counts.total + (counts.total === 1 ? " item" : " items") + " · " + counts.checked + " checked";
+  }
+
+  var KNOWN_AREAS = ["Quick Test", "Voices", "Local models", "Providers", "Overview and devices", "General"];
+  /** 1..6 for the six areas with their own colour; 0 = neutral for any other. */
+  function areaColor(name) {
+    var i = KNOWN_AREAS.indexOf(name);
+    return i === -1 ? 0 : i + 1;
   }
 
   /** Area chips: [{ name, count }] in first-seen order. */
@@ -227,9 +314,83 @@
     return text;
   }
 
+  // ---------- joining the testers (first visit) ----------
+
+  var CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, no 1/I
+
+  /** A typed or pasted invite code, as four, dash, four. Anything that is not one is "". */
+  function normalizeCode(s) {
+    var t = String(s == null ? "" : s).replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (t.length !== 8) return "";
+    for (var i = 0; i < 8; i++) if (CODE_LETTERS.indexOf(t.charAt(i)) < 0) return "";
+    return t.slice(0, 4) + "-" + t.slice(4);
+  }
+
+  /** The invite code in the address fragment (#code=K7M2-QX9R). The fragment never leaves the browser. */
+  function codeFromHash(hash) {
+    var m = /(?:^#|&)code=([^&]*)/.exec(String(hash || ""));
+    if (!m) return "";
+    try { return normalizeCode(decodeURIComponent(m[1])); } catch (e) { return ""; }
+  }
+
+  /** GitHub's own rule for a user name: 1 to 39 letters, digits and hyphens, not starting or ending with a hyphen. */
+  function isGithubName(s) {
+    return typeof s === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(s);
+  }
+
+  /** The join request's body: one fenced json block. The board trusts who SENT the issue, not what this says about itself. */
+  function buildJoinBody(data, ghName, code) {
+    var payload = { schema: 1, kind: "join", project: data.project, name: String(ghName || "").slice(0, 39), code: normalizeCode(code) };
+    return "```json\n" + JSON.stringify(payload, null, 2) + "\n```\n\n**Join request for " + data.project + "**";
+  }
+
+  /** Link that opens the prefilled join form on GitHub, or "" when the name is not a GitHub name or the page has no repo. */
+  function buildJoinLink(data, ghName, code) {
+    if (!isValidRepo(data.repo) || !isGithubName(ghName)) return "";
+    return issueBase(data.repo) + "?" + q({
+      template: "join-tester.yml",
+      title: "Join request: " + ghName,
+      join: buildJoinBody(data, ghName, code)
+    });
+  }
+
+  /** What someone without a GitHub account pastes in Discord. */
+  function buildJoinMessage(data, code) {
+    var c = normalizeCode(code);
+    return "Hi! I'd like to join the " + data.project + " testers.\n" +
+      (c ? "My invite code: " + c + "\n" : "I don't have an invite code yet.\n") +
+      "I don't have a GitHub account, so I'll send my results here on Discord.";
+  }
+
+  /**
+   * One public look-up of a GitHub name (no token). fetchFn is fetch, or a stand-in in tests.
+   * Resolves "found", "notfound" (not a possible name, or GitHub says there is no such user) or "unreachable".
+   */
+  function checkGithubName(name, fetchFn) {
+    if (!isGithubName(name)) return Promise.resolve("notfound");
+    try {
+      return Promise.resolve(fetchFn("https://api.github.com/users/" + encodeURIComponent(name), { headers: { Accept: "application/vnd.github+json" } }))
+        .then(function (r) { return r && r.status === 200 ? "found" : r && r.status === 404 ? "notfound" : "unreachable"; },
+          function () { return "unreachable"; });
+    } catch (e) { return Promise.resolve("unreachable"); }
+  }
+
+  /** The first-visit steps: "ask" -> "name" (yes) | "nogh" (no) | "done" (skip); both second steps go back to "ask" or on to "done". */
+  function joinStep(step, action) {
+    var next = {
+      ask: { yes: "name", no: "nogh", skip: "done" },
+      name: { back: "ask", send: "done", skip: "done" },
+      nogh: { back: "ask", "continue": "done" }
+    };
+    return (next[step] && next[step][action]) || step;
+  }
+
   var api = {
+    normalizeCode: normalizeCode, codeFromHash: codeFromHash, isGithubName: isGithubName, buildJoinBody: buildJoinBody,
+    buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
-    normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks,
+    isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks,
+    buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, cardLabel: cardLabel, areaColor: areaColor,
     storageKey: storageKey, reportMaps: reportMaps, buildReportBody: buildReportBody,
     buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildFeatureLink: buildFeatureLink,
     buildDiscordSummary: buildDiscordSummary, MAX_LINK: MAX_LINK
@@ -249,7 +410,9 @@
   var key = "";
   var picks = {};
   var notes = {};
-  var area = "";
+  var area = ""; // the chip last chosen ("" = All)
+  var collapsed = {}; // area -> true (closed) / false (open): what the tester chose, or the card closing itself once everything in it was answered
+  var cards = {}; // area -> { section, head, count, list, items }
   var query = "";
   var build = "";
   var rows = {}; // item id -> { el, update() }
@@ -278,7 +441,7 @@
     });
   }
 
-  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes })); }
+  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes, collapsed: collapsed })); }
 
   function loadPicks() {
     try {
@@ -287,6 +450,9 @@
       data.items.forEach(function (it) { ids[it.id] = true; });
       Object.keys(o.picks || {}).forEach(function (k) {
         if (ids[k] && (o.picks[k] === "works" || o.picks[k] === "off")) picks[k] = o.picks[k];
+      });
+      Object.keys(o.collapsed || {}).forEach(function (k) {
+        if (typeof o.collapsed[k] === "boolean") collapsed[k] = o.collapsed[k];
       });
       Object.keys(o.notes || {}).forEach(function (k) {
         if (ids[k] && typeof o.notes[k] === "string") notes[k] = o.notes[k].slice(0, MAX_NOTE);
@@ -336,8 +502,9 @@
       inputs[o[0]] = inp;
       inp.addEventListener("change", function () {
         if (o[0] === "untested") delete picks[it.id]; else picks[it.id] = o[0];
-        savePicks();
         update();
+        afterPick(it.area);
+        savePicks();
         renderBar();
       });
       lab.appendChild(inp);
@@ -354,6 +521,7 @@
     function update() {
       var p = picks[it.id] || "untested";
       inputs[p].checked = true;
+      li.className = "item" + (p === "works" ? " is-works" : p === "off" ? " is-off" : "");
       offBox.hidden = p !== "off";
       if (p === "off") link.href = bugHref(it);
     }
@@ -364,26 +532,103 @@
     return li;
   }
 
+  // The chips are quick jumps: they scroll to an area's card and open it. All goes back to the top of the list.
   function renderChips() {
     var box = $("chips");
     box.textContent = "";
-    var list = [{ name: "", label: "All", count: data.items.length }].concat(
-      areaCounts(data.items).map(function (a) { return { name: a.name, label: a.name, count: a.count }; }));
+    var shown = filterItems(data.items, "", query);
+    var have = {};
+    areaCounts(shown).forEach(function (a) { have[a.name] = a.count; });
+    var list = [{ name: "", label: "All", count: shown.length }].concat(
+      areaCounts(data.items).map(function (a) { return { name: a.name, label: a.name, count: have[a.name] || 0 }; }));
     list.forEach(function (c) {
       var b = el("button", "chip" + (c.name === area ? " on" : ""), c.label + " " + c.count);
       b.type = "button";
       b.setAttribute("aria-pressed", c.name === area ? "true" : "false");
-      b.addEventListener("click", function () { area = c.name; renderChips(); renderList(); });
+      if (c.name && c.count === 0) b.disabled = true;
+      b.addEventListener("click", function () { jumpTo(c.name); });
       box.appendChild(b);
     });
   }
 
+  function jumpTo(name) {
+    area = name;
+    if (name && cards[name]) {
+      collapsed[name] = false;
+      setOpen(name, true);
+      savePicks();
+      cards[name].section.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (!name) {
+      $("list").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    renderChips();
+  }
+
+  function setOpen(name, open) {
+    var c = cards[name];
+    c.section.className = "acard" + (open ? " open" : "");
+    c.head.setAttribute("aria-expanded", open ? "true" : "false");
+    c.list.hidden = !open;
+  }
+
+  function refreshCard(name) {
+    var c = cards[name];
+    if (!c) return;
+    c.count.textContent = cardLabel(cardCounts(c.items, picks));
+  }
+
+  // A card whose items are all answered closes itself the first time (and stays as the tester leaves it after that).
+  function afterPick(name) {
+    var c = cards[name];
+    if (!c) return;
+    refreshCard(name);
+    var counts = cardCounts(c.items, picks);
+    if (counts.checked === counts.total && collapsed[name] === undefined && !query) {
+      collapsed[name] = true;
+      setTimeout(function () { if (cards[name] === c && collapsed[name] === true) setOpen(name, false); }, 600);
+    }
+  }
+
+  function makeCard(g) {
+    var section = el("section", "acard");
+    var colour = areaColor(g.area);
+    section.setAttribute("data-colour", String(colour));
+    var head = el("button", "acard-head");
+    head.type = "button";
+    var lid = "acard-" + Object.keys(cards).length;
+    head.appendChild(el("span", "acard-name", g.area));
+    var count = el("span", "acard-count", "");
+    head.appendChild(count);
+    head.appendChild(el("span", "acard-arrow", "▸"));
+    head.setAttribute("aria-controls", lid);
+    var ul = el("ul", "acard-list");
+    ul.id = lid;
+    g.items.forEach(function (it) { ul.appendChild(makeRow(it)); });
+    section.appendChild(head);
+    section.appendChild(ul);
+    cards[g.area] = { section: section, head: head, count: count, list: ul, items: g.items };
+    refreshCard(g.area);
+    head.addEventListener("click", function () {
+      var open = !cards[g.area].list.hidden;
+      collapsed[g.area] = open; // true = the tester closed it
+      setOpen(g.area, !open);
+      savePicks();
+    });
+    return section;
+  }
+
   function renderList() {
-    var ul = $("list");
-    ul.textContent = "";
+    var box = $("list");
+    box.textContent = "";
     rows = {};
-    var shown = filterItems(data.items, area, query);
-    shown.forEach(function (it) { ul.appendChild(makeRow(it)); });
+    cards = {};
+    var shown = filterItems(data.items, "", query);
+    groupItems(shown, data.items, data.buildOrder).forEach(function (g) {
+      var section = makeCard(g);
+      box.appendChild(section);
+      // While searching every card with a match is open so the matches show; otherwise the tester's choice, else open while unanswered.
+      setOpen(g.area, query.trim() ? true : cardOpen(collapsed[g.area], g.items, picks));
+    });
     $("nomatch").hidden = shown.length > 0 || data.items.length === 0;
   }
 
@@ -393,6 +638,7 @@
   }
 
   function show(view) {
+    $("view-welcome").hidden = view !== "welcome";
     $("view-list").hidden = view !== "list";
     $("view-send").hidden = view !== "send";
     $("bar").hidden = view !== "list" || data.items.length === 0;
@@ -484,6 +730,91 @@
     inp.addEventListener("change", function () { var b2 = buildBugLink(data, null, build, ""); if (b2) bug.href = b2; });
   }
 
+  // The first visit: say whether you have a GitHub account, and send a join request if you do. Everything here is optional.
+  var welcomeKey = "";
+  var checkTimer = 0;
+  var checkSeq = 0;
+  var checkState = ""; // "", "found", "notfound", "unreachable"
+
+  function welcomeDone() { return store.get(welcomeKey) === "done"; }
+
+  function codeNow() {
+    var c = normalizeCode($("join-code").value);
+    if (c) store.set("tester:code:" + data.project, c);
+    return c;
+  }
+
+  function setStep(step) {
+    ["ask", "name", "nogh"].forEach(function (s) { $("w-" + (s === "ask" ? "ask" : s === "name" ? "name" : "nogh")).hidden = s !== step; });
+    if (step === "name") { updateSend(); $("gh-name").focus(); }
+  }
+
+  function finishWelcome(joinOpened) {
+    store.set(welcomeKey, "done");
+    $("join-note").hidden = !joinOpened;
+    show("list");
+  }
+
+  function setCheck(kind, text) {
+    var c = $("gh-check");
+    c.textContent = text;
+    c.className = "check" + (kind ? " " + kind : "");
+  }
+
+  function updateSend() {
+    var name = $("gh-name").value.trim();
+    var link = buildJoinLink(data, name, codeNow());
+    var a = $("join-send");
+    var ok = !!link && checkState !== "notfound";
+    if (ok) { a.href = link; a.removeAttribute("aria-disabled"); }
+    else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); }
+  }
+
+  function onNameInput() {
+    var name = $("gh-name").value.trim();
+    checkState = "";
+    checkSeq++;
+    root.clearTimeout(checkTimer);
+    setCheck("", "");
+    updateSend();
+    if (!name) return;
+    if (!isGithubName(name)) { checkState = "notfound"; setCheck("warn", "That doesn't look like a GitHub name."); updateSend(); return; }
+    var seq = checkSeq;
+    // One look-up, a moment after the person stops typing.
+    checkTimer = root.setTimeout(function () {
+      checkGithubName(name, root.fetch.bind(root)).then(function (res) {
+        if (seq !== checkSeq) return;
+        checkState = res;
+        if (res === "found") setCheck("ok", "✓ Found on GitHub");
+        else if (res === "notfound") setCheck("warn", "Not found on GitHub. Check the spelling.");
+        else setCheck("", "Couldn't reach GitHub to check. You can carry on.");
+        updateSend();
+      });
+    }, 500);
+  }
+
+  function initWelcome() {
+    welcomeKey = "tester:welcome:" + data.project;
+    var code = codeFromHash(root.location.hash) || normalizeCode(store.get("tester:code:" + data.project) || "");
+    $("join-code").value = code;
+    $("join-code").addEventListener("input", function () { codeNow(); updateSend(); });
+    $("w-yes").addEventListener("click", function () { setStep(joinStep("ask", "yes")); });
+    $("w-no").addEventListener("click", function () { setStep(joinStep("ask", "no")); });
+    $("w-skip").addEventListener("click", function () { codeNow(); finishWelcome(false); });
+    $("w-skip2").addEventListener("click", function () { codeNow(); finishWelcome(false); });
+    $("w-back").addEventListener("click", function () { setStep(joinStep("name", "back")); });
+    $("w-back2").addEventListener("click", function () { setStep(joinStep("nogh", "back")); });
+    $("w-continue").addEventListener("click", function () { codeNow(); finishWelcome(false); });
+    $("gh-name").addEventListener("input", onNameInput);
+    // The link opens GitHub in a new tab; this page moves on to the list so it is waiting when they tab back.
+    $("join-send").addEventListener("click", function (e) {
+      if ($("join-send").getAttribute("aria-disabled") === "true" || !$("join-send").getAttribute("href")) { e.preventDefault(); return; }
+      finishWelcome(true);
+    });
+    $("copy-join").addEventListener("click", function () { copyText(buildJoinMessage(data, codeNow()), "copied-join"); });
+    setStep("ask");
+  }
+
   function start(raw) {
     data = normalizeData(raw);
     key = storageKey(data);
@@ -496,10 +827,15 @@
       renderChips();
       renderList();
       renderBar();
-      $("search").addEventListener("input", function (e) { query = e.target.value; renderList(); });
+      $("search").addEventListener("input", function (e) { query = e.target.value; renderChips(); renderList(); });
     }
     $("send").addEventListener("click", function () { show("send"); });
     $("back").addEventListener("click", function () { show("list"); });
+    // A first visit starts with joining; a page with no GitHub project behind it has nothing to join.
+    if (isValidRepo(data.repo)) {
+      initWelcome();
+      if (!welcomeDone()) { show("welcome"); $("welcome-title").focus(); return; }
+    }
     show("list");
   }
 
