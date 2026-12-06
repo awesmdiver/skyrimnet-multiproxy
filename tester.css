@@ -66,14 +66,21 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .acard-count { color:var(--dim); font-size:12.5px; white-space:nowrap; }
 .acard-arrow { color:var(--dim); font-size:13px; transition:transform .12s; }
 .acard.open .acard-arrow { transform:rotate(90deg); }
-.acard-list { list-style:none; margin:0; padding:0; }
+.acard-list, .bgroup-list { list-style:none; margin:0; padding:0; }
+.bgroup { margin:0; padding:0; }
+.bhead { display:flex; align-items:center; gap:8px; width:100%; font:inherit; font-size:12px; font-weight:700; color:var(--muted); text-align:left;
+  cursor:pointer; background:color-mix(in srgb, var(--ac) 6%, var(--surface)); border:0; border-top:1px solid var(--border); padding:8px 16px; min-width:0; }
+.bhead-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bhead-count { color:var(--dim); font-weight:600; white-space:nowrap; flex:none; }
+.bhead-arrow { color:var(--dim); font-size:10px; flex:none; transition:transform .12s; }
+.bgroup.open .bhead-arrow { transform:rotate(90deg); }
+.bhead:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
 .item { display:flex; gap:14px; padding:12px 16px; border-top:1px solid var(--border); border-left:3px solid transparent; align-items:flex-start; }
 .item.is-works { border-left-color:var(--ok); } .item.is-works .item-main { opacity:.85; }
 .item.is-off { border-left-color:var(--warn); }
 .item-main { flex:1; min-width:0; }
 .item-title { font-weight:600; overflow-wrap:anywhere; }
 .item-look { color:var(--muted); font-size:13.5px; overflow-wrap:anywhere; }
-.item-first { color:var(--dim); font-size:12px; margin-top:2px; }
 .off-box { margin-top:8px; }
 
 .seg { display:flex; gap:6px; flex:none; border:0; margin:0; padding:0; min-width:0; }
@@ -94,6 +101,7 @@ textarea.input { width:100%; resize:vertical; display:block; }
   .item { flex-direction:column; gap:8px; }
   .acard-head { padding:10px 12px; gap:8px; }
   .acard-count { font-size:12px; }
+  .bhead { padding:8px 12px; }
   .seg { flex-wrap:wrap; }
   .input.search { width:100%; }
   .top, .banner { padding:10px 12px; }
