@@ -343,11 +343,18 @@
       "id": "t-4d1eeb57b42d",
       "look": "Restart a device while its voice is set to start by itself; it should come up within a couple of minutes.",
       "title": "A voice or decision model that fails to start by itself on another device tries again"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test9",
+      "id": "t-2dce779456c9",
+      "look": "Open the dashboard on this build: the Test checklist link opens the tester page with Build you tested already filled in.",
+      "title": "Test builds: a Test checklist link at the top, next to Get log"
     }
   ],
-  "latestBuild": "5.1.0-test8",
+  "latestBuild": "5.1.0-test9",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "updatedAt": "2026-12-06T20:39:17Z"
+  "updatedAt": "2026-12-06T22:09:22Z"
 }
