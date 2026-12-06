@@ -144,6 +144,41 @@
     return groups;
   }
 
+  /**
+   * The items of one area card under build headings, newest build first: [{ build, label, items }]. An item sits under its own
+   * firstIn build; items with none go last in a group called "Earlier". Inside a group the items keep their (newest first) order.
+   */
+  function groupBuilds(items, all, buildOrder) {
+    var ranks = buildRanks(all, buildOrder);
+    var map = {};
+    var groups = [];
+    items.forEach(function (it) {
+      var b = it.firstIn && it.firstIn in ranks ? it.firstIn : "";
+      var g = map[b];
+      if (!g) { g = map[b] = { build: b, label: b || "Earlier", items: [], rank: b ? ranks[b] : -1 }; groups.push(g); }
+      g.items.push(it);
+    });
+    groups.sort(function (a, b) { return b.rank - a.rank; });
+    return groups;
+  }
+
+  function foldKey(area, build) { return area + "\t" + build; }
+
+  /** Open: while searching (never saved), else the tester's own choice for this group, else open only for the newest build's group. */
+  function groupOpen(folds, area, build, isNewest, searching) {
+    if (searching) return true;
+    var v = folds && folds[foldKey(area, build)];
+    return typeof v === "boolean" ? v : !!isNewest;
+  }
+
+  /** A copy of `folds` with the tester's choice for one group. */
+  function withFold(folds, area, build, open) {
+    var o = {};
+    Object.keys(folds || {}).forEach(function (k) { if (typeof folds[k] === "boolean") o[k] = folds[k]; });
+    o[foldKey(area, build)] = !!open;
+    return o;
+  }
+
   /** { total, checked } for a card: checked = answered Works or Something's off. */
   function cardCounts(items, picks) {
     var checked = 0;
@@ -151,11 +186,40 @@
     return { total: items.length, checked: checked };
   }
 
-  /** Open when the tester left it open; with no choice yet, open while something in it is still unanswered. */
-  function cardOpen(stored, items, picks) {
-    if (stored === true || stored === false) return !stored;
-    var c = cardCounts(items, picks);
-    return c.checked < c.total;
+  /** A card is open only when the tester opened it (opened[area] === true). While searching every shown card is open so the matches
+   *  show; that is never saved. Nothing else (answers, counts) opens or closes a card. */
+  function cardOpen(opened, area, searching) {
+    return !!searching || !!(opened && opened[area] === true);
+  }
+
+  /** What the tester chose for one card: a copy of `opened` with the card set open (kept) or closed (dropped). */
+  function withChoice(opened, area, open) {
+    var o = {};
+    Object.keys(opened || {}).forEach(function (k) { if (opened[k] === true) o[k] = true; });
+    if (open) o[area] = true; else delete o[area];
+    return o;
+  }
+
+  /** The saved picks, notes and opened cards from the stored text. Only an `opened` map written by this version counts: the earlier
+   *  `collapsed` map mixed hand choices with automatic ones, so it is ignored and every card starts closed. */
+  function parseSaved(raw, ids) {
+    var out = { picks: {}, notes: {}, opened: {}, folds: {} };
+    try {
+      var o = JSON.parse(raw || "{}") || {};
+      Object.keys(o.picks || {}).forEach(function (k) {
+        if (ids[k] && (o.picks[k] === "works" || o.picks[k] === "off")) out.picks[k] = o.picks[k];
+      });
+      Object.keys(o.opened || {}).forEach(function (k) {
+        if (o.opened[k] === true) out.opened[k] = true;
+      });
+      Object.keys(o.folds || {}).forEach(function (k) {
+        if (typeof o.folds[k] === "boolean") out.folds[k] = o.folds[k];
+      });
+      Object.keys(o.notes || {}).forEach(function (k) {
+        if (ids[k] && typeof o.notes[k] === "string") out.notes[k] = o.notes[k].slice(0, MAX_NOTE);
+      });
+    } catch (e) { /* ignore a damaged saved value */ }
+    return out;
   }
 
   /** The quiet count under an area name: "6 items · 2 checked". */
@@ -347,10 +411,13 @@
   /** Link that opens the prefilled join form on GitHub, or "" when the name is not a GitHub name or the page has no repo. */
   function buildJoinLink(data, ghName, code) {
     if (!isValidRepo(data.repo) || !isGithubName(ghName)) return "";
+    var body = buildJoinBody(data, ghName, code);
+    // `join` fills the form's field; `body` is what a plain blank issue uses when the repo has no join form yet, so it is never empty.
     return issueBase(data.repo) + "?" + q({
       template: "join-tester.yml",
       title: "Join request: " + ghName,
-      join: buildJoinBody(data, ghName, code)
+      join: body,
+      body: body
     });
   }
 
@@ -390,7 +457,7 @@
     buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
     isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks,
-    buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, cardLabel: cardLabel, areaColor: areaColor,
+    buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
     storageKey: storageKey, reportMaps: reportMaps, buildReportBody: buildReportBody,
     buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildFeatureLink: buildFeatureLink,
     buildDiscordSummary: buildDiscordSummary, MAX_LINK: MAX_LINK
@@ -411,7 +478,8 @@
   var picks = {};
   var notes = {};
   var area = ""; // the chip last chosen ("" = All)
-  var collapsed = {}; // area -> true (closed) / false (open): what the tester chose, or the card closing itself once everything in it was answered
+  var opened = {}; // area -> true: the cards the tester opened by hand (saved); a card not in here is closed
+  var folds = {}; // "area<TAB>build" -> true/false: the tester's own choice for a build group inside an area card; unset = newest open, older closed
   var cards = {}; // area -> { section, head, count, list, items }
   var query = "";
   var build = "";
@@ -441,23 +509,16 @@
     });
   }
 
-  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes, collapsed: collapsed })); }
+  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes, opened: opened, folds: folds })); }
 
   function loadPicks() {
-    try {
-      var o = JSON.parse(store.get(key) || "{}");
-      var ids = {};
-      data.items.forEach(function (it) { ids[it.id] = true; });
-      Object.keys(o.picks || {}).forEach(function (k) {
-        if (ids[k] && (o.picks[k] === "works" || o.picks[k] === "off")) picks[k] = o.picks[k];
-      });
-      Object.keys(o.collapsed || {}).forEach(function (k) {
-        if (typeof o.collapsed[k] === "boolean") collapsed[k] = o.collapsed[k];
-      });
-      Object.keys(o.notes || {}).forEach(function (k) {
-        if (ids[k] && typeof o.notes[k] === "string") notes[k] = o.notes[k].slice(0, MAX_NOTE);
-      });
-    } catch (e) { /* ignore a damaged saved value */ }
+    var ids = {};
+    data.items.forEach(function (it) { ids[it.id] = true; });
+    var o = parseSaved(store.get(key), ids);
+    picks = o.picks;
+    notes = o.notes;
+    opened = o.opened;
+    folds = o.folds;
   }
 
   function bugHref(it) { return buildBugLink(data, it, build, notes[it.id] || ""); }
@@ -467,7 +528,6 @@
     var main = el("div", "item-main");
     main.appendChild(el("div", "item-title", it.title));
     if (it.look) main.appendChild(el("div", "item-look", it.look));
-    if (it.firstIn) main.appendChild(el("div", "item-first", "First in " + it.firstIn));
 
     var offBox = el("div", "off-box");
     offBox.hidden = true;
@@ -554,7 +614,7 @@
   function jumpTo(name) {
     area = name;
     if (name && cards[name]) {
-      collapsed[name] = false;
+      opened = withChoice(opened, name, true);
       setOpen(name, true);
       savePicks();
       cards[name].section.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -575,18 +635,46 @@
     var c = cards[name];
     if (!c) return;
     c.count.textContent = cardLabel(cardCounts(c.items, picks));
+    groupBuilds(c.items, data.items, data.buildOrder).forEach(function (bg, i) {
+      var h = c.list.children[i] && c.list.children[i].querySelector(".bhead-count");
+      if (h) h.textContent = cardLabel(cardCounts(bg.items, picks));
+    });
   }
 
-  // A card whose items are all answered closes itself the first time (and stays as the tester leaves it after that).
+  // Answering only updates the count: a card never opens or closes itself.
   function afterPick(name) {
-    var c = cards[name];
-    if (!c) return;
     refreshCard(name);
-    var counts = cardCounts(c.items, picks);
-    if (counts.checked === counts.total && collapsed[name] === undefined && !query) {
-      collapsed[name] = true;
-      setTimeout(function () { if (cards[name] === c && collapsed[name] === true) setOpen(name, false); }, 600);
+  }
+
+  // One build heading inside an area card, with its own fold. The heading is just the build name (or "Earlier").
+  function makeBuildGroup(area, bg, isNewest) {
+    var li = el("li", "bgroup");
+    var head = el("button", "bhead");
+    head.type = "button";
+    var arrow = el("span", "bhead-arrow", "▸");
+    var name = el("span", "bhead-name", bg.label);
+    head.appendChild(arrow);
+    head.appendChild(name);
+    head.appendChild(el("span", "bhead-count", cardLabel(cardCounts(bg.items, picks))));
+    var list = el("ul", "bgroup-list");
+    list.id = "bg-" + Object.keys(rows).length + "-" + Math.floor(Math.random() * 1e6);
+    head.setAttribute("aria-controls", list.id);
+    bg.items.forEach(function (it) { list.appendChild(makeRow(it)); });
+    function show(open) {
+      li.className = "bgroup" + (open ? " open" : "");
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      list.hidden = !open;
     }
+    show(groupOpen(folds, area, bg.build, isNewest, !!query.trim()));
+    head.addEventListener("click", function () {
+      var open = !list.hidden;
+      folds = withFold(folds, area, bg.build, !open);
+      show(!open);
+      savePicks();
+    });
+    li.appendChild(head);
+    li.appendChild(list);
+    return li;
   }
 
   function makeCard(g) {
@@ -603,14 +691,15 @@
     head.setAttribute("aria-controls", lid);
     var ul = el("ul", "acard-list");
     ul.id = lid;
-    g.items.forEach(function (it) { ul.appendChild(makeRow(it)); });
+    groupBuilds(g.items, data.items, data.buildOrder).forEach(function (bg, i) { ul.appendChild(makeBuildGroup(g.area, bg, i === 0)); });
     section.appendChild(head);
     section.appendChild(ul);
     cards[g.area] = { section: section, head: head, count: count, list: ul, items: g.items };
     refreshCard(g.area);
     head.addEventListener("click", function () {
       var open = !cards[g.area].list.hidden;
-      collapsed[g.area] = open; // true = the tester closed it
+      // While searching the cards are open for the matches; a click then still records what the tester chose.
+      opened = withChoice(opened, g.area, !open);
       setOpen(g.area, !open);
       savePicks();
     });
@@ -626,8 +715,8 @@
     groupItems(shown, data.items, data.buildOrder).forEach(function (g) {
       var section = makeCard(g);
       box.appendChild(section);
-      // While searching every card with a match is open so the matches show; otherwise the tester's choice, else open while unanswered.
-      setOpen(g.area, query.trim() ? true : cardOpen(collapsed[g.area], g.items, picks));
+      // While searching every card with a match is open so the matches show (not saved); otherwise only what the tester opened.
+      setOpen(g.area, cardOpen(opened, g.area, !!query.trim()));
     });
     $("nomatch").hidden = shown.length > 0 || data.items.length === 0;
   }
