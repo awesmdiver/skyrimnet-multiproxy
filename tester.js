@@ -608,8 +608,9 @@
     var shown = filterItems(data.items, "", query);
     var have = {};
     areaCounts(shown).forEach(function (a) { have[a.name] = a.count; });
+    // Same sort as the cards (groupItems), so left to right matches top to bottom.
     var list = [{ name: "", label: "All", count: shown.length }].concat(
-      areaCounts(data.items).map(function (a) { return { name: a.name, label: a.name, count: have[a.name] || 0 }; }));
+      groupItems(data.items, data.items, data.buildOrder).map(function (g) { return { name: g.area, label: g.area, count: have[g.area] || 0 }; }));
     list.forEach(function (c) {
       var b = el("button", "chip" + (c.name === area ? " on" : ""), c.label + " " + c.count);
       b.type = "button";
@@ -632,6 +633,16 @@
     return h;
   }
 
+  // Empty room under the last card (CSS `.room::after`) so it can scroll up under the pinned block like the others.
+  // Only switched on when the page already scrolls, so a short page gets no scrollbar it did not need.
+  function fitSpacer() {
+    var box = $("list");
+    if (!box || !root.document || !root.innerHeight) return;
+    box.classList.remove("room");
+    if (box.offsetParent === null) return;
+    if (root.document.documentElement.scrollHeight > root.innerHeight + 1) box.classList.add("room");
+  }
+
   function scrollBelowPin(el) {
     var top = el.getBoundingClientRect().top + (root.pageYOffset || 0) - pinnedHeight() - 8;
     root.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
@@ -650,11 +661,14 @@
     renderChips();
   }
 
+  if (root.addEventListener) root.addEventListener("resize", function () { fitSpacer(); });
+
   function setOpen(name, open) {
     var c = cards[name];
     c.section.className = "acard" + (open ? " open" : "");
     c.head.setAttribute("aria-expanded", open ? "true" : "false");
     c.list.hidden = !open;
+    fitSpacer();
   }
 
   function refreshCard(name) {
@@ -690,6 +704,7 @@
       li.className = "bgroup" + (open ? " open" : "");
       head.setAttribute("aria-expanded", open ? "true" : "false");
       list.hidden = !open;
+      fitSpacer();
     }
     show(groupOpen(folds, area, bg.build, isNewest, !!query.trim()));
     head.addEventListener("click", function () {
@@ -745,6 +760,7 @@
       setOpen(g.area, cardOpen(opened, g.area, !!query.trim()));
     });
     $("nomatch").hidden = shown.length > 0 || data.items.length === 0;
+    fitSpacer();
   }
 
   function renderBar() {
@@ -758,6 +774,7 @@
     $("view-send").hidden = view !== "send";
     $("bar").hidden = view !== "list" || data.items.length === 0;
     $("filters").hidden = view !== "list" || data.items.length === 0;
+    $("searchbox").hidden = $("filters").hidden;
     if (view === "send") { prepareSend(); $("send-title").focus(); }
     else root.scrollTo(0, 0);
   }
@@ -827,13 +844,18 @@
     build = fromUrl || saved || data.latestBuild;
     var inp = $("build");
     inp.value = fromUrl || saved;
+    // A build that came from the link is known, so it is plain text, not an editable box. A new link replaces any saved value.
+    if (fromUrl) {
+      var fixed = $("build-fixed");
+      fixed.textContent = fromUrl;
+      fixed.hidden = false;
+      inp.hidden = true;
+      store.set("tester:build:" + data.project, fromUrl);
+    }
     showUpdate();
-    $("build-from").hidden = !fromUrl;
-    $("build-from").textContent = "from your " + data.project;
     inp.addEventListener("input", function () {
       var v = cleanBuild(inp.value);
       build = v;
-      $("build-from").hidden = true;
       inp.setAttribute("aria-invalid", v || !inp.value ? "false" : "true");
       if (v) store.set("tester:build:" + data.project, v);
       showUpdate();
@@ -964,6 +986,7 @@
     $("page-title").textContent = "Tester page";
     $("has-items").hidden = true;
     $("filters").hidden = true;
+    $("searchbox").hidden = true;
     $("empty").hidden = true;
     $("bar").hidden = true;
     $("load-error").hidden = false;
