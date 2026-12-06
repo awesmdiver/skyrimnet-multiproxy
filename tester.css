@@ -66,6 +66,8 @@ textarea.input { width:100%; resize:vertical; display:block; }
 
 /* One card per area. The strip and header tint use the area's own muted colour (--ac). */
 .cards { display:block; }
+/* The line under the chips to the "Mark what works" text: about a third of the old gap (30px desktop, 26px phone). The gap below the text is untouched. */
+#has-items > p.muted:first-child { margin-top:-6px; }
 .acard { --ac:var(--a0); background:var(--surface); border:1px solid var(--border); border-left:3px solid var(--ac);
   border-radius:12px; margin-bottom:15px; overflow:hidden; }
 .acard[data-colour="1"] { --ac:var(--a1); } .acard[data-colour="2"] { --ac:var(--a2); } .acard[data-colour="3"] { --ac:var(--a3); }
@@ -119,6 +121,7 @@ textarea.input { width:100%; resize:vertical; display:block; }
   .searchbox { order:3; flex:1 1 100%; }
   .top, .banner { padding:10px 12px; }
   main { padding:12px; }
+  #has-items > p.muted:first-child { margin-top:-3px; }
   .pin .top, .pin .banner { padding:6px 12px; gap:6px; }
   .pin .btn { padding:4px 9px; }
   .filters { flex-wrap:nowrap; padding:6px 12px; gap:8px; }
