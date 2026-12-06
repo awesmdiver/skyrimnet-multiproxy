@@ -1,0 +1,332 @@
+{
+  "downloadUrl": "",
+  "items": [
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test1",
+      "id": "pr-952",
+      "look": "Overview: click an update and it opens in that row's pop-up.",
+      "title": "Overview updates open in the row's pop-up"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test1",
+      "id": "pr-953",
+      "look": "Machines: the update warning fits on its row without pushing anything.",
+      "title": "The Machines row makes room for its update warning"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test1",
+      "id": "pr-954",
+      "look": "Shut a local model down: it leaves Quick Test's list.",
+      "title": "Quick Test drops a local model that was shut down"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test1",
+      "id": "pr-955",
+      "look": "Get log opens a small pop-up; Download log saves the logs.",
+      "title": "Get log opens a small pop-up with Download log"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test1",
+      "id": "pr-956",
+      "look": "Close MultiProxy: every tab says so, not just one.",
+      "title": "Every tab says MultiProxy isn't running when it's closed"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test1",
+      "id": "pr-957",
+      "look": "Close MultiProxy: one box sits over the page.",
+      "title": "One box over the page when MultiProxy isn't running"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test1",
+      "id": "pr-958",
+      "look": "Add your own: a line says where to suggest a new provider.",
+      "title": "Add your own says where to suggest a new provider"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-960",
+      "look": "Help, Local device: small models are pointed at SkyrimNet's local prompts.",
+      "title": "Local device Help points small models at SkyrimNet's local prompts"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-961",
+      "look": "Settings: the stray-letters switch is there and works on a reply.",
+      "title": "A setting drops stray foreign letters from replies"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-963",
+      "look": "A local model with too little room: a one-line warning says so.",
+      "title": "Local models warn when SkyrimNet's prompts outgrow their room"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-964",
+      "look": "Close MultiProxy: the box reads with Gemini's words.",
+      "title": "The MultiProxy isn't running box gets Gemini's words and layout"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-965",
+      "look": "Local models: the two roleplay models are in the list.",
+      "title": "Two roleplay models join the local model list"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-966",
+      "look": "A new local model starts with enough room for a crowd.",
+      "title": "Local models start with room for a busy tavern"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-967",
+      "look": "The suggested room leaves the game its share; the warning is one line.",
+      "title": "Suggested room fits beside the game, and the warning fits one line"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-968",
+      "look": "Each machine shows one Updates available button.",
+      "title": "One Updates available button per machine"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-969",
+      "look": "Restart MultiProxy with the dashboard open: no second dashboard.",
+      "title": "A restart doesn't open a second dashboard when one is already open"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test2",
+      "id": "pr-970",
+      "look": "Same as above, for the starting room.",
+      "title": "The starting room also leaves the game its share"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-973",
+      "look": "Update MultiProxy with the dashboard open: it reloads on its own.",
+      "title": "An open dashboard reloads itself after an update"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-974",
+      "look": "Quick decision: write your own scenario and run it.",
+      "title": "Quick decision test gets a write-your-own scenario"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-975",
+      "look": "Shut a model down, restart MultiProxy: it stays off.",
+      "title": "A model you shut down stays off after a restart"
+    },
+    {
+      "area": "Quick Test",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-977",
+      "look": "Quick Test: each test has its own page; Ready-made and Recent lines both start at -- Select --.",
+      "title": "Quick Test: each test gets its own page, with two scenario lists"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-976",
+      "look": "Voice tab: set strength for one person; change a mood's words.",
+      "title": "Emotion strength per person, and mood words you can change"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-978",
+      "look": "Quick decision looks like Try a provider, Tests line under the pickers.",
+      "title": "Quick decision page matches Try a provider"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-979",
+      "look": "Check it like SkyrimNet: two panes, side by side.",
+      "title": "Check it like SkyrimNet gets two panes"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test3",
+      "id": "pr-980",
+      "look": "Quick Test: change the voice, pick a mood preset, Use in the game.",
+      "title": "Quick Test voice edits, with mood presets and Use in the game"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "words-box-5-lines",
+      "look": "Quick Test: the Words box shows 5 lines before it scrolls.",
+      "title": "The Words box shows 5 lines"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "no-assistant-label",
+      "look": "Quick Test: replies have no Assistant label.",
+      "title": "No Assistant label on replies"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "voice-row-under-the-boxes",
+      "look": "Quick Test: the voice row sits under the boxes; spare room is above Send.",
+      "title": "The voice row sits under the boxes"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "moods-fold-on-the-voice-tab-and-you-can-hear-each-one",
+      "look": "Voice tab: the moods list starts folded; ▶ plays a mood, → tries it in Quick Test; Quick Test mixes several moods.",
+      "title": "Moods fold on the Voice tab, and you can hear each one"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-984",
+      "look": "Make a voice while the card is busy: it waits, then finishes.",
+      "title": "Ready voices waits while the graphics card is busy"
+    },
+    {
+      "area": "Automatic voices",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-985",
+      "look": "Voice tab: turn on Automatic voices; nearby NPCs get a voice in the background.",
+      "title": "Automatic voices: NPCs near you get voices of their own"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-987",
+      "look": "Providers: add the Breeze key and press Check; it says whether it works.",
+      "title": "Breeze (cloud) is a provider you set up once and check"
+    },
+    {
+      "area": "Custom voice",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-986",
+      "look": "NPC voices: Custom voice; write details for one NPC, hear takes, keep one.",
+      "title": "Custom voice: write the details for one NPC, listen to takes, keep one"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-989",
+      "look": "A custom voice starts from the NPC's own biography.",
+      "title": "NPC voices read the biography from SkyrimNet"
+    },
+    {
+      "area": "The NPC voices card",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-990",
+      "look": "The NPC voices card has the two parts, Automatic voices and Custom voice.",
+      "title": "The NPC voices card: Automatic voices and Custom voice"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-991",
+      "look": "Automatic voices can use Cloud voice without burning through the free plan.",
+      "title": "Automatic voices through Cloud voice, kind to the free plan"
+    },
+    {
+      "area": "Game voices",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-994",
+      "look": "Game voices: open a voice and see which NPCs use it.",
+      "title": "Game voices: who uses each one"
+    },
+    {
+      "area": "Game voices",
+      "firstIn": "5.1.0-test4",
+      "id": "pr-995",
+      "look": "Voices has a By game voice tab listing the game's voices.",
+      "title": "Game voices: read the voice from SkyrimNet, and a By game voice tab"
+    },
+    {
+      "area": "Quick Test",
+      "firstIn": "5.1.0-test5",
+      "id": "pr-997",
+      "look": "Quick Test: open What the voice hears; it stays open and lists every mood; How to say it takes several lines.",
+      "title": "Quick Test: What the voice hears stays open and lists every mood"
+    },
+    {
+      "area": "Quick Test",
+      "firstIn": "5.1.0-test6",
+      "id": "pr-1000",
+      "look": "Quick Test: tick moods in the list; the pills show only what is ticked; two speakers get columns 1 and 2.",
+      "title": "Quick Test: pick moods by ticking them in the list"
+    },
+    {
+      "area": "Providers",
+      "firstIn": "5.1.0-test7",
+      "id": "pr-1002",
+      "look": "Providers > Breeze: the Models box says it has none, with no model buttons.",
+      "title": "Providers: Breeze has no models, so its Models box says so"
+    },
+    {
+      "area": "Providers",
+      "firstIn": "5.1.0-test7",
+      "id": "pr-1004",
+      "look": "Providers > Breeze: Check key works.",
+      "title": "Providers: Breeze gets a Check key button back"
+    },
+    {
+      "area": "Models",
+      "firstIn": "5.1.0-test7",
+      "id": "pr-1003",
+      "look": "Models: remove an old llama.cpp build while a newer one runs; it goes.",
+      "title": "Models: removing an old llama.cpp version only checks that exact version"
+    },
+    {
+      "area": "Quick Test",
+      "firstIn": "5.1.0-test7",
+      "id": "pr-1005",
+      "look": "Tick a new mood, press Speak changes: it shows busy, then a player or a reason.",
+      "title": "Quick Test: Speak changes always shows it is working"
+    },
+    {
+      "area": "Quick Test",
+      "firstIn": "5.1.0-test7",
+      "id": "pr-1006",
+      "look": "The mood list is A to Z with ticked moods in place.",
+      "title": "Quick Test: the mood list stays alphabetical"
+    },
+    {
+      "area": "Quick Test experiment",
+      "firstIn": "5.1.0-test7",
+      "id": "pr-1007",
+      "look": "Quick Test: switch on Speak by sentence, press Speak changes, then Speak as one piece.",
+      "title": "Quick Test experiment: speak a reply sentence by sentence"
+    }
+  ],
+  "latestBuild": "5.1.0-test7",
+  "project": "skyrimnet-multiproxy-dev",
+  "repo": "awesmdiver/skyrimnet-multiproxy",
+  "schema": 1,
+  "updatedAt": "2026-12-06T19:47:58Z"
+}
