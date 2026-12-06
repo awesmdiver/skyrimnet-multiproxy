@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'none'; base-uri 'none'; form-action 'none'" />
 <title>Tester page</title>
 <link rel="stylesheet" href="tester.css" />
 </head>
@@ -30,7 +31,61 @@
     <div class="muted">Try reloading the page in a moment.</div>
   </div>
 
+  <div id="view-welcome" hidden>
+    <div class="card welcome">
+      <h2 id="welcome-title" tabindex="-1">Welcome, tester! Two quick steps and you're in.</h2>
+
+      <div id="w-ask">
+        <label class="muted" for="join-code">Your invite code <span class="tiny">(filled in from your link; type it if you were given one)</span></label>
+        <div><input id="join-code" class="input code" type="text" maxlength="12" autocomplete="off" spellcheck="false" /></div>
+        <p class="muted"><strong>Do you have a GitHub account?</strong> GitHub keeps your test history, so it's the best way to take part.</p>
+        <div class="actions">
+          <button id="w-yes" class="btn primary" type="button">Yes, I do</button>
+          <button id="w-no" class="btn" type="button">No, I don't</button>
+          <span class="grow"></span>
+          <button id="w-skip" class="btn link" type="button">Skip for now</button>
+        </div>
+      </div>
+
+      <div id="w-name" hidden>
+        <label class="muted" for="gh-name"><strong>Your GitHub name</strong></label>
+        <div class="check-row">
+          <input id="gh-name" class="input" type="text" maxlength="39" autocomplete="off" spellcheck="false" />
+          <span id="gh-check" class="check" role="status"></span>
+        </div>
+        <p class="muted">Press <strong>Send join request</strong>. GitHub opens a short request in a new tab with your name and code filled in; press <strong>Submit new issue</strong> there to finish.</p>
+        <div class="actions">
+          <a id="join-send" class="btn primary" target="_blank" rel="noopener noreferrer" aria-disabled="true">Send join request</a>
+          <button id="w-skip2" class="btn" type="button">Skip for now</button>
+          <span class="grow"></span>
+          <button id="w-back" class="btn link" type="button">← Back</button>
+        </div>
+        <div class="tiny">Join requests are public on GitHub and show your GitHub name.</div>
+      </div>
+
+      <div id="w-nogh" hidden>
+        <p class="muted"><strong>No problem.</strong> You can still test.</p>
+        <div class="actions">
+          <a id="gh-signup" class="btn primary" href="https://github.com/signup" target="_blank" rel="noopener noreferrer">Create a free GitHub account</a>
+          <span class="tiny">It takes about two minutes, then come back here.</span>
+        </div>
+        <p class="muted">Or send your results on Discord instead:</p>
+        <div class="actions">
+          <button id="copy-join" class="btn" type="button">Copy my join message for Discord</button>
+          <span id="copied-join" class="tiny" role="status"></span>
+        </div>
+        <div class="tiny">Paste it to the person who invited you. Your code is in it.</div>
+        <div class="actions">
+          <button id="w-continue" class="btn primary" type="button">Continue to test list</button>
+          <span class="grow"></span>
+          <button id="w-back2" class="btn link" type="button">← Back</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="view-list">
+    <div id="join-note" class="quiet" role="status" hidden>Join request opened on GitHub. You can start testing now.</div>
     <div id="empty" class="card" hidden>
       <strong>Nothing to test right now.</strong>
       <div class="muted">Everything in the latest build has been checked. Thanks! A new list shows up here with the next test build.</div>
@@ -44,7 +99,7 @@
         <input id="search" class="input search" type="search" placeholder="Search items…" autocomplete="off" />
       </div>
       <p class="muted">Mark what works. Use <strong>Something's off</strong> on anything that doesn't. Your picks are saved in this browser.</p>
-      <ul id="list" class="list"></ul>
+      <div id="list" class="cards"></div>
       <p id="nomatch" class="muted" hidden>No items match. Try another area or search.</p>
     </div>
   </div>
