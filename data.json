@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test9",
   "items": [
     {
       "area": "Overview and devices",
@@ -356,5 +356,5 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "updatedAt": "2026-12-06T22:09:22Z"
+  "updatedAt": "2026-12-06T22:14:43Z"
 }
