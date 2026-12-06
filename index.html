@@ -12,6 +12,10 @@
 <header class="top">
   <h1 id="page-title">Tester page</h1>
   <span class="grow"></span>
+  <span id="searchbox" class="searchbox" hidden>
+    <label class="sr" for="search">Search items</label>
+    <input id="search" class="input search" type="search" placeholder="Search items…" autocomplete="off" />
+  </span>
   <a id="bug-link" class="btn" target="_blank" rel="noopener noreferrer" hidden>Report a bug</a>
   <a id="feature-link" class="btn" target="_blank" rel="noopener noreferrer" hidden>Suggest a feature</a>
   <button id="theme" class="btn" type="button">Light</button>
@@ -20,7 +24,7 @@
 <div id="banner" class="banner">
   <label class="build-field" for="build">Build installed:</label>
   <input id="build" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
-  <span id="build-from" class="tiny" hidden></span>
+  <span id="build-fixed" class="build-fixed" hidden></span>
   <span id="count" class="muted">Loading…</span>
   <span class="grow"></span>
   <span id="update" class="update" hidden>
@@ -30,9 +34,6 @@
 </div>
   <div id="filters" class="filters" hidden>
     <div id="chips" class="chips" role="group" aria-label="Filter by area"></div>
-    <span class="grow"></span>
-    <label class="sr" for="search">Search items</label>
-    <input id="search" class="input search" type="search" placeholder="Search items…" autocomplete="off" />
   </div>
 </div>
 
