@@ -32,6 +32,9 @@ main { max-width:900px; margin:0 auto; padding:16px 18px; }
 .top { background:var(--surface); border-bottom:1px solid var(--border); }
 .banner { background:var(--banner); border-bottom:1px solid var(--border); }
 .build-field { font-size:13px; color:var(--muted); }
+/* A build known from the link: plain text, with the input's border space (transparent) so the line keeps its height. */
+.build-fixed { font-size:13px; color:var(--text); border:1px solid transparent; padding:6px 0; }
+.build-fixed[hidden] { display:none; }
 /* The right-hand group: Latest build and Download, only when there is an update. It is its own group at the right end, so it coming and
    going never moves the installed build on the left. */
 .update { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-left:auto; }
@@ -55,7 +58,8 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .pin { position:sticky; top:0; z-index:20; background:var(--bg); box-shadow:0 1px 0 var(--border), 0 3px 8px rgba(0,0,0,.18); }
 .filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 18px; background:var(--bg); border-bottom:1px solid var(--border); }
 .filters > .chips { min-width:0; }
-.chips { display:flex; gap:6px; flex-wrap:wrap; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; flex:1 1 auto; justify-content:center; }
+.searchbox { display:flex; align-items:center; }
 .chip { font:inherit; font-size:12.5px; font-weight:600; padding:3px 11px; border-radius:999px; border:1px solid var(--border);
   background:var(--surface-2); color:var(--muted); cursor:pointer; }
 .chip.on { background:var(--accent); border-color:var(--accent); color:var(--accent-text); }
@@ -99,6 +103,8 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .seg-off input:checked + span { background:var(--warn-bg); color:var(--warn); border-color:var(--warn); }
 .seg-opt input:focus-visible + span { outline:2px solid var(--focus); outline-offset:2px; }
 
+/* Room under the last card so its header can reach the pinned block; tester.js adds .room only when the page scrolls. 150px stays under the pinned block + page padding on any window. */
+.cards.room::after { content:""; display:block; height:calc(100vh - 150px); }
 .bar { position:fixed; left:0; right:0; bottom:0; display:flex; align-items:center; gap:12px; padding:10px 18px;
   background:var(--surface); border-top:1px solid var(--border); }
 .bar[hidden], [hidden] { display:none !important; }
@@ -110,21 +116,22 @@ textarea.input { width:100%; resize:vertical; display:block; }
   .bhead { padding:8px 12px; }
   .seg { flex-wrap:wrap; }
   .input.search { width:100%; }
+  .searchbox { order:3; flex:1 1 100%; }
   .top, .banner { padding:10px 12px; }
   main { padding:12px; }
   .pin .top, .pin .banner { padding:6px 12px; gap:6px; }
   .pin .btn { padding:4px 9px; }
-  .pin .top { flex-wrap:nowrap; }
   .filters { flex-wrap:nowrap; padding:6px 12px; gap:8px; }
-  .chips { flex-wrap:nowrap; overflow-x:auto; flex:1 1 auto; scrollbar-width:thin; }
+  /* Narrow: one scrollable line starting at the left (centring would clip the first chip). */
+  .chips { flex-wrap:nowrap; overflow-x:auto; flex:1 1 auto; justify-content:flex-start; scrollbar-width:thin; }
   .chip { white-space:nowrap; flex:none; }
-  .input.search { width:140px; flex:none; }
 }
 /* Very short window: pin only the title bar and the chips; the build line scrolls away. */
 @media (max-height:500px) {
   :root { --top-h:44px; }
   .pin { display:contents; }
   .pin .top { position:sticky; top:0; z-index:21; height:var(--top-h); padding-top:0; padding-bottom:0; flex-wrap:nowrap; }
+  .searchbox { order:0; flex:0 1 150px; min-width:0; }
   .pin .filters { position:sticky; top:var(--top-h); z-index:20; padding-top:4px; padding-bottom:4px; }
 }
 h2:focus { outline:none; }
