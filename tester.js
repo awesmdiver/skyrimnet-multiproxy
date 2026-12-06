@@ -42,6 +42,15 @@
     return /^[A-Za-z0-9.-]+$/.test(s) && s.length <= MAX_BUILD ? s : "";
   }
 
+  /** Is there an update? The latest build is known and the installed one is empty or different from it (the page has no build compare:
+   *  the published list only names builds, so "different from latest" counts as an update). */
+  function updateAvailable(installed, latest) {
+    var l = cleanBuild(latest);
+    if (!l) return false;
+    var i = cleanBuild(installed);
+    return !i || i !== l;
+  }
+
   /** Reads ?build=<version> from a query string such as "?build=5.1.0-test7". Bad value -> "". */
   function buildFromQuery(search) {
     var m = /(?:^|[?&])build=([^&#]*)/.exec(String(search || ""));
@@ -457,7 +466,7 @@
     buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
     isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks,
-    buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
+    updateAvailable: updateAvailable, buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
     storageKey: storageKey, reportMaps: reportMaps, buildReportBody: buildReportBody,
     buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildFeatureLink: buildFeatureLink,
     buildDiscordSummary: buildDiscordSummary, MAX_LINK: MAX_LINK
@@ -611,15 +620,32 @@
     });
   }
 
+  // Height of whatever is pinned at the top right now (the wrapper, or the bits that stay pinned on a short window).
+  function pinnedHeight() {
+    var pin = $("pin"), cs = root.getComputedStyle;
+    if (!pin || !cs) return 0;
+    if (cs(pin).position === "sticky") return pin.offsetHeight;
+    var h = 0;
+    Array.prototype.forEach.call(pin.children, function (el) {
+      if (!el.hidden && cs(el).position === "sticky") h += el.offsetHeight;
+    });
+    return h;
+  }
+
+  function scrollBelowPin(el) {
+    var top = el.getBoundingClientRect().top + (root.pageYOffset || 0) - pinnedHeight() - 8;
+    root.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
   function jumpTo(name) {
     area = name;
     if (name && cards[name]) {
       opened = withChoice(opened, name, true);
       setOpen(name, true);
       savePicks();
-      cards[name].section.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollBelowPin(cards[name].section);
     } else if (!name) {
-      $("list").scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollBelowPin($("list"));
     }
     renderChips();
   }
@@ -731,6 +757,7 @@
     $("view-list").hidden = view !== "list";
     $("view-send").hidden = view !== "send";
     $("bar").hidden = view !== "list" || data.items.length === 0;
+    $("filters").hidden = view !== "list" || data.items.length === 0;
     if (view === "send") { prepareSend(); $("send-title").focus(); }
     else root.scrollTo(0, 0);
   }
@@ -786,17 +813,21 @@
     $("page-title").textContent = data.project + " tester page";
     document.title = data.project + " tester page";
     var n = data.items.length;
-    $("latest").textContent = data.latestBuild
-      ? "Latest build: " + data.latestBuild + " · " + n + (n === 1 ? " item" : " items") + " to check"
-      : n + (n === 1 ? " item" : " items") + " to check";
+    $("count").textContent = n + (n === 1 ? " item" : " items") + " to check";
+    $("latest").textContent = data.latestBuild ? "Latest build: " + data.latestBuild : "";
     var dl = $("download");
     if (data.downloadUrl) { dl.href = data.downloadUrl; dl.hidden = false; } else dl.hidden = true;
+    // Latest build and Download show only when there is an update (the box is empty for a first-time visitor, so they can download).
+    function showUpdate() { $("update").hidden = !updateAvailable(cleanBuild($("build").value), data.latestBuild); }
 
     var fromUrl = buildFromQuery(root.location.search);
     var saved = cleanBuild(store.get("tester:build:" + data.project) || "");
+    // The box shows what the person has installed: empty until they type it or come from the link. Reports without one still name the
+    // latest build, as before.
     build = fromUrl || saved || data.latestBuild;
     var inp = $("build");
-    inp.value = build;
+    inp.value = fromUrl || saved;
+    showUpdate();
     $("build-from").hidden = !fromUrl;
     $("build-from").textContent = "from your " + data.project;
     inp.addEventListener("input", function () {
@@ -805,6 +836,7 @@
       $("build-from").hidden = true;
       inp.setAttribute("aria-invalid", v || !inp.value ? "false" : "true");
       if (v) store.set("tester:build:" + data.project, v);
+      showUpdate();
       Object.keys(rows).forEach(function (id) { rows[id].update(); });
     });
 
@@ -931,6 +963,7 @@
   function fail() {
     $("page-title").textContent = "Tester page";
     $("has-items").hidden = true;
+    $("filters").hidden = true;
     $("empty").hidden = true;
     $("bar").hidden = true;
     $("load-error").hidden = false;
