@@ -139,7 +139,12 @@
       var c = cleanBuild(b);
       if (c && order.indexOf(c) === -1) order.push(c);
     });
+    // The installs the board knows (pending or approved): only their ids are needed here.
+    var testers = (Array.isArray(d.testers) ? d.testers : []).filter(function (x) {
+      return x && (x.status === "pending" || x.status === "approved");
+    }).map(function (x) { return cleanInstallId(x.id); }).filter(Boolean);
     return {
+      testers: testers,
       discord: cleanDiscord(d.discord),
       buildOrder: order,
       project: typeof d.project === "string" && d.project.trim() ? d.project.trim().slice(0, 80) : "Tester",
@@ -524,20 +529,22 @@
     try { return normalizeCode(decodeURIComponent(m[1])); } catch (e) { return ""; }
   }
 
-  /** Does the address fragment ask for the sign-up (#join=1, alone or beside id= and code=, in any order)? */
-  function joinFromHash(hash) {
-    return /(?:^#|&)join=1(?:&|$)/.test(String(hash || ""));
-  }
-
   /** Has this browser sent a join request? Skipping is not sending. Takes the two stored values (null = not stored); a join reminder in
    *  any state means a request was opened before "sent" was remembered on its own. */
   function joinSent(sentValue, noteValue) {
     return sentValue === "yes" || noteValue != null;
   }
 
-  /** "welcome" or "list" on loading the page: the sign-up on a first visit or when the link asks for it, never once a request was sent. */
-  function startView(welcomeDone, sent, asked) {
-    return !sent && (asked || !welcomeDone) ? "welcome" : "list";
+  /** Is Join the testers offered? With an install id in the link only the published list decides (never what the browser remembers);
+   *  without one, until this browser has sent a request. */
+  function joinOffered(linkId, testers, sent) {
+    return linkId ? testers.indexOf(linkId) === -1 : !sent;
+  }
+
+  /** "welcome" or "list" on loading the page. An install the list doesn't know gets the sign-up every time; with no id in the link, only
+   *  a first visit does. */
+  function startView(linkId, testers, welcomeDone, sent) {
+    return joinOffered(linkId, testers, sent) && (!!linkId || !welcomeDone) ? "welcome" : "list";
   }
 
   /** MultiProxy's install id: letters and digits only, up to 12 (anything else is dropped). Not secret. */
@@ -632,7 +639,7 @@
   }
 
   var api = {
-    joinFromHash: joinFromHash, joinSent: joinSent, startView: startView,
+    joinSent: joinSent, joinOffered: joinOffered, startView: startView,
     normalizeCode: normalizeCode, codeFromHash: codeFromHash,isGithubName: isGithubName, buildJoinBody: buildJoinBody,
     buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep, cleanDiscord: cleanDiscord, discordLine: discordLine, cleanInstallId: cleanInstallId, idFromHash: idFromHash, cleanField: cleanField, canSendJoin: canSendJoin, canCopyJoin: canCopyJoin, productName: productName,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
@@ -1179,10 +1186,11 @@
     show("list");
   }
 
-  // A request went out (GitHub or Discord): the header button goes, even where the browser can't remember it.
+  // A request went out (GitHub or Discord). With no id in the link the header button goes, even where the browser can't remember it;
+  // with one it stays until the published list knows the install.
   function sentJoin(onGitHub) {
     store.set(sentKey(), "yes");
-    $("join-link").hidden = true;
+    if (!idFromHash(root.location.hash)) $("join-link").hidden = true;
     finishWelcome(onGitHub);
   }
 
@@ -1320,7 +1328,7 @@
     $("w-created").addEventListener("click", function () { setStep(joinStep("nogh", "created")); });
     $("w-sent").addEventListener("click", function () { codeNow(); sentJoin(false); });
     $("join-link").addEventListener("click", openWelcome);
-    $("join-link").hidden = hasSentJoin();
+    $("join-link").hidden = !joinOffered(idFromHash(root.location.hash), data.testers, hasSentJoin());
     $("join-done").addEventListener("click", function () { store.set(noteKey(), "done"); showJoinNote(); });
     $("gh-name").addEventListener("input", onNameInput);
     // The link opens GitHub in a new tab; this page moves on to the list so it is waiting when they tab back.
@@ -1361,10 +1369,10 @@
       renderCount();
       show("list");
     });
-    // A first visit starts with joining; a page with no GitHub project behind it has nothing to join.
+    // Joining comes first for an unknown install or a first visit; a page with no GitHub project behind it has nothing to join.
     if (isValidRepo(data.repo)) {
       initWelcome();
-      if (startView(welcomeDone(), hasSentJoin(), joinFromHash(root.location.hash)) === "welcome") { openWelcome(); return; }
+      if (startView(idFromHash(root.location.hash), data.testers, welcomeDone(), hasSentJoin()) === "welcome") { openWelcome(); return; }
     }
     show("list");
   }
