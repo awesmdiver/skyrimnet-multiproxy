@@ -5,20 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'none'; base-uri 'none'; form-action 'none'" />
 <title>Tester page</title>
-<link rel="stylesheet" href="tester.css?v=ac5e2514" />
+<link rel="stylesheet" href="tester.css?v=47155a1e" />
 </head>
 <body>
 <div id="pin" class="pin">
 <header class="top">
   <h1 id="page-title">Tester page</h1>
+  <span id="pages" class="pages" role="group" aria-label="Pages" hidden>
+    <button id="page-open" class="btn primary" type="button" aria-pressed="true">Open Issues</button>
+    <button id="page-resolved" class="btn" type="button" aria-pressed="false">Resolved Issues</button>
+  </span>
   <span class="grow"></span>
   <span id="searchbox" class="searchbox" hidden>
     <label class="sr" for="search">Search items</label>
     <input id="search" class="input search" type="search" placeholder="Search items…" autocomplete="off" />
   </span>
-  <a id="bug-link" class="btn" target="_blank" rel="noopener noreferrer" hidden>Report a bug</a>
+  <button id="join-link" class="btn" type="button" hidden>Join the testers</button>
+  <a id="bug-link" class="btn"target="_blank" rel="noopener noreferrer" hidden>Report a bug</a>
   <a id="feature-link" class="btn" target="_blank" rel="noopener noreferrer" hidden>Suggest a feature</a>
-  <button id="theme" class="btn" type="button">Light</button>
+  <button id="theme" class="btn theme" type="button" title="Light" aria-label="Light">☀︎</button>
 </header>
 
 <div id="banner" class="banner">
@@ -120,6 +125,11 @@
       <div class="muted">Everything in the latest build has been checked. Thanks! A new list shows up here with the next test build.</div>
     </div>
 
+    <div id="empty-resolved" class="card" hidden>
+      <strong>Nothing resolved yet.</strong>
+      <div class="muted">Fixes show up here once a test build has them.</div>
+    </div>
+
     <div id="has-items" hidden>
       <p class="muted">Mark what works. Use <strong>Issue</strong> on anything that doesn't.</p>
       <div id="list" class="cards"></div>
@@ -160,6 +170,6 @@
   <button id="send" class="btn primary" type="button">Send my results</button>
 </footer>
 
-<script src="tester.js?v=ac5e2514"></script>
+<script src="tester.js?v=47155a1e"></script>
 </body>
 </html>
