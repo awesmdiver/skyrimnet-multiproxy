@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test14",
   "items": [
     {
       "area": "Quick Test",
@@ -304,5 +304,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T11:51:12Z"
+  "updatedAt": "2026-12-07T11:55:13Z"
 }
