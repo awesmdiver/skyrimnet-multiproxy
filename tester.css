@@ -61,13 +61,19 @@ textarea.input { width:100%; resize:vertical; display:block; }
 
 /* One sticky wrapper holds the title bar, build line and area chips; opaque so rows never show through. */
 .pin { position:sticky; top:0; z-index:20; background:var(--bg); box-shadow:0 1px 0 var(--border), 0 3px 8px rgba(0,0,0,.18); }
-.filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 18px; background:var(--bg); border-bottom:1px solid var(--border); }
+.filters { display:flex; flex-direction:column; align-items:stretch; gap:8px; padding:8px 18px; background:var(--bg); border-bottom:1px solid var(--border); }
 .filters > .chips { min-width:0; }
 .chips { display:flex; gap:6px; flex-wrap:wrap; flex:1 1 auto; justify-content:center; }
 .searchbox { display:flex; align-items:center; flex:1000 1 0; min-width:130px; max-width:220px; }
 .chip { font:inherit; font-size:12.5px; font-weight:600; padding:3px 11px; border-radius:999px; border:1px solid var(--border);
   background:var(--surface-2); color:var(--muted); cursor:pointer; }
 .chip.on { background:var(--accent); border-color:var(--accent); color:var(--accent-text); }
+.chips .chip { font-variant-numeric:tabular-nums; }
+/* The kind buttons, on their own line under the area chips. Icons are one muted colour: colour stays for status. */
+.kinds { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; min-width:0; margin:0 -18px; padding:8px 18px 0; border-top:1px solid var(--border); }
+.kinds .chip svg { display:inline-block; vertical-align:-2px; margin-right:5px; }
+.ct { display:inline-flex; vertical-align:-2px; margin-right:7px; color:var(--muted); }
+.ct svg { display:block; }
 
 /* One card per area. The strip and header tint use the area's own muted colour (--ac). */
 .cards { display:block; }
@@ -109,7 +115,7 @@ textarea.input { width:100%; resize:vertical; display:block; }
 
 /* One status line per build group, with its items indented under it. */
 .status-line { padding:10px 16px 8px; border-top:1px solid var(--border); font-size:13px; font-weight:700; color:var(--muted); }
-.status-working .sub-dot { background:var(--warn); } .status-retest .sub-dot { background:var(--accent); } .status-confirmed .sub-dot { background:var(--ok); }
+.status-working .sub-dot { background:var(--warn); } .status-retest .sub-dot { background:var(--accent); } .status-confirmed .sub-dot, .status-resolved .sub-dot { background:var(--ok); }
 .status-line ~ .item { padding-left:32px; }
 
 /* Room under the last card so its header can reach the pinned block; tester.js adds .room only when the page scrolls. 150px stays under the pinned block + page padding on any window. */
@@ -135,7 +141,8 @@ textarea.input { width:100%; resize:vertical; display:block; }
   #has-items > p.muted:first-child { margin-top:-3px; }
   .pin .top, .pin .banner { padding:6px 12px; gap:6px; }
   .pin .btn { padding:4px 9px; }
-  .filters { flex-wrap:nowrap; padding:6px 12px; gap:8px; }
+  .filters { padding:6px 12px; gap:6px; }
+  .kinds { flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:thin; margin:0 -12px; padding:6px 12px 0; }
   /* Narrow: one scrollable line starting at the left (centring would clip the first chip). */
   .chips { flex-wrap:nowrap; overflow-x:auto; flex:1 1 auto; justify-content:flex-start; scrollbar-width:thin; }
   .chip { white-space:nowrap; flex:none; }
@@ -147,7 +154,11 @@ textarea.input { width:100%; resize:vertical; display:block; }
   .pin .top { position:sticky; top:0; z-index:21; height:var(--top-h); padding-top:0; padding-bottom:0; flex-wrap:nowrap; overflow-x:auto; }
   .searchbox { order:0; flex:0 0 150px; }
   .pin .top h1 { max-width:none; white-space:nowrap; }
-  .pin .filters { position:sticky; top:var(--top-h); z-index:20; padding-top:4px; padding-bottom:4px; }
+  .pin .filters { position:sticky; top:var(--top-h); z-index:20; padding-top:4px; padding-bottom:4px; gap:4px; }
+  /* Both rows stay one line each and scroll sideways, so the pinned top leaves room for the list. */
+  .chips, .kinds { flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:thin; }
+  .kinds { padding-top:4px; }
+  .chip { white-space:nowrap; flex:none; }
 }
 h2:focus { outline:none; }
 
