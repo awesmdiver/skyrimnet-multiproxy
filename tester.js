@@ -117,12 +117,17 @@
       var title = typeof it.title === "string" ? it.title.trim() : "";
       if (!title) return;
       seen[id] = true;
+      var fixedIn = typeof it.fixedIn === "string" ? it.fixedIn.trim().slice(0, 60) : "";
+      // "" = waiting to be tested. "retest" and "confirmed" only mean something with the build that fixed it.
+      var status = it.status === "working" ? "working" : fixedIn && (it.status === "retest" || it.status === "confirmed") ? it.status : "";
       out.push({
         id: id,
         title: title.slice(0, 300),
         look: typeof it.look === "string" ? it.look.slice(0, 600) : "",
         area: typeof it.area === "string" && it.area.trim() ? it.area.trim().slice(0, 60) : "Other",
-        firstIn: typeof it.firstIn === "string" ? it.firstIn.slice(0, 60) : ""
+        firstIn: typeof it.firstIn === "string" ? it.firstIn.slice(0, 60) : "",
+        status: status,
+        fixedIn: status === "retest" || status === "confirmed" ? fixedIn : ""
       });
     });
     // Only a release page of the project's own repo (a Download button must not lead anywhere else).
@@ -144,6 +149,42 @@
       downloadUrl: dl,
       items: out
     };
+  }
+
+  /** The page an item is on (each is on one only): "resolved" once a build fixed it, else "open". */
+  function pageOf(it) { return it.status === "retest" || it.status === "confirmed" ? "resolved" : "open"; }
+
+  function pageItems(items, page) { return items.filter(function (it) { return pageOf(it) === page; }); }
+
+  /** Does the item get Works / Issue? Not while it is being worked on, and not once it is confirmed. */
+  function canAnswer(it) { return !it.status || it.status === "retest"; }
+
+  var STATUS_ORDER = ["", "working", "retest", "confirmed"];
+
+  function statusLabel(status, fixedIn) {
+    if (status === "working") return "Being worked on";
+    if (status === "retest" || status === "confirmed") return "Fixed in " + fixedIn + " · " + status;
+    return "";
+  }
+
+  /**
+   * The items of one build group under their status lines: [{ status, label, items }], one entry per different line, so a status is
+   * said once. Items waiting to be tested come first (no line), so they never read as part of the line above them. Newer fix first.
+   */
+  function statusRuns(items) {
+    var runs = [];
+    var map = {};
+    items.forEach(function (it) {
+      var status = it.status || "";
+      var k = status + "\t" + (it.fixedIn || "");
+      var r = map[k];
+      if (!r) { r = map[k] = { status: status, fixedIn: it.fixedIn || "", label: statusLabel(status, it.fixedIn), items: [] }; runs.push(r); }
+      r.items.push(it);
+    });
+    runs.sort(function (a, b) {
+      return STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.fixedIn.localeCompare(a.fixedIn, "en", { numeric: true });
+    });
+    return runs;
   }
 
   /** build name -> rank (higher = newer). From `buildOrder` when the data has one, else the order the builds first appear in the items. */
@@ -226,11 +267,17 @@
     return o;
   }
 
-  /** { total, checked } for a card: checked = answered Works or Issue. */
+  /** { total, can, checked } for a card: can = items with Works / Issue, checked = those answered. */
   function cardCounts(items, picks) {
+    var can = 0;
     var checked = 0;
-    items.forEach(function (it) { var p = picks && picks[it.id]; if (p === "works" || p === "off") checked++; });
-    return { total: items.length, checked: checked };
+    items.forEach(function (it) {
+      if (!canAnswer(it)) return;
+      can++;
+      var p = picks && picks[it.id];
+      if (p === "works" || p === "off") checked++;
+    });
+    return { total: items.length, can: can, checked: checked };
   }
 
   /** A card is open only when the tester opened it (opened[area] === true). While searching every shown card is open so the matches
@@ -273,9 +320,21 @@
     return out;
   }
 
-  /** The quiet count under an area name: "6 items · 2 checked". */
-  function cardLabel(counts) {
-    return counts.total + (counts.total === 1 ? " item" : " items") + " · " + counts.checked + " checked";
+  function itemWord(n) { return n + (n === 1 ? " item" : " items"); }
+
+  /** The quiet count on a card or build heading: "6 items · 2 checked", or on Resolved Issues "4 items · 2 to retest". With nothing to
+   *  act on it is just the item count. */
+  function cardLabel(counts, page) {
+    var text = itemWord(counts.total);
+    if (page === "resolved") return counts.can > counts.checked ? text + " · " + (counts.can - counts.checked) + " to retest" : text;
+    return counts.can ? text + " · " + counts.checked + " checked" : text;
+  }
+
+  /** The line beside the build: what is left to act on, on this page. */
+  function bannerCount(items, page) {
+    var n = items.filter(canAnswer).length;
+    if (page === "resolved") return n ? n + " to retest" : "";
+    return itemWord(n) + " to check";
   }
 
   var KNOWN_AREAS = ["Quick Test", "Voices", "Local models", "Providers", "Overview and devices", "General"];
@@ -345,7 +404,7 @@
   function reportMaps(items, picks, notes) {
     var results = {};
     var out = {};
-    items.forEach(function (it) {
+    items.filter(canAnswer).forEach(function (it) {
       var p = picks && picks[it.id];
       if (p === "works" || p === "off") results[it.id] = p;
       var n = notes && typeof notes[it.id] === "string" ? notes[it.id].trim().slice(0, MAX_NOTE) : "";
@@ -359,7 +418,7 @@
     var items = unsent(data.items, picks, submitted);
     var maps = reportMaps(items, picks, notes);
     var payload = { schema: 1, project: data.project, build: cleanBuild(build), results: maps.results, notes: maps.notes };
-    var c = countPicks(items, picks);
+    var c = countPicks(items.filter(canAnswer), picks);
     var lines = [];
     lines.push("```json");
     lines.push(JSON.stringify(payload, null, 2));
@@ -465,6 +524,22 @@
     try { return normalizeCode(decodeURIComponent(m[1])); } catch (e) { return ""; }
   }
 
+  /** Does the address fragment ask for the sign-up (#join=1, alone or beside id= and code=, in any order)? */
+  function joinFromHash(hash) {
+    return /(?:^#|&)join=1(?:&|$)/.test(String(hash || ""));
+  }
+
+  /** Has this browser sent a join request? Skipping is not sending. Takes the two stored values (null = not stored); a join reminder in
+   *  any state means a request was opened before "sent" was remembered on its own. */
+  function joinSent(sentValue, noteValue) {
+    return sentValue === "yes" || noteValue != null;
+  }
+
+  /** "welcome" or "list" on loading the page: the sign-up on a first visit or when the link asks for it, never once a request was sent. */
+  function startView(welcomeDone, sent, asked) {
+    return !sent && (asked || !welcomeDone) ? "welcome" : "list";
+  }
+
   /** MultiProxy's install id: letters and digits only, up to 12 (anything else is dropped). Not secret. */
   function cleanInstallId(s) {
     return String(s == null ? "" : s).replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
@@ -557,11 +632,13 @@
   }
 
   var api = {
-    normalizeCode: normalizeCode, codeFromHash: codeFromHash, isGithubName: isGithubName, buildJoinBody: buildJoinBody,
+    joinFromHash: joinFromHash, joinSent: joinSent, startView: startView,
+    normalizeCode: normalizeCode, codeFromHash: codeFromHash,isGithubName: isGithubName, buildJoinBody: buildJoinBody,
     buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep, cleanDiscord: cleanDiscord, discordLine: discordLine, cleanInstallId: cleanInstallId, idFromHash: idFromHash, cleanField: cleanField, canSendJoin: canSendJoin, canCopyJoin: canCopyJoin, productName: productName,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
     isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks, togglePick: togglePick,
     updateAvailable: updateAvailable, buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
+    pageOf: pageOf, pageItems: pageItems, canAnswer: canAnswer, statusRuns: statusRuns, bannerCount: bannerCount,
     storageKey: storageKey, isSubmitted: isSubmitted, unsent: unsent, reportMaps: reportMaps, buildReportBody: buildReportBody,
     buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildFeatureLink: buildFeatureLink,
     buildDiscordSummary: buildDiscordSummary, MAX_LINK: MAX_LINK
@@ -584,6 +661,7 @@
   var submitted = {}; // item id -> { answer, at }: sent by the tester ("I've submitted"); saved with the ticks
   var SUB = "~submitted"; // the fold key of the Submitted card
   var area = ""; // the chip last chosen ("" = All)
+  var page = "open"; // "open" (Open Issues) or "resolved" (Resolved Issues)
   var opened = {}; // area -> true: the cards the tester opened by hand (saved); a card not in here is closed
   var folds = {}; // "area<TAB>build" -> true/false: the tester's own choice for a build group inside an area card; unset = newest open, older closed
   var cards = {}; // area -> { section, head, count, list, items }
@@ -601,8 +679,10 @@
   function setTheme(t) {
     document.documentElement.setAttribute("data-theme", t);
     var b = $("theme");
-    b.textContent = t === "dark" ? "Light" : "Dark";
-    b.setAttribute("aria-label", t === "dark" ? "Switch to the light look" : "Switch to the dark look");
+    var name = t === "dark" ? "Light" : "Dark";
+    b.textContent = t === "dark" ? "\u2600\uFE0E" : "\u263E"; // sun / moon
+    b.title = name;
+    b.setAttribute("aria-label", name);
   }
 
   function initTheme() {
@@ -628,7 +708,9 @@
     submitted = o.submitted;
   }
 
-  function act() { return unsent(data.items, picks, submitted); }
+  // What this page's list still holds. Cards and folds are remembered per page (Open Issues keeps the plain area name).
+  function act() { return unsent(pageItems(data.items, page), picks, submitted); }
+  function cardKey(name) { return (page === "resolved" ? "~r:" : "") + name; }
 
   function bugHref(it) { return buildBugLink(data, it, build, notes[it.id] || ""); }
 
@@ -637,6 +719,10 @@
     var main = el("div", "item-main");
     main.appendChild(el("div", "item-title", it.title));
     if (it.look) main.appendChild(el("div", "item-look", it.look));
+    if (!canAnswer(it)) {
+      li.appendChild(main);
+      return li;
+    }
 
     var offBox = el("div", "off-box");
     offBox.hidden = true;
@@ -748,7 +834,7 @@
   function jumpTo(name) {
     area = name;
     if (name && cards[name]) {
-      opened = withChoice(opened, name, true);
+      opened = withChoice(opened, cardKey(name), true);
       setOpen(name, true);
       savePicks();
       scrollBelowPin(cards[name].section);
@@ -771,10 +857,10 @@
   function refreshCard(name) {
     var c = cards[name];
     if (!c) return;
-    c.count.textContent = cardLabel(cardCounts(c.items, picks));
+    c.count.textContent = cardLabel(cardCounts(c.items, picks), page);
     groupBuilds(c.items, data.items, data.buildOrder).forEach(function (bg, i) {
       var h = c.list.children[i] && c.list.children[i].querySelector(".bhead-count");
-      if (h) h.textContent = cardLabel(cardCounts(bg.items, picks));
+      if (h) h.textContent = cardLabel(cardCounts(bg.items, picks), page);
     });
   }
 
@@ -792,21 +878,29 @@
     var name = el("span", "bhead-name", bg.label);
     head.appendChild(arrow);
     head.appendChild(name);
-    head.appendChild(el("span", "bhead-count", cardLabel(cardCounts(bg.items, picks))));
+    head.appendChild(el("span", "bhead-count", cardLabel(cardCounts(bg.items, picks), page)));
     var list = el("ul", "bgroup-list");
     list.id = "bg-" + Object.keys(rows).length + "-" + Math.floor(Math.random() * 1e6);
     head.setAttribute("aria-controls", list.id);
-    bg.items.forEach(function (it) { list.appendChild(makeRow(it)); });
+    statusRuns(bg.items).forEach(function (run) {
+      if (run.label) {
+        var line = el("li", "status-line status-" + run.status);
+        line.appendChild(el("span", "sub-dot", ""));
+        line.appendChild(document.createTextNode(" " + run.label));
+        list.appendChild(line);
+      }
+      run.items.forEach(function (it) { list.appendChild(makeRow(it)); });
+    });
     function show(open) {
       li.className = "bgroup" + (open ? " open" : "");
       head.setAttribute("aria-expanded", open ? "true" : "false");
       list.hidden = !open;
       fitSpacer();
     }
-    show(groupOpen(folds, area, bg.build, isNewest, !!query.trim()));
+    show(groupOpen(folds, cardKey(area), bg.build, isNewest, !!query.trim()));
     head.addEventListener("click", function () {
       var open = !list.hidden;
-      folds = withFold(folds, area, bg.build, !open);
+      folds = withFold(folds, cardKey(area), bg.build, !open);
       show(!open);
       savePicks();
     });
@@ -837,7 +931,7 @@
     head.addEventListener("click", function () {
       var open = !cards[g.area].list.hidden;
       // While searching the cards are open for the matches; a click then still records what the tester chose.
-      opened = withChoice(opened, g.area, !open);
+      opened = withChoice(opened, cardKey(g.area), !open);
       setOpen(g.area, !open);
       savePicks();
     });
@@ -846,7 +940,7 @@
 
   // The Submitted card, always last: what the tester sent, with their answer. Closed unless they opened it.
   function renderSubmitted(box) {
-    var done = data.items.filter(function (it) { return isSubmitted(it, picks, submitted); });
+    var done = pageItems(data.items, page).filter(function (it) { return isSubmitted(it, picks, submitted); });
     if (!done.length) return;
     var section = el("section", "acard");
     section.setAttribute("data-colour", "0");
@@ -874,7 +968,7 @@
         renderChips();
         renderList();
         renderBar();
-        renderBanner();
+        renderCount();
       });
       li.appendChild(main);
       li.appendChild(undo);
@@ -885,12 +979,12 @@
     cards[SUB] = { section: section, head: head, count: null, list: ul, items: done };
     head.addEventListener("click", function () {
       var open = !cards[SUB].list.hidden;
-      opened = withChoice(opened, SUB, !open);
+      opened = withChoice(opened, cardKey(SUB), !open);
       setOpen(SUB, !open);
       savePicks();
     });
     box.appendChild(section);
-    setOpen(SUB, cardOpen(opened, SUB, false));
+    setOpen(SUB, cardOpen(opened, cardKey(SUB), false));
   }
 
   function renderList() {
@@ -903,16 +997,20 @@
       var section = makeCard(g);
       box.appendChild(section);
       // While searching every card with a match is open so the matches show (not saved); otherwise only what the tester opened.
-      setOpen(g.area, cardOpen(opened, g.area, !!query.trim()));
+      setOpen(g.area, cardOpen(opened, cardKey(g.area), !!query.trim()));
     });
     renderSubmitted(box);
     $("nomatch").hidden = shown.length > 0 || act().length === 0;
-    $("empty").hidden = act().length > 0;
+    $("empty").hidden = page !== "open" || act().length > 0;
+    var none = pageItems(data.items, page).length === 0;
+    $("empty-resolved").hidden = page !== "resolved" || !none;
+    $("has-items").hidden = none;
     fitSpacer();
   }
 
   function renderBar() {
-    var c = countPicks(act(), picks);
+    // Both pages' answers: that is what Send my results sends.
+    var c = countPicks(unsent(data.items, picks, submitted).filter(canAnswer), picks);
     $("counts").textContent = "Works " + c.works + " · Issue " + c.off;
   }
 
@@ -920,9 +1018,10 @@
     $("view-welcome").hidden = view !== "welcome";
     $("view-list").hidden = view !== "list";
     $("view-send").hidden = view !== "send";
-    $("bar").hidden = view !== "list" || data.items.length === 0;
-    $("filters").hidden = view !== "list" || data.items.length === 0;
-    $("searchbox").hidden = $("filters").hidden;
+    $("bar").hidden = view !== "list" || !data.items.some(canAnswer);
+    $("filters").hidden = view !== "list" || pageItems(data.items, page).length === 0;
+    $("searchbox").hidden = view !== "list" || data.items.length === 0;
+    $("pages").hidden = $("searchbox").hidden;
     if (view === "send") { prepareSend(); $("send-title").focus(); }
     else root.scrollTo(0, 0);
   }
@@ -974,11 +1073,30 @@
     ta.select();
   }
 
+  function renderCount() { $("count").textContent = bannerCount(act(), page); }
+
+  function renderPages() {
+    ["open", "resolved"].forEach(function (p) {
+      var b = $("page-" + p);
+      b.className = "btn" + (p === page ? " primary" : "");
+      b.setAttribute("aria-pressed", p === page ? "true" : "false");
+    });
+  }
+
+  function showPage(p) {
+    page = p;
+    area = "";
+    renderPages();
+    renderChips();
+    renderList();
+    renderCount();
+    show("list");
+  }
+
   function renderBanner() {
     $("page-title").textContent = data.project + " tester page";
     document.title = data.project + " tester page";
-    var n = act().length;
-    $("count").textContent = n + (n === 1 ? " item" : " items") + " to check";
+    renderCount();
     $("latest").textContent = data.latestBuild ? "Latest build: " + data.latestBuild : "";
     var dl = $("download");
     if (data.downloadUrl) { dl.href = data.downloadUrl; dl.hidden = false; } else dl.hidden = true;
@@ -1051,11 +1169,27 @@
   function noteKey() { return "tester:joinnote:" + data.project; }
   function showJoinNote() { $("join-note").hidden = store.get(noteKey()) !== "open"; }
 
+  function sentKey() { return "tester:joinsent:" + data.project; }
+  function hasSentJoin() { return joinSent(store.get(sentKey()), store.get(noteKey())); }
+
   function finishWelcome(joinOpened) {
     store.set(welcomeKey, "done");
     if (joinOpened) store.set(noteKey(), "open");
     showJoinNote();
     show("list");
+  }
+
+  // A request went out (GitHub or Discord): the header button goes, even where the browser can't remember it.
+  function sentJoin(onGitHub) {
+    store.set(sentKey(), "yes");
+    $("join-link").hidden = true;
+    finishWelcome(onGitHub);
+  }
+
+  function openWelcome() {
+    setStep("ask");
+    show("welcome");
+    $("welcome-title").focus();
   }
 
   function nameKey() { return "tester:ghname:" + data.project; }
@@ -1184,13 +1318,15 @@
     $("w-back2").addEventListener("click", function () { setStep(joinStep("nogh", "back")); });
     $("gh-signup").addEventListener("click", function () { setSignupPrimary(2); });
     $("w-created").addEventListener("click", function () { setStep(joinStep("nogh", "created")); });
-    $("w-sent").addEventListener("click", function () { codeNow(); finishWelcome(false); });
+    $("w-sent").addEventListener("click", function () { codeNow(); sentJoin(false); });
+    $("join-link").addEventListener("click", openWelcome);
+    $("join-link").hidden = hasSentJoin();
     $("join-done").addEventListener("click", function () { store.set(noteKey(), "done"); showJoinNote(); });
     $("gh-name").addEventListener("input", onNameInput);
     // The link opens GitHub in a new tab; this page moves on to the list so it is waiting when they tab back.
     $("join-send").addEventListener("click", function (e) {
       if ($("join-send").getAttribute("aria-disabled") === "true" || !$("join-send").getAttribute("href")) { e.preventDefault(); return; }
-      finishWelcome(true);
+      sentJoin(true);
     });
     $("copy-join").addEventListener("click", copyJoinMessage);
     setStep("ask");
@@ -1201,22 +1337,20 @@
     key = storageKey(data);
     loadPicks();
     renderBanner();
-    var empty = data.items.length === 0;
-    $("empty").hidden = act().length > 0;
-    $("has-items").hidden = empty;
-    if (!empty) {
-      renderChips();
-      renderList();
-      renderBar();
-      $("search").addEventListener("input", function (e) { query = e.target.value; renderChips(); renderList(); });
-    }
+    renderPages();
+    renderChips();
+    renderList();
+    renderBar();
+    $("search").addEventListener("input", function (e) { query = e.target.value; renderChips(); renderList(); });
+    $("page-open").addEventListener("click", function () { showPage("open"); });
+    $("page-resolved").addEventListener("click", function () { showPage("resolved"); });
     showJoinNote();
     $("send").addEventListener("click", function () { show("send"); });
     $("back").addEventListener("click", function () { show("list"); });
     // The only thing that marks results as sent: the page never guesses. Answered items move to the Submitted card.
     $("submitted").addEventListener("click", function () {
       var at = new Date().toISOString();
-      data.items.forEach(function (it) {
+      data.items.filter(canAnswer).forEach(function (it) {
         var p = picks[it.id];
         if ((p === "works" || p === "off") && !isSubmitted(it, picks, submitted)) submitted[it.id] = { answer: p, at: at };
       });
@@ -1224,13 +1358,13 @@
       renderChips();
       renderList();
       renderBar();
-      renderBanner();
+      renderCount();
       show("list");
     });
     // A first visit starts with joining; a page with no GitHub project behind it has nothing to join.
     if (isValidRepo(data.repo)) {
       initWelcome();
-      if (!welcomeDone()) { show("welcome"); $("welcome-title").focus(); return; }
+      if (startView(welcomeDone(), hasSentJoin(), joinFromHash(root.location.hash)) === "welcome") { openWelcome(); return; }
     }
     show("list");
   }
@@ -1241,6 +1375,8 @@
     $("filters").hidden = true;
     $("searchbox").hidden = true;
     $("empty").hidden = true;
+    $("empty-resolved").hidden = true;
+    $("pages").hidden = true;
     $("bar").hidden = true;
     $("load-error").hidden = false;
     $("banner").hidden = true;
