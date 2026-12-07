@@ -42,7 +42,7 @@
       "fixedIn": "5.1.0-test15",
       "id": "t-b4cbe273d02e",
       "look": "Open Providers: they sit under Dialogue, Voice and Decisions. Press Not set up to see only the ones you haven’t set up.",
-      "status": "retest",
+      "status": "confirmed",
       "title": "Providers are sorted by what they do"
     },
     {
@@ -126,5 +126,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T19:53:20Z"
+  "updatedAt": "2026-12-07T23:43:54Z"
 }
