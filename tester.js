@@ -19,6 +19,38 @@
   var MAX_BUILD = 40;
   var DISCORD_LIMIT = 1900; // Discord stops at 2000 characters
 
+  // What kind of change an item is: [id, name, icon shapes]. The icons are drawn here from these shapes (no image files, no HTML).
+  // Same ids, names and shapes as src/lib/review.ts on the board.
+  var KINDS = [
+    ["new", "New feature", [["path", { d: "M8 1.5L9.6 6.4L14.5 8L9.6 9.6L8 14.5L6.4 9.6L1.5 8L6.4 6.4Z" }]]],
+    ["changed", "Changed", [["line", { x1: 2, y1: 5, x2: 4.2, y2: 5 }], ["circle", { cx: 6, cy: 5, r: 1.8 }], ["line", { x1: 7.8, y1: 5, x2: 14, y2: 5 }],
+      ["line", { x1: 2, y1: 11, x2: 8.7, y2: 11 }], ["circle", { cx: 10.5, cy: 11, r: 1.8 }], ["line", { x1: 12.3, y1: 11, x2: 14, y2: 11 }]]],
+    ["ui", "UI change", [["rect", { x: 2, y: 2.5, width: 12, height: 11, rx: 2 }], ["line", { x1: 2, y1: 6, x2: 14, y2: 6 }], ["line", { x1: 6.5, y1: 6, x2: 6.5, y2: 13.5 }]]],
+    ["bug", "Bug fix", [["rect", { x: 5, y: 4.5, width: 6, height: 8, rx: 3 }], ["path", { d: "M6.5 4.5V3.5a1.5 1.5 0 0 1 3 0v1" }], ["line", { x1: 5, y1: 8, x2: 11, y2: 8 }],
+      ["path", { d: "M5 6.5L2.5 5M5 9H2M5 11.5L2.5 13M11 6.5L13.5 5M11 9H14M11 11.5L13.5 13" }]]],
+    ["perf", "Performance", [["path", { d: "M9 1.5L3.5 9H8L7 14.5L12.5 7H8L9 1.5Z" }]]],
+    ["exp", "Experimental", [["path", { d: "M6 2h4M7 2v3.5L3.2 12.2A1.2 1.2 0 0 0 4.3 14h7.4a1.2 1.2 0 0 0 1.1-1.8L9 5.5V2" }], ["line", { x1: 5, y1: 10, x2: 11, y2: 10 }]]]
+  ];
+
+  function kindName(id) {
+    for (var i = 0; i < KINDS.length; i++) if (KINDS[i][0] === id) return KINDS[i][1];
+    return "";
+  }
+
+  /** Items of any of the picked kinds; nothing picked = everything. An item with no kind matches no pick. */
+  function filterKinds(items, picked) {
+    if (!picked || !picked.length) return items;
+    return items.filter(function (it) { return picked.indexOf(it.change) !== -1; });
+  }
+
+  /** The kind buttons for a list: [{ id, name, count, on }] in the fixed order. A kind with nothing in the list has no button, unless
+   *  it is picked (so it can always be switched off again). */
+  function kindButtons(items, picked) {
+    return KINDS.map(function (k) {
+      return { id: k[0], name: k[1], count: items.filter(function (it) { return it.change === k[0]; }).length, on: (picked || []).indexOf(k[0]) !== -1 };
+    }).filter(function (b) { return b.count > 0 || b.on; });
+  }
+
   // ---------- pure functions ----------
 
   /** "Quick Test: pick moods" -> "Quick Test"; no colon -> "Other". */
@@ -119,7 +151,7 @@
       seen[id] = true;
       var fixedIn = typeof it.fixedIn === "string" ? it.fixedIn.trim().slice(0, 60) : "";
       // "" = waiting to be tested. "retest" and "confirmed" only mean something with the build that fixed it.
-      var status = it.status === "working" ? "working" : fixedIn && (it.status === "retest" || it.status === "confirmed") ? it.status : "";
+      var status = it.status === "working" || it.status === "resolved" ? it.status : fixedIn && (it.status === "retest" || it.status === "confirmed") ? it.status : "";
       out.push({
         id: id,
         title: title.slice(0, 300),
@@ -127,7 +159,8 @@
         area: typeof it.area === "string" && it.area.trim() ? it.area.trim().slice(0, 60) : "Other",
         firstIn: typeof it.firstIn === "string" ? it.firstIn.slice(0, 60) : "",
         status: status,
-        fixedIn: status === "retest" || status === "confirmed" ? fixedIn : ""
+        fixedIn: status === "retest" || status === "confirmed" ? fixedIn : "",
+        change: kindName(it.change) ? it.change : ""
       });
     });
     // Only a release page of the project's own repo (a Download button must not lead anywhere else).
@@ -156,18 +189,19 @@
     };
   }
 
-  /** The page an item is on (each is on one only): "resolved" once a build fixed it, else "open". */
-  function pageOf(it) { return it.status === "retest" || it.status === "confirmed" ? "resolved" : "open"; }
+  /** The page an item is on (each is on one only): "resolved" once a build fixed it or its problem was settled, else "open". */
+  function pageOf(it) { return it.status === "retest" || it.status === "confirmed" || it.status === "resolved" ? "resolved" : "open"; }
 
   function pageItems(items, page) { return items.filter(function (it) { return pageOf(it) === page; }); }
 
   /** Does the item get Works / Issue? Not while it is being worked on, and not once it is confirmed. */
   function canAnswer(it) { return !it.status || it.status === "retest"; }
 
-  var STATUS_ORDER = ["", "working", "retest", "confirmed"];
+  var STATUS_ORDER = ["", "working", "retest", "confirmed", "resolved"];
 
   function statusLabel(status, fixedIn) {
     if (status === "working") return "Being worked on";
+    if (status === "resolved") return "Resolved";
     if (status === "retest" || status === "confirmed") return "Fixed in " + fixedIn + " · " + status;
     return "";
   }
@@ -642,6 +676,7 @@
     joinSent: joinSent, joinOffered: joinOffered, startView: startView,
     normalizeCode: normalizeCode, codeFromHash: codeFromHash,isGithubName: isGithubName, buildJoinBody: buildJoinBody,
     buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep, cleanDiscord: cleanDiscord, discordLine: discordLine, cleanInstallId: cleanInstallId, idFromHash: idFromHash, cleanField: cleanField, canSendJoin: canSendJoin, canCopyJoin: canCopyJoin, productName: productName,
+    KINDS: KINDS, kindName: kindName, filterKinds: filterKinds, kindButtons: kindButtons,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
     isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks, togglePick: togglePick,
     updateAvailable: updateAvailable, buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
@@ -668,6 +703,7 @@
   var submitted = {}; // item id -> { answer, at }: sent by the tester ("I've submitted"); saved with the ticks
   var SUB = "~submitted"; // the fold key of the Submitted card
   var area = ""; // the chip last chosen ("" = All)
+  var kinds = []; // the kind buttons that are on (none = everything); not saved, like the search
   var page = "open"; // "open" (Open Issues) or "resolved" (Resolved Issues)
   var opened = {}; // area -> true: the cards the tester opened by hand (saved); a card not in here is closed
   var folds = {}; // "area<TAB>build" -> true/false: the tester's own choice for a build group inside an area card; unset = newest open, older closed
@@ -719,12 +755,44 @@
   function act() { return unsent(pageItems(data.items, page), picks, submitted); }
   function cardKey(name) { return (page === "resolved" ? "~r:" : "") + name; }
 
+  // One kind's icon, in the text's own colour.
+  function kindIcon(id) {
+    var NS = "http://www.w3.org/2000/svg";
+    var make = function (tag, attrs) {
+      var n = document.createElementNS(NS, tag);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      return n;
+    };
+    var svg = make("svg", { width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.5,
+      "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" });
+    KINDS.forEach(function (k) {
+      if (k[0] === id) k[2].forEach(function (shape) { svg.appendChild(make(shape[0], shape[1])); });
+    });
+    return svg;
+  }
+
+  // An item's title, with its kind's icon in front (the name on hover and for screen readers).
+  function titleLine(it) {
+    var box = el("div", "item-title");
+    var name = kindName(it.change);
+    if (name) {
+      var icon = el("span", "ct");
+      icon.title = name;
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", name);
+      icon.appendChild(kindIcon(it.change));
+      box.appendChild(icon);
+    }
+    box.appendChild(document.createTextNode(it.title));
+    return box;
+  }
+
   function bugHref(it) { return buildBugLink(data, it, build, notes[it.id] || ""); }
 
   function makeRow(it) {
     var li = el("li", "item");
     var main = el("div", "item-main");
-    main.appendChild(el("div", "item-title", it.title));
+    main.appendChild(titleLine(it));
     if (it.look) main.appendChild(el("div", "item-look", it.look));
     if (!canAnswer(it)) {
       li.appendChild(main);
@@ -794,19 +862,54 @@
   function renderChips() {
     var box = $("chips");
     box.textContent = "";
-    var shown = filterItems(act(), "", query);
+    var searched = filterItems(act(), "", query);
+    var shown = filterKinds(searched, kinds);
     var have = {};
     areaCounts(shown).forEach(function (a) { have[a.name] = a.count; });
     // Same sort as the cards (groupItems), so left to right matches top to bottom.
     var list = [{ name: "", label: "All", count: shown.length }].concat(
       groupItems(act(), data.items, data.buildOrder).map(function (g) { return { name: g.area, label: g.area, count: have[g.area] || 0 }; }));
     if (area && !have[area] && !list.some(function (c) { return c.name === area; })) area = "";
+    // A picked kind lowers these counts: pad to the old width (figure spaces, same width as a digit) so no chip moves.
+    var wide = {};
+    areaCounts(searched).forEach(function (a) { wide[a.name] = String(a.count).length; });
+    wide[""] = String(searched.length).length;
     list.forEach(function (c) {
-      var b = el("button", "chip" + (c.name === area ? " on" : ""), c.label + " " + c.count);
+      var n = String(c.count);
+      while (kinds.length && n.length < (wide[c.name] || 1)) n = "\u2007" + n;
+      var b = el("button", "chip" + (c.name === area ? " on" : ""), c.label + " " + n);
       b.type = "button";
       b.setAttribute("aria-pressed", c.name === area ? "true" : "false");
       if (c.name && c.count === 0) b.disabled = true;
       b.addEventListener("click", function () { jumpTo(c.name); });
+      box.appendChild(b);
+    });
+    renderKinds(searched);
+  }
+
+  // The kind buttons: filters (pick one or several), with their icons and names, so they double as the key.
+  function renderKinds(items) {
+    var box = $("kinds");
+    box.textContent = "";
+    var list = kindButtons(items, kinds);
+    box.hidden = list.length === 0;
+    list.forEach(function (k) {
+      var b = el("button", "chip" + (k.on ? " on" : ""));
+      b.type = "button";
+      b.setAttribute("aria-pressed", k.on ? "true" : "false");
+      b.appendChild(kindIcon(k.id));
+      b.appendChild(document.createTextNode(k.name + " " + k.count));
+      b.addEventListener("click", function () {
+        var at = kinds.indexOf(k.id);
+        if (at === -1) kinds.push(k.id); else kinds.splice(at, 1);
+        var left = box.scrollLeft;
+        renderChips();
+        renderList();
+        // The row was rebuilt: keep where it was scrolled to, and the keyboard on the same button.
+        box.scrollLeft = left;
+        var again = kindButtons(items, kinds).map(function (x) { return x.id; }).indexOf(k.id);
+        if (again !== -1 && box.children[again]) box.children[again].focus();
+      });
       box.appendChild(b);
     });
   }
@@ -904,7 +1007,7 @@
       list.hidden = !open;
       fitSpacer();
     }
-    show(groupOpen(folds, cardKey(area), bg.build, isNewest, !!query.trim()));
+    show(groupOpen(folds, cardKey(area), bg.build, isNewest, narrowed()));
     head.addEventListener("click", function () {
       var open = !list.hidden;
       folds = withFold(folds, cardKey(area), bg.build, !open);
@@ -947,7 +1050,7 @@
 
   // The Submitted card, always last: what the tester sent, with their answer. Closed unless they opened it.
   function renderSubmitted(box) {
-    var done = pageItems(data.items, page).filter(function (it) { return isSubmitted(it, picks, submitted); });
+    var done = filterKinds(pageItems(data.items, page), kinds).filter(function (it) { return isSubmitted(it, picks, submitted); });
     if (!done.length) return;
     var section = el("section", "acard");
     section.setAttribute("data-colour", "0");
@@ -962,7 +1065,7 @@
     done.forEach(function (it) {
       var li = el("li", "item sub-item sub-" + submitted[it.id].answer);
       var main = el("div", "item-main");
-      main.appendChild(el("div", "item-title", it.title));
+      main.appendChild(titleLine(it));
       var st = el("div", "item-look");
       st.appendChild(el("span", "sub-dot", ""));
       st.appendChild(document.createTextNode(" " + it.area + " · " + (submitted[it.id].answer === "works" ? "Works" : "Issue")));
@@ -994,17 +1097,20 @@
     setOpen(SUB, cardOpen(opened, cardKey(SUB), false));
   }
 
+  function narrowed() { return !!query.trim() || kinds.length > 0; }
+
   function renderList() {
     var box = $("list");
     box.textContent = "";
     rows = {};
     cards = {};
-    var shown = filterItems(act(), "", query);
+    var shown = filterKinds(filterItems(act(), "", query), kinds);
     groupItems(shown, data.items, data.buildOrder).forEach(function (g) {
       var section = makeCard(g);
       box.appendChild(section);
-      // While searching every card with a match is open so the matches show (not saved); otherwise only what the tester opened.
-      setOpen(g.area, cardOpen(opened, cardKey(g.area), !!query.trim()));
+      // While searching or filtering by kind every card with a match is open so the matches show (not saved); otherwise only what
+      // the tester opened.
+      setOpen(g.area, cardOpen(opened, cardKey(g.area), narrowed()));
     });
     renderSubmitted(box);
     $("nomatch").hidden = shown.length > 0 || act().length === 0;
