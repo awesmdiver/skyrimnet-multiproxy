@@ -11,111 +11,54 @@
       "title": "Quick Test drops a local model that was shut down"
     },
     {
-      "area": "Quick Test",
-      "firstIn": "5.1.0-test3",
-      "id": "t-74a494e18747",
-      "look": "Quick decision looks like Try a provider, with the Tests line under the pickers.",
-      "title": "Quick decision page matches Try a provider"
-    },
-    {
-      "area": "Voices",
-      "firstIn": "5.1.0-test4",
-      "id": "t-6531aec58bba",
-      "look": "Make a voice with the game running. It waits if the card is busy, then finishes.",
-      "title": "Ready voices waits while the graphics card is busy"
-    },
-    {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-db55effd2bfb",
       "look": "Voice tab: turn on Automatic voices and play. Nearby NPCs get their own voices.",
-      "title": "Automatic voices: NPCs near you get voices of their own"
-    },
-    {
-      "area": "Providers",
-      "firstIn": "5.1.0-test4",
-      "id": "t-90f7c66363ac",
-      "look": "Providers: add your Breeze cloud key and press Check. It says if the key works.",
-      "title": "Breeze (cloud) is a provider you set up once and check"
-    },
-    {
-      "area": "Voices",
-      "firstIn": "5.1.0-test4",
-      "id": "t-880aa256dac5",
-      "look": "NPC voices, Custom voice: describe an NPC’s voice, listen to takes, keep one.",
-      "title": "Custom voice: write the details for one NPC, listen to takes, keep one"
+      "title": "Automatic voices for nearby NPCs"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-51e57d4c4c17",
-      "look": "Start a Custom voice. The details come from the NPC’s biography.",
-      "title": "NPC voices read the biography from SkyrimNet"
-    },
-    {
-      "area": "Voices",
-      "firstIn": "5.1.0-test4",
-      "id": "t-84277a33941f",
-      "look": "Play with Automatic voices on Cloud voice. Your free plan isn’t used up fast.",
-      "title": "Automatic voices through Cloud voice, kind to the free plan"
-    },
-    {
-      "area": "Voices",
-      "firstIn": "5.1.0-test4",
-      "id": "t-e7cbc722e7e2",
-      "look": "Game voices: open a voice. It lists the NPCs using it.",
-      "title": "Game voices: who uses each one"
-    },
-    {
-      "area": "Voices",
-      "firstIn": "5.1.0-test4",
-      "id": "t-0c7cf58f3d0e",
-      "look": "Voices: the By game voice tab lists the game’s voices.",
-      "title": "Game voices: read the voice from SkyrimNet, and a By game voice tab"
+      "look": "NPC voices, Custom voice: pick an NPC and press Write from bio. The box fills in from their SkyrimNet biography.",
+      "title": "Write a Custom voice from the NPC's biography"
     },
     {
       "area": "Providers",
       "firstIn": "5.1.0-test7",
       "id": "t-981a759f6f78",
-      "look": "Providers, Breeze: press Check key. It says if the key works.",
-      "title": "Providers: Breeze gets a Check key button back"
-    },
-    {
-      "area": "Quick Test",
-      "firstIn": "5.1.0-test7",
-      "id": "t-5560f5259ac2",
-      "look": "Quick Test, What the voice hears: tick a mood, press Speak changes. You hear the line again.",
-      "status": "working",
-      "title": "Quick Test: Speak changes always shows it is working"
+      "look": "Providers, Breeze: press Check key. It says if your key works.",
+      "title": "Check key button for Breeze"
     },
     {
       "area": "Providers",
       "firstIn": "5.1.0-test12",
       "id": "t-b4cbe273d02e",
-      "look": "Providers are grouped as Dialogue, Voice and Decisions, with a Not set up view.",
+      "look": "Open Providers: they sit under Dialogue, Voice and Decisions. Press Not set up to see only the ones you haven’t set up.",
       "status": "working",
-      "title": "Provider pills grouped by task, with a Not set up view"
+      "title": "Providers are sorted by what they do"
     },
     {
       "area": "Overview and devices",
       "firstIn": "5.1.0-test12",
       "id": "t-1b74cdbb81d7",
-      "look": "Local device: tick an app, then start and quit Skyrim. It closes and comes back.",
-      "title": "Free memory while you play (experimental)"
+      "look": "Local device: tick an app, then start and quit Skyrim. The app closes while you play and reopens after.",
+      "title": "Free memory while you play"
     },
     {
       "area": "General",
       "firstIn": "5.1.0-test12",
       "id": "t-7299cde4a491",
-      "look": "Quick Switch and the Routing tab load your choices.",
-      "title": "Quick Switch and the Routing map load again"
+      "look": "Open Quick Switch and the Routing tab. Both load your choices.",
+      "title": "Quick Switch and Routing load your choices"
     },
     {
       "area": "Local models",
       "firstIn": "5.1.0-test13",
       "id": "t-6aaf3a4f9d88",
-      "look": "Update llama.cpp, then start a model. Settings in use still shows yours.",
-      "title": "Your engine settings still apply after Update llama.cpp"
+      "look": "Click Update llama.cpp, then start a model. Settings in use shows your settings.",
+      "title": "Engine settings stay after Update llama.cpp"
     }
   ],
   "latestBuild": "5.1.0-test14",
@@ -129,5 +72,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T19:04:39Z"
+  "updatedAt": "2026-12-07T19:19:49Z"
 }
