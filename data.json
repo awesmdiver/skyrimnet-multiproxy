@@ -2,20 +2,6 @@
   "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test9",
   "items": [
     {
-      "area": "Overview and devices",
-      "firstIn": "5.1.0-test1",
-      "id": "t-feb412a2e4fb",
-      "look": "Overview: click an update and it opens in that row's pop-up.",
-      "title": "Overview updates open in the row's pop-up"
-    },
-    {
-      "area": "Overview and devices",
-      "firstIn": "5.1.0-test1",
-      "id": "t-116a1e46a387",
-      "look": "Machines: the update warning fits on its row without pushing anything.",
-      "title": "The Machines row makes room for its update warning"
-    },
-    {
       "area": "Quick Test",
       "firstIn": "5.1.0-test1",
       "id": "t-0f0445736c01",
@@ -178,18 +164,11 @@
       "id": "t-4d1eeb57b42d",
       "look": "Restart a device while its voice is set to start by itself; it should come up within a couple of minutes.",
       "title": "A voice or decision model that fails to start by itself on another device tries again"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test9",
-      "id": "t-2dce779456c9",
-      "look": "Open the dashboard on this build: the Test checklist link opens the tester page with Build you tested already filled in.",
-      "title": "Test builds: a Test checklist link at the top, next to Get log"
     }
   ],
   "latestBuild": "5.1.0-test9",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "updatedAt": "2026-12-07T09:12:53Z"
+  "updatedAt": "2026-12-07T09:47:13Z"
 }
