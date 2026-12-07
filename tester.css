@@ -164,6 +164,16 @@ h2:focus { outline:none; }
 .field-label { display:block; margin:10px 0 4px; }
 .input.field { display:block; width:19em; max-width:100%; }
 .after-fields { margin-top:19px; }
+/* The info icon beside a label. The tip floats above the row (over the page, never pushing it), so the box being typed in stays clear. */
+.label-row { position:relative; display:flex; align-items:center; gap:6px; margin:10px 0 4px; }
+.info-btn { display:block; width:17px; height:17px; padding:0; border:1px solid var(--muted); border-radius:50%; background:transparent;
+  color:var(--muted); font:italic 700 11px/15px Georgia,serif; cursor:help; }
+.info-btn:hover { color:var(--text); border-color:var(--accent); }
+/* The padding under the bubble joins it to the icon, so the pointer can move onto the text without it closing. */
+.tip { position:absolute; left:0; bottom:100%; z-index:5; width:max-content; max-width:min(100%, 21em); visibility:hidden;
+  background:var(--surface-2); color:var(--text); border:1px solid var(--accent); border-radius:8px; padding:8px 11px; font-size:13px; }
+.tip::after { content:""; position:absolute; left:0; right:0; top:100%; height:6px; }
+.info:hover .tip, .info:focus-within .tip { visibility:visible; }
 .btn:disabled { opacity:.5; cursor:default; }
 .step { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
 .step-n { min-width:1.2em; }
