@@ -67,6 +67,43 @@
     return url.length > prefix.length && url.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase();
   }
 
+  /** The optional Discord details from data.json: { link, channel, post, handle }, each "" when missing or not acceptable.
+   *  The link has to be an https invite on Discord's own sites; the rest is single-line plain text. */
+  function cleanDiscord(o) {
+    var d = o && typeof o === "object" ? o : {};
+    function text(v, n) { return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n) : ""; }
+    var link = text(d.link, 200);
+    if (!/^https:\/\/(discord\.gg|discord\.com)\/[A-Za-z0-9\/_-]+$/.test(link)) link = "";
+    return { link: link, channel: text(d.channel, 40), post: text(d.post, 80), handle: text(d.handle, 40) };
+  }
+
+  /**
+   * The line under "Copy my join message", as pieces the page turns into text, one link and bold words (never HTML):
+   * [{ kind: "text" | "link" | "bold", text, href? }]. Words by what is filled in; nothing filled in: "Paste it to whoever invited you."
+   */
+  function discordLine(dc) {
+    var d = dc || {};
+    var parts = [];
+    function t(s) { parts.push({ kind: "text", text: s }); }
+    if (d.link) {
+      t("Open ");
+      parts.push({ kind: "link", text: (d.channel || "Discord") + " ↗", href: d.link });
+      if (d.post) { t(", pick "); parts.push({ kind: "bold", text: d.post }); t(", and paste it there"); }
+      else t(" and paste it there");
+      if (d.handle) { t(", or DM "); parts.push({ kind: "bold", text: d.handle }); }
+      t(".");
+    } else if (d.handle) {
+      t("DM "); parts.push({ kind: "bold", text: d.handle }); t(" on Discord.");
+    } else t("Paste it to whoever invited you.");
+    return parts;
+  }
+
+  /** The product name for the welcome heading: the page's project name without a trailing " Review". */
+  function productName(project) {
+    var n = String(project || "").replace(/(^|\s+)Review\s*$/i, "").trim();
+    return n || "this project";
+  }
+
   /** Keeps only well-formed items from data.json; everything is plain text. */
   function normalizeData(data) {
     var d = data && typeof data === "object" ? data : {};
@@ -98,6 +135,7 @@
       if (c && order.indexOf(c) === -1) order.push(c);
     });
     return {
+      discord: cleanDiscord(d.discord),
       buildOrder: order,
       project: typeof d.project === "string" && d.project.trim() ? d.project.trim().slice(0, 80) : "Tester",
       repo: isValidRepo(d.repo) ? d.repo : "",
@@ -188,7 +226,7 @@
     return o;
   }
 
-  /** { total, checked } for a card: checked = answered Works or Something's off. */
+  /** { total, checked } for a card: checked = answered Works or Issue. */
   function cardCounts(items, picks) {
     var checked = 0;
     items.forEach(function (it) { var p = picks && picks[it.id]; if (p === "works" || p === "off") checked++; });
@@ -212,11 +250,15 @@
   /** The saved picks, notes and opened cards from the stored text. Only an `opened` map written by this version counts: the earlier
    *  `collapsed` map mixed hand choices with automatic ones, so it is ignored and every card starts closed. */
   function parseSaved(raw, ids) {
-    var out = { picks: {}, notes: {}, opened: {}, folds: {} };
+    var out = { picks: {}, notes: {}, opened: {}, folds: {}, submitted: {} };
     try {
       var o = JSON.parse(raw || "{}") || {};
       Object.keys(o.picks || {}).forEach(function (k) {
         if (ids[k] && (o.picks[k] === "works" || o.picks[k] === "off")) out.picks[k] = o.picks[k];
+      });
+      Object.keys(o.submitted || {}).forEach(function (k) {
+        var s = o.submitted[k];
+        if (ids[k] && s && (s.answer === "works" || s.answer === "off")) out.submitted[k] = { answer: s.answer, at: typeof s.at === "string" ? s.at.slice(0, 40) : "" };
       });
       Object.keys(o.opened || {}).forEach(function (k) {
         if (o.opened[k] === true) out.opened[k] = true;
@@ -264,6 +306,13 @@
     });
   }
 
+  /** A toggle: pressing the answer that is on turns it off (untested); pressing the other one switches. Changes `picks`, returns the new answer or "". */
+  function togglePick(picks, id, which) {
+    if (picks[id] === which) { delete picks[id]; return ""; }
+    picks[id] = which;
+    return which;
+  }
+
   /** { works, off, untested } for the picks over the current items. */
   function countPicks(items, picks) {
     var c = { works: 0, off: 0, untested: 0 };
@@ -274,6 +323,17 @@
       else c.untested++;
     });
     return c;
+  }
+
+  /** True when the item was sent and its answer has not changed since. */
+  function isSubmitted(it, picks, submitted) {
+    var s = submitted && submitted[it.id];
+    return !!s && !!picks && picks[it.id] === s.answer;
+  }
+
+  /** The items still to send or check: everything not submitted (a submitted item whose answer changed counts again). */
+  function unsent(items, picks, submitted) {
+    return items.filter(function (it) { return !isSubmitted(it, picks, submitted); });
   }
 
   /** Storage key: project + build + data version, so a new data version never inherits old picks. */
@@ -295,20 +355,21 @@
   }
 
   /** The issue body: one fenced json block, then a short human summary. */
-  function buildReportBody(data, build, picks, notes) {
-    var maps = reportMaps(data.items, picks, notes);
+  function buildReportBody(data, build, picks, notes, submitted) {
+    var items = unsent(data.items, picks, submitted);
+    var maps = reportMaps(items, picks, notes);
     var payload = { schema: 1, project: data.project, build: cleanBuild(build), results: maps.results, notes: maps.notes };
-    var c = countPicks(data.items, picks);
+    var c = countPicks(items, picks);
     var lines = [];
     lines.push("```json");
     lines.push(JSON.stringify(payload, null, 2));
     lines.push("```");
     lines.push("");
     lines.push("**" + data.project + " test results, build " + (payload.build || "unknown") + "**");
-    lines.push("Works " + c.works + " · Something's off " + c.off + " · Not tested " + c.untested);
-    data.items.forEach(function (it) {
+    lines.push("Works " + c.works + " · Issue " + c.off);
+    items.forEach(function (it) {
       if (maps.results[it.id] === "off") {
-        lines.push("- Off: " + it.title + (maps.notes[it.id] ? " — " + maps.notes[it.id] : ""));
+        lines.push("- Issue: " + it.title + (maps.notes[it.id] ? " — " + maps.notes[it.id] : ""));
       }
     });
     return lines.join("\n");
@@ -322,9 +383,9 @@
   }
 
   /** Link that opens the prefilled results form. { url, tooLong } ; tooLong -> show Copy results. */
-  function buildReportLink(data, build, picks, notes) {
+  function buildReportLink(data, build, picks, notes, submitted) {
     if (!isValidRepo(data.repo)) return { url: "", tooLong: false, body: "" };
-    var body = buildReportBody(data, build, picks, notes);
+    var body = buildReportBody(data, build, picks, notes, submitted);
     var url = issueBase(data.repo) + "?" + q({
       template: "test-report.yml",
       title: "Test results: " + (cleanBuild(build) || "build"),
@@ -360,27 +421,25 @@
   }
 
   /** Short plain summary to paste in Discord. */
-  function buildDiscordSummary(data, build, picks, notes) {
-    var maps = reportMaps(data.items, picks, notes);
-    var c = countPicks(data.items, picks);
+  function buildDiscordSummary(data, build, picks, notes, submitted) {
+    var items = unsent(data.items, picks, submitted);
+    var maps = reportMaps(items, picks, notes);
     var works = [];
     var off = [];
-    data.items.forEach(function (it) {
+    items.forEach(function (it) {
       if (maps.results[it.id] === "works") works.push(it.title);
       if (maps.results[it.id] === "off") off.push("- " + it.title + (maps.notes[it.id] ? ": " + maps.notes[it.id] : ""));
     });
     var head = data.project + " test results, build " + (cleanBuild(build) || "unknown");
     var parts = [head];
     if (works.length) parts.push("Works (" + works.length + "): " + works.join("; "));
-    if (off.length) parts.push("Something's off (" + off.length + "):\n" + off.join("\n"));
-    parts.push("Not tested: " + c.untested);
+    if (off.length) parts.push("Issue (" + off.length + "):\n" + off.join("\n"));
     var text = parts.join("\n");
     if (text.length > DISCORD_LIMIT) {
       // Drop the long "works" list first, keep the problems.
       parts = [head];
       if (works.length) parts.push("Works: " + works.length + " items");
-      if (off.length) parts.push("Something's off (" + off.length + "):\n" + off.join("\n"));
-      parts.push("Not tested: " + c.untested);
+      if (off.length) parts.push("Issue (" + off.length + "):\n" + off.join("\n"));
       text = parts.join("\n");
       if (text.length > DISCORD_LIMIT) text = text.slice(0, DISCORD_LIMIT - 1) + "…";
     }
@@ -406,21 +465,53 @@
     try { return normalizeCode(decodeURIComponent(m[1])); } catch (e) { return ""; }
   }
 
+  /** MultiProxy's install id: letters and digits only, up to 12 (anything else is dropped). Not secret. */
+  function cleanInstallId(s) {
+    return String(s == null ? "" : s).replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
+  }
+
+  /** The install id in the address fragment (#id=k7Q2mXz9, or #code=...&id=... in either order). */
+  function idFromHash(hash) {
+    var m = /(?:^#|&)id=([^&]*)/.exec(String(hash || ""));
+    if (!m) return "";
+    try { return cleanInstallId(decodeURIComponent(m[1])); } catch (e) { return ""; }
+  }
+
+  /** A typed first name or Discord handle: one line of plain text, up to 40 characters. */
+  function cleanField(s) {
+    return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().slice(0, 40).trim();
+  }
+
+  /** Send join request needs a first name and a GitHub name that was found (or GitHub could not be asked). */
+  function canSendJoin(first, ghName, checkState) {
+    return !!cleanField(first) && isGithubName(ghName) && (checkState === "found" || checkState === "unreachable");
+  }
+
+  /** Copy my join message needs a first name and a Discord handle. */
+  function canCopyJoin(first, handle) {
+    return !!cleanField(first) && !!cleanField(handle);
+  }
+
   /** GitHub's own rule for a user name: 1 to 39 letters, digits and hyphens, not starting or ending with a hyphen. */
   function isGithubName(s) {
     return typeof s === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(s);
   }
 
   /** The join request's body: one fenced json block. The board trusts who SENT the issue, not what this says about itself. */
-  function buildJoinBody(data, ghName, code) {
+  function buildJoinBody(data, ghName, code, who) {
     var payload = { schema: 1, kind: "join", project: data.project, name: String(ghName || "").slice(0, 39), code: normalizeCode(code) };
+    // Optional: who they are and which MultiProxy install they came from. Only the ones with a value.
+    var w = who || {};
+    if (cleanInstallId(w.id)) payload.id = cleanInstallId(w.id);
+    if (cleanField(w.first)) payload.first = cleanField(w.first);
+    if (cleanField(w.discord)) payload.discord = cleanField(w.discord);
     return "```json\n" + JSON.stringify(payload, null, 2) + "\n```\n\n**Join request for " + data.project + "**";
   }
 
   /** Link that opens the prefilled join form on GitHub, or "" when the name is not a GitHub name or the page has no repo. */
-  function buildJoinLink(data, ghName, code) {
+  function buildJoinLink(data, ghName, code, who) {
     if (!isValidRepo(data.repo) || !isGithubName(ghName)) return "";
-    var body = buildJoinBody(data, ghName, code);
+    var body = buildJoinBody(data, ghName, code, who);
     // `join` fills the form's field; `body` is what a plain blank issue uses when the repo has no join form yet, so it is never empty.
     return issueBase(data.repo) + "?" + q({
       template: "join-tester.yml",
@@ -431,9 +522,13 @@
   }
 
   /** What someone without a GitHub account pastes in Discord. */
-  function buildJoinMessage(data, code) {
+  function buildJoinMessage(data, code, who) {
     var c = normalizeCode(code);
+    var w = who || {};
     return "Hi! I'd like to join the " + data.project + " testers.\n" +
+      (cleanField(w.first) ? "My first name: " + cleanField(w.first) + "\n" : "") +
+      (cleanField(w.discord) ? "My Discord handle: " + cleanField(w.discord) + "\n" : "") +
+      (cleanInstallId(w.id) ? "My install ID: " + cleanInstallId(w.id) + "\n" : "") +
       (c ? "My invite code: " + c + "\n" : "I don't have an invite code yet.\n") +
       "I don't have a GitHub account, so I'll send my results here on Discord.";
   }
@@ -451,23 +546,23 @@
     } catch (e) { return Promise.resolve("unreachable"); }
   }
 
-  /** The first-visit steps: "ask" -> "name" (yes) | "nogh" (no) | "done" (skip); both second steps go back to "ask" or on to "done". */
+  /** The first-visit steps: "ask" -> "name" (yes) | "nogh" (no) | "done" (skip); "nogh" goes on to "name" once the account is made, or to "done" after the Discord message. */
   function joinStep(step, action) {
     var next = {
       ask: { yes: "name", no: "nogh", skip: "done" },
       name: { back: "ask", send: "done", skip: "done" },
-      nogh: { back: "ask", "continue": "done" }
+      nogh: { back: "ask", created: "name", sent: "done" }
     };
     return (next[step] && next[step][action]) || step;
   }
 
   var api = {
     normalizeCode: normalizeCode, codeFromHash: codeFromHash, isGithubName: isGithubName, buildJoinBody: buildJoinBody,
-    buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep,
+    buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep, cleanDiscord: cleanDiscord, discordLine: discordLine, cleanInstallId: cleanInstallId, idFromHash: idFromHash, cleanField: cleanField, canSendJoin: canSendJoin, canCopyJoin: canCopyJoin, productName: productName,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
-    isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks,
+    isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks, togglePick: togglePick,
     updateAvailable: updateAvailable, buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
-    storageKey: storageKey, reportMaps: reportMaps, buildReportBody: buildReportBody,
+    storageKey: storageKey, isSubmitted: isSubmitted, unsent: unsent, reportMaps: reportMaps, buildReportBody: buildReportBody,
     buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildFeatureLink: buildFeatureLink,
     buildDiscordSummary: buildDiscordSummary, MAX_LINK: MAX_LINK
   };
@@ -486,6 +581,8 @@
   var key = "";
   var picks = {};
   var notes = {};
+  var submitted = {}; // item id -> { answer, at }: sent by the tester ("I've submitted"); saved with the ticks
+  var SUB = "~submitted"; // the fold key of the Submitted card
   var area = ""; // the chip last chosen ("" = All)
   var opened = {}; // area -> true: the cards the tester opened by hand (saved); a card not in here is closed
   var folds = {}; // "area<TAB>build" -> true/false: the tester's own choice for a build group inside an area card; unset = newest open, older closed
@@ -518,7 +615,7 @@
     });
   }
 
-  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes, opened: opened, folds: folds })); }
+  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes, opened: opened, folds: folds, submitted: submitted })); }
 
   function loadPicks() {
     var ids = {};
@@ -528,7 +625,10 @@
     notes = o.notes;
     opened = o.opened;
     folds = o.folds;
+    submitted = o.submitted;
   }
+
+  function act() { return unsent(data.items, picks, submitted); }
 
   function bugHref(it) { return buildBugLink(data, it, build, notes[it.id] || ""); }
 
@@ -557,28 +657,23 @@
     offBox.appendChild(el("div", "tiny", "Opens a separate GitHub bug report with this item and your build filled in. Your passes still go in Send my results below."));
     main.appendChild(offBox);
 
-    var seg = el("fieldset", "seg");
-    var lg = el("legend", "sr", "Result for " + it.title);
-    seg.appendChild(lg);
-    var opts = [["works", "Works"], ["untested", "Not tested"], ["off", "Something's off"]];
-    var inputs = {};
+    var seg = el("div", "seg");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "Result for " + it.title);
+    var opts = [["works", "Works"], ["off", "Issue"]];
+    var btns = {};
     opts.forEach(function (o) {
-      var lab = el("label", "seg-opt seg-" + o[0]);
-      var inp = document.createElement("input");
-      inp.type = "radio";
-      inp.name = "r-" + it.id;
-      inp.value = o[0];
-      inputs[o[0]] = inp;
-      inp.addEventListener("change", function () {
-        if (o[0] === "untested") delete picks[it.id]; else picks[it.id] = o[0];
+      var b = el("button", "seg-opt seg-" + o[0], o[1]);
+      b.type = "button";
+      btns[o[0]] = b;
+      b.addEventListener("click", function () {
+        togglePick(picks, it.id, o[0]);
         update();
         afterPick(it.area);
         savePicks();
         renderBar();
       });
-      lab.appendChild(inp);
-      lab.appendChild(el("span", null, o[1]));
-      seg.appendChild(lab);
+      seg.appendChild(b);
     });
 
     note.addEventListener("input", function () {
@@ -589,7 +684,8 @@
 
     function update() {
       var p = picks[it.id] || "untested";
-      inputs[p].checked = true;
+      btns.works.setAttribute("aria-pressed", p === "works" ? "true" : "false");
+      btns.off.setAttribute("aria-pressed", p === "off" ? "true" : "false");
       li.className = "item" + (p === "works" ? " is-works" : p === "off" ? " is-off" : "");
       offBox.hidden = p !== "off";
       if (p === "off") link.href = bugHref(it);
@@ -605,12 +701,13 @@
   function renderChips() {
     var box = $("chips");
     box.textContent = "";
-    var shown = filterItems(data.items, "", query);
+    var shown = filterItems(act(), "", query);
     var have = {};
     areaCounts(shown).forEach(function (a) { have[a.name] = a.count; });
     // Same sort as the cards (groupItems), so left to right matches top to bottom.
     var list = [{ name: "", label: "All", count: shown.length }].concat(
-      groupItems(data.items, data.items, data.buildOrder).map(function (g) { return { name: g.area, label: g.area, count: have[g.area] || 0 }; }));
+      groupItems(act(), data.items, data.buildOrder).map(function (g) { return { name: g.area, label: g.area, count: have[g.area] || 0 }; }));
+    if (area && !have[area] && !list.some(function (c) { return c.name === area; })) area = "";
     list.forEach(function (c) {
       var b = el("button", "chip" + (c.name === area ? " on" : ""), c.label + " " + c.count);
       b.type = "button";
@@ -747,25 +844,76 @@
     return section;
   }
 
+  // The Submitted card, always last: what the tester sent, with their answer. Closed unless they opened it.
+  function renderSubmitted(box) {
+    var done = data.items.filter(function (it) { return isSubmitted(it, picks, submitted); });
+    if (!done.length) return;
+    var section = el("section", "acard");
+    section.setAttribute("data-colour", "0");
+    var head = el("button", "acard-head");
+    head.type = "button";
+    head.appendChild(el("span", "acard-name", "Submitted"));
+    head.appendChild(el("span", "acard-count", done.length + (done.length === 1 ? " item" : " items")));
+    head.appendChild(el("span", "acard-arrow", "▸"));
+    var ul = el("ul", "acard-list");
+    ul.id = "acard-submitted";
+    head.setAttribute("aria-controls", ul.id);
+    done.forEach(function (it) {
+      var li = el("li", "item sub-item sub-" + submitted[it.id].answer);
+      var main = el("div", "item-main");
+      main.appendChild(el("div", "item-title", it.title));
+      var st = el("div", "item-look");
+      st.appendChild(el("span", "sub-dot", ""));
+      st.appendChild(document.createTextNode(" " + it.area + " · " + (submitted[it.id].answer === "works" ? "Works" : "Issue")));
+      main.appendChild(st);
+      var undo = el("button", "btn ghost", "Undo");
+      undo.type = "button";
+      undo.addEventListener("click", function () {
+        delete submitted[it.id];
+        savePicks();
+        renderChips();
+        renderList();
+        renderBar();
+        renderBanner();
+      });
+      li.appendChild(main);
+      li.appendChild(undo);
+      ul.appendChild(li);
+    });
+    section.appendChild(head);
+    section.appendChild(ul);
+    cards[SUB] = { section: section, head: head, count: null, list: ul, items: done };
+    head.addEventListener("click", function () {
+      var open = !cards[SUB].list.hidden;
+      opened = withChoice(opened, SUB, !open);
+      setOpen(SUB, !open);
+      savePicks();
+    });
+    box.appendChild(section);
+    setOpen(SUB, cardOpen(opened, SUB, false));
+  }
+
   function renderList() {
     var box = $("list");
     box.textContent = "";
     rows = {};
     cards = {};
-    var shown = filterItems(data.items, "", query);
+    var shown = filterItems(act(), "", query);
     groupItems(shown, data.items, data.buildOrder).forEach(function (g) {
       var section = makeCard(g);
       box.appendChild(section);
       // While searching every card with a match is open so the matches show (not saved); otherwise only what the tester opened.
       setOpen(g.area, cardOpen(opened, g.area, !!query.trim()));
     });
-    $("nomatch").hidden = shown.length > 0 || data.items.length === 0;
+    renderSubmitted(box);
+    $("nomatch").hidden = shown.length > 0 || act().length === 0;
+    $("empty").hidden = act().length > 0;
     fitSpacer();
   }
 
   function renderBar() {
-    var c = countPicks(data.items, picks);
-    $("counts").textContent = "Works " + c.works + " · Something's off " + c.off + " · Not tested " + c.untested;
+    var c = countPicks(act(), picks);
+    $("counts").textContent = "Works " + c.works + " · Issue " + c.off;
   }
 
   function show(view) {
@@ -780,7 +928,7 @@
   }
 
   function prepareSend() {
-    var r = buildReportLink(data, build, picks, notes);
+    var r = buildReportLink(data, build, picks, notes, submitted);
     var gh = $("open-gh");
     var copy = $("copy-results");
     var tooLong = $("too-long");
@@ -795,7 +943,7 @@
     tooLong.textContent = r.tooLong ? "Your results are too long for a link, so copy them and paste them into a new test report on GitHub." : "";
     if (!r.tooLong) gh.href = r.url;
     copy.onclick = function () { copyText(r.body, "copied-gh"); };
-    $("copy-discord").onclick = function () { copyText(buildDiscordSummary(data, build, picks, notes), "copied-discord"); };
+    $("copy-discord").onclick = function () { copyText(buildDiscordSummary(data, build, picks, notes, submitted), "copied-discord"); };
     $("copied-gh").textContent = "";
     $("copied-discord").textContent = "";
     var hasGh = !!data.repo;
@@ -829,7 +977,7 @@
   function renderBanner() {
     $("page-title").textContent = data.project + " tester page";
     document.title = data.project + " tester page";
-    var n = data.items.length;
+    var n = act().length;
     $("count").textContent = n + (n === 1 ? " item" : " items") + " to check";
     $("latest").textContent = data.latestBuild ? "Latest build: " + data.latestBuild : "";
     var dl = $("download");
@@ -889,13 +1037,61 @@
 
   function setStep(step) {
     ["ask", "name", "nogh"].forEach(function (s) { $("w-" + (s === "ask" ? "ask" : s === "name" ? "name" : "nogh")).hidden = s !== step; });
-    if (step === "name") { updateSend(); $("gh-name").focus(); }
+    if (step === "name") { updateSend(); $($("gh-first").value ? "gh-name" : "gh-first").focus(); }
+    if (step === "nogh") setSignupPrimary(1);
   }
+
+  // One primary button at a time: step 1 first; once "Create a GitHub account" was pressed the primary moves to step 2 (class change only).
+  function setSignupPrimary(n) {
+    $("gh-signup").className = "btn" + (n === 1 ? " primary" : "");
+    $("w-created").className = "btn" + (n === 2 ? " primary" : "");
+  }
+
+  // The reminder under the list stays until Done is pressed (kept in the browser).
+  function noteKey() { return "tester:joinnote:" + data.project; }
+  function showJoinNote() { $("join-note").hidden = store.get(noteKey()) !== "open"; }
 
   function finishWelcome(joinOpened) {
     store.set(welcomeKey, "done");
-    $("join-note").hidden = !joinOpened;
+    if (joinOpened) store.set(noteKey(), "open");
+    showJoinNote();
     show("list");
+  }
+
+  function nameKey() { return "tester:ghname:" + data.project; }
+
+  // First name and Discord handle are asked on both paths, so the two boxes of each follow one another and one saved value.
+  var installId = "";
+  var WHO = { first: ["gh-first", "d-first"], discord: ["gh-discord", "d-handle"] };
+  function whoKey(k) { return "tester:" + k + ":" + data.project; }
+  function whoNow(first, discord) { return { first: $(first).value, discord: $(discord).value, id: installId }; }
+
+  function updateCopy() {
+    $("copy-join").disabled = !canCopyJoin($("d-first").value, $("d-handle").value);
+  }
+
+  // A changed name or handle means the copied message is out of date: the button offers the copy again.
+  function resetCopied() {
+    $("copy-join").textContent = "Copy my join message";
+    $("copy-join").className = "btn";
+  }
+
+  function initWho() {
+    Object.keys(WHO).forEach(function (k) {
+      var saved = cleanField(store.get(whoKey(k)) || "");
+      WHO[k].forEach(function (id) {
+        $(id).value = saved;
+        $(id).addEventListener("input", function () {
+          var v = $(id).value;
+          WHO[k].forEach(function (other) { if (other !== id) $(other).value = v; });
+          store.set(whoKey(k), cleanField(v));
+          resetCopied();
+          updateSend();
+          updateCopy();
+        });
+      });
+    });
+    updateCopy();
   }
 
   function setCheck(kind, text) {
@@ -906,9 +1102,9 @@
 
   function updateSend() {
     var name = $("gh-name").value.trim();
-    var link = buildJoinLink(data, name, codeNow());
+    var link = buildJoinLink(data, name, codeNow(), whoNow("gh-first", "gh-discord"));
     var a = $("join-send");
-    var ok = !!link && checkState !== "notfound";
+    var ok = !!link && canSendJoin($("gh-first").value, name, checkState);
     if (ok) { a.href = link; a.removeAttribute("aria-disabled"); }
     else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); }
   }
@@ -922,6 +1118,7 @@
     updateSend();
     if (!name) return;
     if (!isGithubName(name)) { checkState = "notfound"; setCheck("warn", "That doesn't look like a GitHub name."); updateSend(); return; }
+    store.set(nameKey(), name);
     var seq = checkSeq;
     // One look-up, a moment after the person stops typing.
     checkTimer = root.setTimeout(function () {
@@ -929,17 +1126,55 @@
         if (seq !== checkSeq) return;
         checkState = res;
         if (res === "found") setCheck("ok", "✓ Found on GitHub");
-        else if (res === "notfound") setCheck("warn", "Not found on GitHub. Check the spelling.");
+        else if (res === "notfound") setCheck("warn", "⚠️ Not found, check the spelling.");
         else setCheck("", "Couldn't reach GitHub to check. You can carry on.");
         updateSend();
       });
     }, 500);
   }
 
+  // The line under "Copy my join message": built from the settings' pieces as text nodes, one new-tab link and bold words.
+  function renderDiscordLine() {
+    var box = $("discord-line");
+    box.textContent = "";
+    discordLine(data.discord).forEach(function (p) {
+      if (p.kind === "link") {
+        var a = el("a", null, p.text);
+        a.href = p.href;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        box.appendChild(a);
+      } else if (p.kind === "bold") box.appendChild(el("b", null, p.text));
+      else box.appendChild(document.createTextNode(p.text));
+    });
+  }
+
+  function copyJoinMessage() {
+    var text = buildJoinMessage(data, codeNow(), whoNow("d-first", "d-handle"));
+    var s = $("copied-join");
+    function ok() {
+      $("copy-join").textContent = "Copied ✓";
+      $("copy-join").className = "btn copied";
+      $("w-sent").className = "btn primary";
+      $("w-sent").removeAttribute("tabindex");
+      s.textContent = "";
+    }
+    function fail() { s.textContent = "Couldn't copy. Select the text and copy it yourself."; fallbackShow(text, s); }
+    if (root.navigator && root.navigator.clipboard && root.navigator.clipboard.writeText) root.navigator.clipboard.writeText(text).then(ok, fail);
+    else fail();
+  }
+
   function initWelcome() {
     welcomeKey = "tester:welcome:" + data.project;
     var code = codeFromHash(root.location.hash) || normalizeCode(store.get("tester:code:" + data.project) || "");
     $("join-code").value = code;
+    $("w-product").textContent = productName(data.project);
+    installId = idFromHash(root.location.hash) || cleanInstallId(store.get("tester:id:" + data.project) || "");
+    if (installId) store.set("tester:id:" + data.project, installId);
+    initWho();
+    var savedName = store.get(nameKey()) || "";
+    if (isGithubName(savedName)) { $("gh-name").value = savedName; onNameInput(); }
+    renderDiscordLine();
     $("join-code").addEventListener("input", function () { codeNow(); updateSend(); });
     $("w-yes").addEventListener("click", function () { setStep(joinStep("ask", "yes")); });
     $("w-no").addEventListener("click", function () { setStep(joinStep("ask", "no")); });
@@ -947,14 +1182,17 @@
     $("w-skip2").addEventListener("click", function () { codeNow(); finishWelcome(false); });
     $("w-back").addEventListener("click", function () { setStep(joinStep("name", "back")); });
     $("w-back2").addEventListener("click", function () { setStep(joinStep("nogh", "back")); });
-    $("w-continue").addEventListener("click", function () { codeNow(); finishWelcome(false); });
+    $("gh-signup").addEventListener("click", function () { setSignupPrimary(2); });
+    $("w-created").addEventListener("click", function () { setStep(joinStep("nogh", "created")); });
+    $("w-sent").addEventListener("click", function () { codeNow(); finishWelcome(false); });
+    $("join-done").addEventListener("click", function () { store.set(noteKey(), "done"); showJoinNote(); });
     $("gh-name").addEventListener("input", onNameInput);
     // The link opens GitHub in a new tab; this page moves on to the list so it is waiting when they tab back.
     $("join-send").addEventListener("click", function (e) {
       if ($("join-send").getAttribute("aria-disabled") === "true" || !$("join-send").getAttribute("href")) { e.preventDefault(); return; }
       finishWelcome(true);
     });
-    $("copy-join").addEventListener("click", function () { copyText(buildJoinMessage(data, codeNow()), "copied-join"); });
+    $("copy-join").addEventListener("click", copyJoinMessage);
     setStep("ask");
   }
 
@@ -964,7 +1202,7 @@
     loadPicks();
     renderBanner();
     var empty = data.items.length === 0;
-    $("empty").hidden = !empty;
+    $("empty").hidden = act().length > 0;
     $("has-items").hidden = empty;
     if (!empty) {
       renderChips();
@@ -972,8 +1210,23 @@
       renderBar();
       $("search").addEventListener("input", function (e) { query = e.target.value; renderChips(); renderList(); });
     }
+    showJoinNote();
     $("send").addEventListener("click", function () { show("send"); });
     $("back").addEventListener("click", function () { show("list"); });
+    // The only thing that marks results as sent: the page never guesses. Answered items move to the Submitted card.
+    $("submitted").addEventListener("click", function () {
+      var at = new Date().toISOString();
+      data.items.forEach(function (it) {
+        var p = picks[it.id];
+        if ((p === "works" || p === "off") && !isSubmitted(it, picks, submitted)) submitted[it.id] = { answer: p, at: at };
+      });
+      savePicks();
+      renderChips();
+      renderList();
+      renderBar();
+      renderBanner();
+      show("list");
+    });
     // A first visit starts with joining; a page with no GitHub project behind it has nothing to join.
     if (isValidRepo(data.repo)) {
       initWelcome();
