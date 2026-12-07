@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test12",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test13",
   "items": [
     {
       "area": "Quick Test",
@@ -242,11 +242,46 @@
       "id": "t-7299cde4a491",
       "look": "Open Quick Switch with a model chosen: the task rows show, not \"Reading your choices...\". The Routing tab loads too.",
       "title": "Quick Switch and the Routing map load again"
+    },
+    {
+      "area": "Voice",
+      "firstIn": "5.1.0-test13",
+      "id": "t-a03bafbd15c3",
+      "look": "With this PC’s Breeze on anything but Standard, set up Breeze on a second PC: it downloads, with no Courier mismatch warning.",
+      "title": "A second PC can set up Breeze whichever way this PC runs it"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test13",
+      "id": "t-30dd2745b0e3",
+      "look": "Update the model engine or set it up fresh: local models still load and answer, quick decisions still work, and your engine settings are as you left them.",
+      "title": "New setups get a current llama.cpp"
+    },
+    {
+      "area": "Voice",
+      "firstIn": "5.1.0-test13",
+      "id": "t-92d01b501b89",
+      "look": "With a second PC on an older Courier, set up a voice there: the warning has a link that lands on Update Courier.",
+      "title": "A Courier update warning takes you to where you can update it"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test13",
+      "id": "t-665bcd1dfda7",
+      "look": "With a second PC paired, Get log: the zip holds a courier-<PC name>.log for it, and a PC that is off is named as not included.",
+      "title": "Get log also brings the logs from your other devices"
+    },
+    {
+      "area": "Local models",
+      "firstIn": "5.1.0-test13",
+      "id": "t-6aaf3a4f9d88",
+      "look": "After Update llama.cpp, start a model: Settings in use shows your own settings, not basic ones.",
+      "title": "Your engine settings still apply after Update llama.cpp"
     }
   ],
-  "latestBuild": "5.1.0-test12",
+  "latestBuild": "5.1.0-test13",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "updatedAt": "2026-12-07T10:48:27Z"
+  "updatedAt": "2026-12-07T11:24:44Z"
 }
