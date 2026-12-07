@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test14",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test15",
   "items": [
     {
       "area": "Quick Test",
@@ -39,9 +39,10 @@
       "area": "Providers",
       "change": "ui",
       "firstIn": "5.1.0-test12",
+      "fixedIn": "5.1.0-test15",
       "id": "t-b4cbe273d02e",
       "look": "Open Providers: they sit under Dialogue, Voice and Decisions. Press Not set up to see only the ones you haven’t set up.",
-      "status": "working",
+      "status": "retest",
       "title": "Providers are sorted by what they do"
     },
     {
@@ -59,9 +60,57 @@
       "id": "t-7299cde4a491",
       "look": "Open Quick Switch and the Routing tab. Both load your choices.",
       "title": "Quick Switch and Routing load your choices"
+    },
+    {
+      "area": "Voices",
+      "change": "changed",
+      "firstIn": "5.1.0-test15",
+      "id": "t-a6b9d2cfafa3",
+      "look": "On the Voice tab, pick Streaming voice (works with the Breeze voice) and follow the SkyrimNet steps shown. Talk to someone in the game. Their line starts playing and runs to the end without skipping or stuttering. To go back, pick Standard voice and switch SkyrimNet's voice engine to OpenAI-Compatible.",
+      "title": "Streaming voice in the game"
+    },
+    {
+      "area": "Quick Test",
+      "change": "bug",
+      "firstIn": "5.1.0-test15",
+      "id": "t-30005c7c0502",
+      "look": "With Streaming voice picked on the Voice tab, try a reply in Quick Test. It plays from the start without skipping or stuttering.",
+      "title": "Streaming voice in Quick Test"
+    },
+    {
+      "area": "Local models",
+      "change": "bug",
+      "firstIn": "5.1.0-test15",
+      "id": "t-fa3d3136c9de",
+      "look": "In the Models tab, check your Breeze files. None says \"Not used by anything\".",
+      "title": "Delete all unused keeps Breeze voice files"
+    },
+    {
+      "area": "Overview and devices",
+      "change": "bug",
+      "firstIn": "5.1.0-test15",
+      "id": "t-68b4af05f71f",
+      "look": "In Overview, update llama.cpp. The status line ends on \"Updated\".",
+      "title": "llama.cpp update"
+    },
+    {
+      "area": "Providers",
+      "change": "bug",
+      "firstIn": "5.1.0-test15",
+      "id": "t-091b68acf825",
+      "look": "Leave Providers open and start a voice on a second PC. Under Voice, Other devices turns green by itself.",
+      "title": "Second PC starts a voice"
+    },
+    {
+      "area": "Providers",
+      "change": "bug",
+      "firstIn": "5.1.0-test15",
+      "id": "t-10b54c936709",
+      "look": "Leave a second PC on with nothing running and open Providers. Other devices shows it online, not Offline. Click the check button and it updates right away.",
+      "title": "Second PC with nothing running"
     }
   ],
-  "latestBuild": "5.1.0-test14",
+  "latestBuild": "5.1.0-test15",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
@@ -74,8 +123,8 @@
     {
       "id": "IVxlSmCu5k",
       "name": "Todd",
-      "status": "pending"
+      "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T19:47:13Z"
+  "updatedAt": "2026-12-07T19:53:20Z"
 }
