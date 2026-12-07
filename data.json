@@ -3,6 +3,7 @@
   "items": [
     {
       "area": "Quick Test",
+      "change": "bug",
       "firstIn": "5.1.0-test1",
       "fixedIn": "5.1.0-test12",
       "id": "t-0f0445736c01",
@@ -12,6 +13,7 @@
     },
     {
       "area": "Voices",
+      "change": "new",
       "firstIn": "5.1.0-test4",
       "id": "t-db55effd2bfb",
       "look": "Voice tab: turn on Automatic voices and play. Nearby NPCs get their own voices.",
@@ -19,6 +21,7 @@
     },
     {
       "area": "Voices",
+      "change": "changed",
       "firstIn": "5.1.0-test4",
       "id": "t-51e57d4c4c17",
       "look": "NPC voices, Custom voice: pick an NPC and press Write from bio. The box fills in from their SkyrimNet biography.",
@@ -26,6 +29,7 @@
     },
     {
       "area": "Providers",
+      "change": "bug",
       "firstIn": "5.1.0-test7",
       "id": "t-981a759f6f78",
       "look": "Providers, Breeze: press Check key. It says if your key works.",
@@ -33,6 +37,7 @@
     },
     {
       "area": "Providers",
+      "change": "ui",
       "firstIn": "5.1.0-test12",
       "id": "t-b4cbe273d02e",
       "look": "Open Providers: they sit under Dialogue, Voice and Decisions. Press Not set up to see only the ones you haven’t set up.",
@@ -41,6 +46,7 @@
     },
     {
       "area": "Overview and devices",
+      "change": "exp",
       "firstIn": "5.1.0-test12",
       "id": "t-1b74cdbb81d7",
       "look": "Local device: tick an app, then start and quit Skyrim. The app closes while you play and reopens after.",
@@ -48,17 +54,11 @@
     },
     {
       "area": "General",
+      "change": "bug",
       "firstIn": "5.1.0-test12",
       "id": "t-7299cde4a491",
       "look": "Open Quick Switch and the Routing tab. Both load your choices.",
       "title": "Quick Switch and Routing load your choices"
-    },
-    {
-      "area": "Local models",
-      "firstIn": "5.1.0-test13",
-      "id": "t-6aaf3a4f9d88",
-      "look": "Click Update llama.cpp, then start a model. Settings in use shows your settings.",
-      "title": "Engine settings stay after Update llama.cpp"
     }
   ],
   "latestBuild": "5.1.0-test14",
@@ -72,5 +72,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T19:19:49Z"
+  "updatedAt": "2026-12-07T19:37:08Z"
 }
