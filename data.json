@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test13",
+  "downloadUrl": "",
   "items": [
     {
       "area": "Quick Test",
@@ -277,9 +277,23 @@
       "id": "t-6aaf3a4f9d88",
       "look": "After Update llama.cpp, start a model: Settings in use shows your own settings, not basic ones.",
       "title": "Your engine settings still apply after Update llama.cpp"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test14",
+      "id": "t-0e259cab474b",
+      "look": "Set up a voice on a second PC, then Get log: its Courier log says what was asked, which files came and how it ended.",
+      "title": "Better logging in the Courier"
+    },
+    {
+      "area": "Voice",
+      "firstIn": "5.1.0-test14",
+      "id": "t-ad5e708ab1b9",
+      "look": "Update Courier on the second PC, then set up Breeze there: it finishes without \"License not synced yet\".",
+      "title": "Breeze on a second PC stops asking for a license you already accepted"
     }
   ],
-  "latestBuild": "5.1.0-test13",
+  "latestBuild": "5.1.0-test14",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
@@ -290,5 +304,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T11:39:59Z"
+  "updatedAt": "2026-12-07T11:51:12Z"
 }
