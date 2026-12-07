@@ -47,8 +47,8 @@
       "area": "Providers",
       "firstIn": "5.1.0-test1",
       "id": "t-0bc9fad3e31b",
-      "look": "Add your own: a line says where to suggest a new provider.",
-      "title": "Add your own says where to suggest a new provider"
+      "look": "Custom provider: a line says where to suggest a new provider.",
+      "title": "Custom provider says where to suggest a new provider"
     },
     {
       "area": "Local models",
@@ -356,5 +356,5 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "updatedAt": "2026-12-06T22:14:43Z"
+  "updatedAt": "2026-12-07T07:20:45Z"
 }
