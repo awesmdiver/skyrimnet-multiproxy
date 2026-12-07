@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'none'; base-uri 'none'; form-action 'none'" />
 <title>Tester page</title>
-<link rel="stylesheet" href="tester.css?v=46493b73" />
+<link rel="stylesheet" href="tester.css?v=c97dac92" />
 </head>
 <body>
 <div id="pin" class="pin">
@@ -70,7 +70,13 @@
       <div id="w-name" hidden>
         <label class="muted field-label" for="gh-first"><strong>First name</strong></label>
         <input id="gh-first" class="input field" type="text" maxlength="40" autocomplete="given-name" spellcheck="false" />
-        <label class="muted field-label" for="gh-name"><strong>GitHub name</strong></label>
+        <div class="label-row">
+          <label class="muted" for="gh-name"><strong>GitHub name</strong></label>
+          <span class="info">
+            <button id="gh-info" class="info-btn" type="button" aria-label="About the GitHub name" aria-describedby="gh-tip">i</button>
+            <span id="gh-tip" class="tip" role="tooltip">Not a login. Just type your GitHub name. GitHub opens next to send your request.</span>
+          </span>
+        </div>
         <div class="check-row">
           <input id="gh-name" class="input" type="text" maxlength="39" autocomplete="off" spellcheck="false" />
           <span id="gh-check" class="check" role="status"></span>
@@ -170,6 +176,6 @@
   <button id="send" class="btn primary" type="button">Send my results</button>
 </footer>
 
-<script src="tester.js?v=46493b73"></script>
+<script src="tester.js?v=c97dac92"></script>
 </body>
 </html>
