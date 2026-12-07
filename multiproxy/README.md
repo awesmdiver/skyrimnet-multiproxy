@@ -2,7 +2,7 @@
 
 # SkyrimNet MultiProxy
 
-> **Your game, your AI. Mix and match cloud AI and local models for SkyrimNet. Just set it up once, and it’s ready every time you play.**
+> **More ways to run, route, and watch every AI behind SkyrimNet.**
 
 ---
 

@@ -4,7 +4,7 @@
 
 ![SkyrimNet MultiProxy](assets/readme-banner.jpg)
 
-> **Your game, your AI. Mix and match cloud AI and local models for SkyrimNet. Just set it up once, and it’s ready every time you play.**
+> **More ways to run, route, and watch every AI behind SkyrimNet.**
 
 [![Donate PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/awesmdiver)
 [![Donate Venmo](https://img.shields.io/badge/Donate-Venmo-3D95CE?logo=venmo&logoColor=white)](https://www.venmo.com/u/awesmdiver)
