@@ -283,5 +283,12 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "updatedAt": "2026-12-07T11:24:44Z"
+  "testers": [
+    {
+      "id": "39nRxfNvq8",
+      "name": "remo",
+      "status": "pending"
+    }
+  ],
+  "updatedAt": "2026-12-07T11:36:19Z"
 }
