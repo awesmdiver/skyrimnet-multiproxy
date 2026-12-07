@@ -7,290 +7,115 @@
       "fixedIn": "5.1.0-test12",
       "id": "t-0f0445736c01",
       "look": "Shut a local model down: it leaves Quick Test's list.",
-      "status": "retest",
+      "status": "confirmed",
       "title": "Quick Test drops a local model that was shut down"
-    },
-    {
-      "area": "Local models",
-      "firstIn": "5.1.0-test2",
-      "id": "t-9cedd9a7ae99",
-      "look": "Settings: the stray-letters switch is there and works on a reply.",
-      "title": "A setting drops stray foreign letters from replies"
-    },
-    {
-      "area": "Local models",
-      "firstIn": "5.1.0-test2",
-      "id": "t-f6dc43453207",
-      "look": "A local model with too little room: a one-line warning says so.",
-      "title": "Local models warn when SkyrimNet's prompts outgrow their room"
-    },
-    {
-      "area": "Overview and devices",
-      "firstIn": "5.1.0-test2",
-      "id": "t-a6f3fec7872d",
-      "look": "Close MultiProxy: the box reads with Gemini's words.",
-      "title": "The MultiProxy isn't running box gets Gemini's words and layout"
-    },
-    {
-      "area": "Local models",
-      "firstIn": "5.1.0-test2",
-      "id": "t-386ef601c801",
-      "look": "A new local model starts with enough room for a crowd.",
-      "title": "Local models start with room for a busy tavern"
-    },
-    {
-      "area": "Local models",
-      "firstIn": "5.1.0-test2",
-      "id": "t-12c19b40e985",
-      "look": "The suggested room leaves the game its share; the warning is one line.",
-      "title": "Suggested room fits beside the game, and the warning fits one line"
-    },
-    {
-      "area": "Overview and devices",
-      "firstIn": "5.1.0-test2",
-      "id": "t-d4f73999b2bb",
-      "look": "Each machine shows one Updates available button.",
-      "title": "One Updates available button per machine"
-    },
-    {
-      "area": "Local models",
-      "firstIn": "5.1.0-test2",
-      "id": "t-e25787a545d6",
-      "look": "Same as above, for the starting room.",
-      "title": "The starting room also leaves the game its share"
-    },
-    {
-      "area": "Quick Test",
-      "firstIn": "5.1.0-test3",
-      "id": "t-4a02ac222831",
-      "look": "Quick Test: each test has its own page; on Try a provider, Ready-made and Recent lines both start at -- Select --.",
-      "status": "working",
-      "title": "Quick Test: each test gets its own page, with two scenario lists"
     },
     {
       "area": "Quick Test",
       "firstIn": "5.1.0-test3",
       "id": "t-74a494e18747",
-      "look": "Quick decision looks like Try a provider, Tests line under the pickers.",
+      "look": "Quick decision looks like Try a provider, with the Tests line under the pickers.",
       "title": "Quick decision page matches Try a provider"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-6531aec58bba",
-      "look": "Make a voice while the card is busy: it waits, then finishes.",
+      "look": "Make a voice with the game running. It waits if the card is busy, then finishes.",
       "title": "Ready voices waits while the graphics card is busy"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-db55effd2bfb",
-      "look": "Voice tab: turn on Automatic voices; nearby NPCs get a voice in the background.",
+      "look": "Voice tab: turn on Automatic voices and play. Nearby NPCs get their own voices.",
       "title": "Automatic voices: NPCs near you get voices of their own"
     },
     {
       "area": "Providers",
       "firstIn": "5.1.0-test4",
       "id": "t-90f7c66363ac",
-      "look": "Providers: add the Breeze key and press Check; it says whether it works.",
+      "look": "Providers: add your Breeze cloud key and press Check. It says if the key works.",
       "title": "Breeze (cloud) is a provider you set up once and check"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-880aa256dac5",
-      "look": "NPC voices: Custom voice; write details for one NPC, hear takes, keep one.",
+      "look": "NPC voices, Custom voice: describe an NPC’s voice, listen to takes, keep one.",
       "title": "Custom voice: write the details for one NPC, listen to takes, keep one"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-51e57d4c4c17",
-      "look": "A custom voice starts from the NPC's own biography.",
+      "look": "Start a Custom voice. The details come from the NPC’s biography.",
       "title": "NPC voices read the biography from SkyrimNet"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-84277a33941f",
-      "look": "Automatic voices can use Cloud voice without burning through the free plan.",
+      "look": "Play with Automatic voices on Cloud voice. Your free plan isn’t used up fast.",
       "title": "Automatic voices through Cloud voice, kind to the free plan"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-e7cbc722e7e2",
-      "look": "Game voices: open a voice and see which NPCs use it.",
+      "look": "Game voices: open a voice. It lists the NPCs using it.",
       "title": "Game voices: who uses each one"
     },
     {
       "area": "Voices",
       "firstIn": "5.1.0-test4",
       "id": "t-0c7cf58f3d0e",
-      "look": "Voices has a By game voice tab listing the game's voices.",
+      "look": "Voices: the By game voice tab lists the game’s voices.",
       "title": "Game voices: read the voice from SkyrimNet, and a By game voice tab"
     },
     {
       "area": "Providers",
       "firstIn": "5.1.0-test7",
       "id": "t-981a759f6f78",
-      "look": "Providers > Breeze: Check key works.",
+      "look": "Providers, Breeze: press Check key. It says if the key works.",
       "title": "Providers: Breeze gets a Check key button back"
     },
     {
       "area": "Quick Test",
       "firstIn": "5.1.0-test7",
       "id": "t-5560f5259ac2",
-      "look": "Tick a new mood, press Speak changes: it shows busy, then a player or a reason.",
+      "look": "Quick Test, What the voice hears: tick a mood, press Speak changes. You hear the line again.",
       "status": "working",
       "title": "Quick Test: Speak changes always shows it is working"
-    },
-    {
-      "area": "Quick Test",
-      "firstIn": "5.1.0-test8",
-      "id": "t-71bf8d3762c3",
-      "look": "Start with the voice off, open Quick Test on a reply, start the voice, and watch the warning go by itself.",
-      "title": "Quick Test: \"Voice not running\" clears by itself when the voice comes up"
-    },
-    {
-      "area": "Overview and devices",
-      "firstIn": "5.1.0-test8",
-      "id": "t-03a24aebe726",
-      "look": "Start and stop the voice on another device, then read courier.log for the new lines.",
-      "title": "The Courier log says when the voice, decisions and models start, stop or fail"
-    },
-    {
-      "area": "Overview and devices",
-      "firstIn": "5.1.0-test8",
-      "id": "t-4d1eeb57b42d",
-      "look": "Restart a device while its voice is set to start by itself; it should come up within a couple of minutes.",
-      "title": "A voice or decision model that fails to start by itself on another device tries again"
-    },
-    {
-      "area": "Testing",
-      "firstIn": "5.1.0-test12",
-      "id": "t-08f8f796ca03",
-      "look": "Click it and send the request; after Sync and Publish the header shows waiting, and after Welcome them the greeting and Review build.",
-      "title": "Become a beta tester link with a hello"
     },
     {
       "area": "Providers",
       "firstIn": "5.1.0-test12",
       "id": "t-b4cbe273d02e",
-      "look": "On the Providers tab: Dialogue, Voice and Decisions; Not set up hides what you have signed in to; Custom provider is in the header.",
+      "look": "Providers are grouped as Dialogue, Voice and Decisions, with a Not set up view.",
+      "status": "working",
       "title": "Provider pills grouped by task, with a Not set up view"
     },
     {
-      "area": "Quick Test",
-      "firstIn": "5.1.0-test12",
-      "id": "t-1fbd71f13e28",
-      "look": "Download two or three local models, run one: Quick Test offers only the running one.",
-      "title": "Quick Test leaves out local models that are not running"
-    },
-    {
-      "area": "Decisions",
-      "firstIn": "5.1.0-test12",
-      "id": "t-b3d448fae80e",
-      "look": "With a Qwen Cloud key saved, put it first under Who answers decisions and try a decision in Quick Test.",
-      "title": "Qwen Cloud answers quick decisions"
-    },
-    {
-      "area": "Local device",
+      "area": "Overview and devices",
       "firstIn": "5.1.0-test12",
       "id": "t-1b74cdbb81d7",
-      "look": "On Local device: tick an app, start and quit Skyrim; it closes and comes back. Hide an app, restart MultiProxy, it stays hidden.",
+      "look": "Local device: tick an app, then start and quit Skyrim. It closes and comes back.",
       "title": "Free memory while you play (experimental)"
-    },
-    {
-      "area": "Decisions",
-      "firstIn": "5.1.0-test12",
-      "id": "t-28e0bd976b1a",
-      "look": "Only your services show; Add one on the Providers page opens the Decisions group.",
-      "title": "Who answers decisions lists only what is set up"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test12",
-      "id": "t-fede1dfa57cb",
-      "look": "Update with the dashboard already open: you end up with one dashboard window, not two.",
-      "title": "An update no longer opens a second dashboard window"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test12",
-      "id": "t-fa31584db371",
-      "look": "Settings → Beta testing: switch it off and the tester link at the top goes; switch it on and it returns. Copy gives your tester ID.",
-      "title": "Settings: a Beta testing card to opt out, opt back in and copy your tester ID"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test12",
-      "id": "t-547c48c7252e",
-      "look": "After updating, check your presets, options and ticked apps are all still as you left them.",
-      "title": "Your settings are now in one file"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test12",
-      "id": "t-b640081cef5b",
-      "look": "Scroll any long page (Settings, Help, Local device): the top stays, and side menus and jump links land below it.",
-      "title": "The name, links and tabs stay at the top while a page scrolls"
     },
     {
       "area": "General",
       "firstIn": "5.1.0-test12",
       "id": "t-7299cde4a491",
-      "look": "Open Quick Switch with a model chosen: the task rows show, not \"Reading your choices...\". The Routing tab loads too.",
+      "look": "Quick Switch and the Routing tab load your choices.",
       "title": "Quick Switch and the Routing map load again"
-    },
-    {
-      "area": "Voice",
-      "firstIn": "5.1.0-test13",
-      "id": "t-a03bafbd15c3",
-      "look": "With this PC’s Breeze on anything but Standard, set up Breeze on a second PC: it downloads, with no Courier mismatch warning.",
-      "title": "A second PC can set up Breeze whichever way this PC runs it"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test13",
-      "id": "t-30dd2745b0e3",
-      "look": "Update the model engine or set it up fresh: local models still load and answer, quick decisions still work, and your engine settings are as you left them.",
-      "title": "New setups get a current llama.cpp"
-    },
-    {
-      "area": "Voice",
-      "firstIn": "5.1.0-test13",
-      "id": "t-92d01b501b89",
-      "look": "With a second PC on an older Courier, set up a voice there: the warning has a link that lands on Update Courier.",
-      "title": "A Courier update warning takes you to where you can update it"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test13",
-      "id": "t-665bcd1dfda7",
-      "look": "With a second PC paired, Get log: the zip holds a courier-<PC name>.log for it, and a PC that is off is named as not included.",
-      "title": "Get log also brings the logs from your other devices"
     },
     {
       "area": "Local models",
       "firstIn": "5.1.0-test13",
       "id": "t-6aaf3a4f9d88",
-      "look": "After Update llama.cpp, start a model: Settings in use shows your own settings, not basic ones.",
+      "look": "Update llama.cpp, then start a model. Settings in use still shows yours.",
       "title": "Your engine settings still apply after Update llama.cpp"
-    },
-    {
-      "area": "General",
-      "firstIn": "5.1.0-test14",
-      "id": "t-0e259cab474b",
-      "look": "Set up a voice on a second PC, then Get log: its Courier log says what was asked, which files came and how it ended.",
-      "title": "Better logging in the Courier"
-    },
-    {
-      "area": "Voice",
-      "firstIn": "5.1.0-test14",
-      "id": "t-ad5e708ab1b9",
-      "look": "Update Courier on the second PC, then set up Breeze there: it finishes without \"License not synced yet\".",
-      "title": "Breeze on a second PC stops asking for a license you already accepted"
     }
   ],
   "latestBuild": "5.1.0-test14",
@@ -304,5 +129,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T11:55:13Z"
+  "updatedAt": "2026-12-07T19:04:39Z"
 }
