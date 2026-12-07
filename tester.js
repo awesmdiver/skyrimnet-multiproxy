@@ -1331,6 +1331,9 @@
     $("join-link").hidden = !joinOffered(idFromHash(root.location.hash), data.testers, hasSentJoin());
     $("join-done").addEventListener("click", function () { store.set(noteKey(), "done"); showJoinNote(); });
     $("gh-name").addEventListener("input", onNameInput);
+    // The tip shows on hover and focus (CSS). Some phones don't focus a button on tap, so do it here; Escape closes it.
+    $("gh-info").addEventListener("click", function () { $("gh-info").focus(); });
+    $("gh-info").addEventListener("keydown", function (e) { if (e.key === "Escape") $("gh-info").blur(); });
     // The link opens GitHub in a new tab; this page moves on to the list so it is waiting when they tab back.
     $("join-send").addEventListener("click", function (e) {
       if ($("join-send").getAttribute("aria-disabled") === "true" || !$("join-send").getAttribute("href")) { e.preventDefault(); return; }
