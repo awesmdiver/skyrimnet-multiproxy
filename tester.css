@@ -30,6 +30,14 @@ main { max-width:900px; margin:0 auto; padding:16px 18px; }
 
 .top, .banner { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 18px; }
 .top { background:var(--surface); border-bottom:1px solid var(--border); }
+.pages { display:flex; gap:6px; flex:none; }
+.top .btn { white-space:nowrap; flex:none; }
+.btn.theme { min-width:34px; text-align:center; font-size:16px; line-height:1.2; padding-left:8px; padding-right:8px; }
+/* One row: the title and the search box give way before anything wraps. Narrower windows wrap as usual. */
+@media (min-width:880px) {
+  .top { flex-wrap:nowrap; }
+  .top h1 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+}
 .banner { background:var(--banner); border-bottom:1px solid var(--border); }
 .build-field { font-size:13px; color:var(--muted); }
 /* A build known from the link: plain text, with the input's border space (transparent) so the line keeps its height. */
@@ -46,7 +54,7 @@ main { max-width:900px; margin:0 auto; padding:16px 18px; }
 .btn.ghost { background:transparent; }
 .btn.warn-btn { color:var(--warn); background:var(--warn-bg); border-color:var(--warn); margin-top:6px; }
 .input { font:inherit; font-size:13px; color:var(--text); background:var(--input); border:1px solid var(--border); border-radius:7px; padding:6px 10px; }
-.input.search { width:220px; max-width:100%; }
+.input.search { width:100%; }
 textarea.input { width:100%; resize:vertical; display:block; }
 :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 
@@ -59,7 +67,7 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 18px; background:var(--bg); border-bottom:1px solid var(--border); }
 .filters > .chips { min-width:0; }
 .chips { display:flex; gap:6px; flex-wrap:wrap; flex:1 1 auto; justify-content:center; }
-.searchbox { display:flex; align-items:center; }
+.searchbox { display:flex; align-items:center; flex:1000 1 0; min-width:70px; max-width:220px; }
 .chip { font:inherit; font-size:12.5px; font-weight:600; padding:3px 11px; border-radius:999px; border:1px solid var(--border);
   background:var(--surface-2); color:var(--muted); cursor:pointer; }
 .chip.on { background:var(--accent); border-color:var(--accent); color:var(--accent-text); }
@@ -102,6 +110,11 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .seg-off[aria-pressed="true"] { background:var(--warn-bg); color:var(--warn); border-color:var(--warn); }
 .seg-opt:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 
+/* One status line per build group, with its items indented under it. */
+.status-line { padding:10px 16px 8px; border-top:1px solid var(--border); font-size:13px; font-weight:700; color:var(--muted); }
+.status-working .sub-dot { background:var(--warn); } .status-retest .sub-dot { background:var(--accent); } .status-confirmed .sub-dot { background:var(--ok); }
+.status-line ~ .item { padding-left:32px; }
+
 /* Room under the last card so its header can reach the pinned block; tester.js adds .room only when the page scrolls. 150px stays under the pinned block + page padding on any window. */
 /* The Submitted card: a dot and the answer, plain; Undo per item. */
 .sub-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); vertical-align:middle; }
@@ -134,7 +147,7 @@ textarea.input { width:100%; resize:vertical; display:block; }
 @media (max-height:500px) {
   :root { --top-h:44px; }
   .pin { display:contents; }
-  .pin .top { position:sticky; top:0; z-index:21; height:var(--top-h); padding-top:0; padding-bottom:0; flex-wrap:nowrap; }
+  .pin .top { position:sticky; top:0; z-index:21; height:var(--top-h); padding-top:0; padding-bottom:0; flex-wrap:nowrap; overflow-x:auto; }
   .searchbox { order:0; flex:0 1 150px; min-width:0; }
   .pin .filters { position:sticky; top:var(--top-h); z-index:20; padding-top:4px; padding-bottom:4px; }
 }
