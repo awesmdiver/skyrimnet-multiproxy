@@ -1,12 +1,13 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test9",
+  "downloadUrl": "",
   "items": [
     {
       "area": "Quick Test",
       "firstIn": "5.1.0-test1",
+      "fixedIn": "5.1.0-test11",
       "id": "t-0f0445736c01",
       "look": "Shut a local model down: it leaves Quick Test's list.",
-      "status": "working",
+      "status": "retest",
       "title": "Quick Test drops a local model that was shut down"
     },
     {
@@ -164,11 +165,81 @@
       "id": "t-4d1eeb57b42d",
       "look": "Restart a device while its voice is set to start by itself; it should come up within a couple of minutes.",
       "title": "A voice or decision model that fails to start by itself on another device tries again"
+    },
+    {
+      "area": "Testing",
+      "firstIn": "5.1.0-test11",
+      "id": "t-08f8f796ca03",
+      "look": "Click it and send the request; after Sync and Publish the header shows waiting, and after Welcome them the greeting and Review build.",
+      "title": "Become a beta tester link with a hello"
+    },
+    {
+      "area": "Providers",
+      "firstIn": "5.1.0-test11",
+      "id": "t-b4cbe273d02e",
+      "look": "On the Providers tab: Dialogue, Voice and Decisions; Not set up hides what you have signed in to; Custom provider is in the header.",
+      "title": "Provider pills grouped by task, with a Not set up view"
+    },
+    {
+      "area": "Quick Test",
+      "firstIn": "5.1.0-test11",
+      "id": "t-1fbd71f13e28",
+      "look": "Download two or three local models, run one: Quick Test offers only the running one.",
+      "title": "Quick Test leaves out local models that are not running"
+    },
+    {
+      "area": "Decisions",
+      "firstIn": "5.1.0-test11",
+      "id": "t-b3d448fae80e",
+      "look": "With a Qwen Cloud key saved, put it first under Who answers decisions and try a decision in Quick Test.",
+      "title": "Qwen Cloud answers quick decisions"
+    },
+    {
+      "area": "Local device",
+      "firstIn": "5.1.0-test11",
+      "id": "t-1b74cdbb81d7",
+      "look": "On Local device: tick an app, start and quit Skyrim; it closes and comes back. Hide an app, restart MultiProxy, it stays hidden.",
+      "title": "Free memory while you play (experimental)"
+    },
+    {
+      "area": "Decisions",
+      "firstIn": "5.1.0-test11",
+      "id": "t-28e0bd976b1a",
+      "look": "Only your services show; Add one on the Providers page opens the Decisions group.",
+      "title": "Who answers decisions lists only what is set up"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test11",
+      "id": "t-fede1dfa57cb",
+      "look": "Update with the dashboard already open: you end up with one dashboard window, not two.",
+      "title": "An update no longer opens a second dashboard window"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test11",
+      "id": "t-fa31584db371",
+      "look": "Settings → Beta testing: switch it off and the tester link at the top goes; switch it on and it returns. Copy gives your tester ID.",
+      "title": "Settings: a Beta testing card to opt out, opt back in and copy your tester ID"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test11",
+      "id": "t-547c48c7252e",
+      "look": "After updating, check your presets, options and ticked apps are all still as you left them.",
+      "title": "Your settings are now in one file"
+    },
+    {
+      "area": "General",
+      "firstIn": "5.1.0-test11",
+      "id": "t-b640081cef5b",
+      "look": "Scroll any long page (Settings, Help, Local device): the top stays, and side menus and jump links land below it.",
+      "title": "The name, links and tabs stay at the top while a page scrolls"
     }
   ],
-  "latestBuild": "5.1.0-test9",
+  "latestBuild": "5.1.0-test11",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "updatedAt": "2026-12-07T09:47:13Z"
+  "updatedAt": "2026-12-07T10:16:03Z"
 }
