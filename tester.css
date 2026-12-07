@@ -33,11 +33,8 @@ main { max-width:900px; margin:0 auto; padding:16px 18px; }
 .pages { display:flex; gap:6px; flex:none; }
 .top .btn { white-space:nowrap; flex:none; }
 .btn.theme { min-width:34px; text-align:center; font-size:16px; line-height:1.2; padding-left:8px; padding-right:8px; }
-/* One row: the title and the search box give way before anything wraps. Narrower windows wrap as usual. */
-@media (min-width:880px) {
-  .top { flex-wrap:nowrap; }
-  .top h1 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-}
+/* The title is never cut off and the search box never gets narrower than its placeholder: the header wraps instead. */
+.top h1 { flex:none; max-width:100%; }
 .banner { background:var(--banner); border-bottom:1px solid var(--border); }
 .build-field { font-size:13px; color:var(--muted); }
 /* A build known from the link: plain text, with the input's border space (transparent) so the line keeps its height. */
@@ -67,7 +64,7 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 18px; background:var(--bg); border-bottom:1px solid var(--border); }
 .filters > .chips { min-width:0; }
 .chips { display:flex; gap:6px; flex-wrap:wrap; flex:1 1 auto; justify-content:center; }
-.searchbox { display:flex; align-items:center; flex:1000 1 0; min-width:70px; max-width:220px; }
+.searchbox { display:flex; align-items:center; flex:1000 1 0; min-width:130px; max-width:220px; }
 .chip { font:inherit; font-size:12.5px; font-weight:600; padding:3px 11px; border-radius:999px; border:1px solid var(--border);
   background:var(--surface-2); color:var(--muted); cursor:pointer; }
 .chip.on { background:var(--accent); border-color:var(--accent); color:var(--accent-text); }
@@ -148,7 +145,8 @@ textarea.input { width:100%; resize:vertical; display:block; }
   :root { --top-h:44px; }
   .pin { display:contents; }
   .pin .top { position:sticky; top:0; z-index:21; height:var(--top-h); padding-top:0; padding-bottom:0; flex-wrap:nowrap; overflow-x:auto; }
-  .searchbox { order:0; flex:0 1 150px; min-width:0; }
+  .searchbox { order:0; flex:0 0 150px; }
+  .pin .top h1 { max-width:none; white-space:nowrap; }
   .pin .filters { position:sticky; top:var(--top-h); z-index:20; padding-top:4px; padding-bottom:4px; }
 }
 h2:focus { outline:none; }
