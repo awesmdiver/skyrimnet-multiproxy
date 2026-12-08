@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'none'; base-uri 'none'; form-action 'none'" />
 <title>Tester page</title>
-<link rel="stylesheet" href="tester.css?v=72e0beb9" />
+<link rel="stylesheet" href="tester.css?v=564e6099" />
 </head>
 <body>
 <div id="pin" class="pin">
@@ -52,12 +52,17 @@
   <div id="view-welcome" hidden>
     <div class="card welcome">
       <div id="w-ask">
-        <h2 id="welcome-title" tabindex="-1">Thanks for helping test <span id="w-product">this project</span>!</h2>
-        <div class="muted w-sub">Your feedback helps catch bugs before release. Let's get you set up.</div>
+        <h2 id="welcome-title" tabindex="-1">Welcome to the <span id="w-product">this project</span> beta!</h2>
+        <div class="muted w-sub">Thanks for helping test <span id="w-long">this project</span>—your feedback directly shapes how it runs before release. Confirm your details below to get started.</div>
+        <label class="muted field-label" for="w-first"><strong>First name</strong></label>
+        <input id="w-first" class="input field" type="text" maxlength="40" autocomplete="given-name" spellcheck="false" placeholder="Your first name" />
+        <label class="muted field-label" for="w-discord"><strong>Discord handle</strong></label>
+        <input id="w-discord" class="input field" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Your Discord handle or ID" />
         <div class="code-row">
           <label class="muted" for="join-code">Invite code <span class="tiny">(optional)</span></label>
           <input id="join-code" class="input code" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Leave blank if you don't have one" />
         </div>
+        <div id="w-err" class="w-err" role="alert"></div>
         <div class="w-q"><strong>Do you have a GitHub account?</strong></div>
         <div class="muted">It's the best way to send your results.</div>
         <div class="actions">
@@ -69,21 +74,17 @@
       </div>
 
       <div id="w-name" hidden>
-        <label class="muted field-label" for="gh-first"><strong>First name</strong></label>
-        <input id="gh-first" class="input field" type="text" maxlength="40" autocomplete="given-name" spellcheck="false" />
         <div class="label-row">
           <label class="muted" for="gh-name"><strong>GitHub name</strong></label>
           <span class="info">
             <button id="gh-info" class="info-btn" type="button" aria-label="About the GitHub name" aria-describedby="gh-tip">i</button>
-            <span id="gh-tip" class="tip" role="tooltip">Not a login. Just type your GitHub name. GitHub opens next to send your request.</span>
+            <span id="gh-tip" class="tip" role="tooltip">Not a password—just your GitHub username. GitHub opens next to send your join request.</span>
           </span>
         </div>
         <div class="check-row">
           <input id="gh-name" class="input" type="text" maxlength="39" autocomplete="off" spellcheck="false" />
           <span id="gh-check" class="check" role="status"></span>
         </div>
-        <label class="muted field-label" for="gh-discord"><strong>Discord handle</strong> <span class="tiny">(optional)</span></label>
-        <input id="gh-discord" class="input field" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="@yourname" />
         <div class="actions after-fields">
           <a id="join-send" class="btn primary" target="_blank" rel="noopener noreferrer" aria-disabled="true">Send join request ↗</a>
           <button id="w-skip2" class="btn" type="button">Skip for now</button>
@@ -102,15 +103,11 @@
         <div class="step">
           <b class="step-n">2.</b>
           <button id="w-created" class="btn" type="button">I've created my account</button>
-          <span class="tiny">Come back here when you're done.</span>
+          <span class="tiny">Return here once your GitHub account is ready.</span>
         </div>
         <hr class="divider" />
         <div class="muted"><strong>Prefer Discord?</strong> Send your results there instead.</div>
-        <label class="muted field-label" for="d-first"><strong>First name</strong></label>
-        <input id="d-first" class="input field" type="text" maxlength="40" autocomplete="given-name" spellcheck="false" />
-        <label class="muted field-label" for="d-handle"><strong>Discord handle</strong></label>
-        <input id="d-handle" class="input field" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="@yourname" />
-        <div class="d-copy after-fields"><button id="copy-join" class="btn" type="button" disabled>Copy my join message</button><span id="copied-join" class="tiny" role="status"></span></div>
+        <div class="d-copy after-fields"><button id="copy-join" class="btn" type="button">Copy my join message</button><span id="copied-join" class="tiny" role="status"></span></div>
         <div id="discord-line" class="discord-line muted"></div>
         <div class="actions d-sent">
           <button id="w-sent" class="btn primary away" type="button" tabindex="-1">I've sent it</button>
@@ -183,7 +180,7 @@
   <button id="send" class="btn primary" type="button">Send my results</button>
 </footer>
 
-<script src="note.js?v=72e0beb9"></script>
-<script src="tester.js?v=72e0beb9"></script>
+<script src="note.js?v=564e6099"></script>
+<script src="tester.js?v=564e6099"></script>
 </body>
 </html>
