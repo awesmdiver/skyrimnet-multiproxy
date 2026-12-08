@@ -91,7 +91,8 @@
       "change": "changed",
       "firstIn": "5.1.0-test16",
       "id": "t-48adbc612323",
-      "look": "On Overview, turn off something a device runs (such as the decision model). Its Running here icon should turn amber. Hover it to see why and press Start. Also stop the decision model on a device: the green count there should go down.",
+      "look": "On Overview, stop the decision model on a device. Its Running here icon should turn amber and its count should go down. Hover the icon to see why, then press Start.",
+      "status": "resolved",
       "title": "Device warnings in the Running here pop-over"
     },
     {
@@ -101,14 +102,6 @@
       "id": "t-226547b412a9",
       "look": "Near NPCs with standard game voices, turn on Automatic voices. Wait for Ready, then talk to one — they should use the new voice. NPCs with their own voice should not be listed.",
       "title": "Automatic voices for ordinary NPCs"
-    },
-    {
-      "area": "Voices",
-      "change": "changed",
-      "firstIn": "5.1.0-test16",
-      "id": "t-ab1455e3367d",
-      "look": "On the Voice tab, press Ranges, change a distance, and close the pop-up. You should stay on the Voice tab.",
-      "title": "Ranges stays on the Voice tab"
     },
     {
       "area": "Voices",
@@ -221,15 +214,8 @@
       "firstIn": "5.1.0-test18",
       "id": "t-abe53986e5bf",
       "look": "For other devices, press Update Courier in Overview first. Then on Voice, open a device with a voice already installed, press + Add your own model, and pick a matching .gguf file (for example, a Breeze file for Breeze). It should appear under How it should sound and speak once you choose it.",
+      "status": "working",
       "title": "Add your own voice model"
-    },
-    {
-      "area": "Voice",
-      "change": "changed",
-      "firstIn": "5.1.0-test18",
-      "id": "t-f76c192c539d",
-      "look": "On Voice, open a second device and change its voice or size. Your NPCs should keep speaking from the same device until you press Make primary.",
-      "title": "Every voice device has its own row"
     },
     {
       "area": "Settings",
@@ -246,14 +232,6 @@
       "id": "t-e3354311908a",
       "look": "Close a few \"How do I set this up?\" or \"Advanced\" sections, then restart MultiProxy. They should still be closed.",
       "title": "Sections stay closed after restart"
-    },
-    {
-      "area": "Routing",
-      "change": "bug",
-      "firstIn": "5.1.0-test18",
-      "id": "t-38c49310a60b",
-      "look": "On Routing, add a backup without saving. Its card should say \"Not saved yet\", Save should stay in view, and leaving the page should ask first.",
-      "title": "Unsaved backups warn you"
     },
     {
       "area": "Voice",
@@ -301,6 +279,31 @@
       "firstIn": "5.1.0-test18",
       "id": "t-4ae1d36229b4",
       "look": "With a voice on a second device, open Models and pick that device. The voice should be listed with Used by Voice and Shut down.",
+      "status": "working",
+      "title": "Models shows a device's voice"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test18",
+      "id": "t-134bc7e12c71",
+      "look": "",
+      "status": "working",
+      "title": "Device warnings in the Running here pop-over"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test18",
+      "id": "t-d63dc1729147",
+      "look": "",
+      "status": "working",
+      "title": "Add your own voice model"
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test18",
+      "id": "t-6c9f0ad0db55",
+      "look": "",
+      "status": "working",
       "title": "Models shows a device's voice"
     }
   ],
@@ -322,5 +325,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T19:13:28Z"
+  "updatedAt": "2026-12-08T19:56:41Z"
 }
