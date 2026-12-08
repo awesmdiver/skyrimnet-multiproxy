@@ -12,14 +12,6 @@
       "title": "Quick Test drops a local model that was shut down"
     },
     {
-      "area": "Voices",
-      "change": "changed",
-      "firstIn": "5.1.0-test4",
-      "id": "t-51e57d4c4c17",
-      "look": "NPC voices, Custom voice: pick an NPC and press Write from bio. The box fills in from their SkyrimNet biography.",
-      "title": "Write a Custom voice from the NPC's biography"
-    },
-    {
       "area": "Providers",
       "change": "ui",
       "firstIn": "5.1.0-test12",
@@ -30,22 +22,6 @@
       "title": "Providers are sorted by what they do"
     },
     {
-      "area": "General",
-      "change": "changed",
-      "firstIn": "5.1.0-test16",
-      "id": "t-c88aba4723a9",
-      "look": "With a second PC, open Settings, turn on only Start other devices' models myself, and restart both. This PC's models should start; the other PC's should wait for Start.",
-      "title": "Separate start switches for this PC and other devices"
-    },
-    {
-      "area": "Overview and devices",
-      "change": "bug",
-      "firstIn": "5.1.0-test16",
-      "id": "t-9459f61b785e",
-      "look": "On Overview, press Update all on a device with both a Courier and a Claude update. Both should end with Updated.",
-      "title": "Update all updates everything on a device"
-    },
-    {
       "area": "Overview and devices",
       "change": "changed",
       "firstIn": "5.1.0-test16",
@@ -54,46 +30,6 @@
       "look": "On Overview, stop the decision model on a device. Its Running here icon should turn amber and its count should go down. Hover the icon to see why, then press Start.",
       "status": "retest",
       "title": "Device warnings in the Running here pop-over"
-    },
-    {
-      "area": "Voices",
-      "change": "bug",
-      "firstIn": "5.1.0-test16",
-      "id": "t-226547b412a9",
-      "look": "Near NPCs with standard game voices, turn on Automatic voices. Wait for Ready, then talk to one — they should use the new voice. NPCs with their own voice should not be listed.",
-      "title": "Automatic voices for ordinary NPCs"
-    },
-    {
-      "area": "Voices",
-      "change": "changed",
-      "firstIn": "5.1.0-test16",
-      "id": "t-fdf6f10f57e7",
-      "look": "With Cloud voice chosen, open Custom voice on the Voice tab and press Make a voice. Press Write from bio — it fills the box or says there is no bio. Hear takes and save one.",
-      "title": "Custom voice with Cloud voice"
-    },
-    {
-      "area": "Voices",
-      "change": "new",
-      "firstIn": "5.1.0-test16",
-      "id": "t-fbdd85cb7f0b",
-      "look": "Once a voice is made, open Voices made. Press Exclude — the NPC speaks with their original voice again. Press Include again — the new voice comes back. Press Delete — it asks first.",
-      "title": "Exclude, restore, and delete in Voices made"
-    },
-    {
-      "area": "Voices",
-      "change": "changed",
-      "firstIn": "5.1.0-test16",
-      "id": "t-088ad89bf45d",
-      "look": "With Automatic voices on, start a conversation or fight. No new voice should start, and you should see \"Waiting for a quiet moment.\" It carries on once things go quiet.",
-      "title": "Automatic voices waits during talks and fights"
-    },
-    {
-      "area": "Voices",
-      "change": "bug",
-      "firstIn": "5.1.0-test16",
-      "id": "t-34f5875deb54",
-      "look": "With Streaming voice on, talk to someone while a new voice reads \"Designing...\" Their reply should be spoken without a long wait, and the new voice gets made later.",
-      "title": "Talking interrupts a voice being made (Streaming voice)"
     },
     {
       "area": "Voice",
@@ -245,5 +181,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T22:06:37Z"
+  "updatedAt": "2026-12-08T22:16:31Z"
 }
