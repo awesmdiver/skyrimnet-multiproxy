@@ -285,17 +285,9 @@
     {
       "area": "Other",
       "firstIn": "5.1.0-test18",
-      "id": "t-134bc7e12c71",
-      "look": "",
-      "status": "working",
-      "title": "Device warnings in the Running here pop-over"
-    },
-    {
-      "area": "Other",
-      "firstIn": "5.1.0-test18",
       "id": "t-d63dc1729147",
       "look": "",
-      "status": "working",
+      "status": "resolved",
       "title": "Add your own voice model"
     },
     {
@@ -325,5 +317,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T19:56:41Z"
+  "updatedAt": "2026-12-08T20:01:28Z"
 }
