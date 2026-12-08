@@ -80,9 +80,15 @@ textarea.input { width:100%; resize:vertical; display:block; }
 /* The line under the chips to the "Mark what works" text: about a third of the old gap (30px desktop, 26px phone). The gap below the text is untouched. */
 #has-items > p.muted:first-child { margin-top:-6px; }
 /* The note to testers: only what was typed. */
-.tnote { border-left:3px solid var(--accent); overflow-wrap:anywhere; }
-.tnote > :first-child { margin-top:0; }
-.tnote > :last-child { margin-bottom:0; }
+.tnote { position:relative; border-left:3px solid var(--accent); overflow-wrap:anywhere; }
+.tnote-body > :first-child { margin-top:0; padding-right:34px; }
+.tnote-body > :last-child { margin-bottom:0; }
+/* Same arrow as the cards below: right when folded, down when open. It stays put in both states. */
+.tnote-head { display:block; padding-right:34px; }
+.tnote-toggle { position:absolute; top:11px; right:9px; width:28px; height:28px; font:inherit; font-size:13px; color:var(--dim);
+  background:transparent; border:0; border-radius:6px; padding:0; cursor:pointer; transition:transform .12s; }
+.tnote-toggle[aria-expanded="true"] { transform:rotate(90deg); }
+.tnote-toggle:hover { color:var(--text); }
 .tnote p, .tnote ul, .tnote ol { margin:8px 0; }
 .tnote ul, .tnote ol { padding-left:20px; }
 .tnote li > ul, .tnote li > ol { margin:2px 0; }
