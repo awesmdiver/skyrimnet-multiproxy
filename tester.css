@@ -186,7 +186,9 @@ h2:focus { outline:none; }
 .welcome h2 { margin:0; }
 .w-sub { margin-top:3px; font-size:13px; }
 .code-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; }
-.w-q { margin-top:14px; }
+/* Its space is always there, so the buttons never move when it fills in. */
+.w-err { color:var(--warn); font-size:13px; line-height:20px; min-height:20px; margin-top:6px; }
+.w-q { margin-top:8px; }
 .check-row .input { width:19em; max-width:100%; }
 /* Sign-up fields: one under the other, the same width as the GitHub name box. */
 .field-label { display:block; margin:10px 0 4px; }
@@ -198,7 +200,7 @@ h2:focus { outline:none; }
   color:var(--muted); font:italic 700 11px/15px Georgia,serif; cursor:help; }
 .info-btn:hover { color:var(--text); border-color:var(--accent); }
 /* The padding under the bubble joins it to the icon, so the pointer can move onto the text without it closing. */
-.tip { position:absolute; left:0; bottom:100%; z-index:5; width:max-content; max-width:min(100%, 21em); visibility:hidden;
+.tip { position:absolute; left:0; bottom:100%; z-index:25; width:max-content; max-width:min(100%, 21em); visibility:hidden;
   background:var(--surface-2); color:var(--text); border:1px solid var(--accent); border-radius:8px; padding:8px 11px; font-size:13px; }
 .tip::after { content:""; position:absolute; left:0; right:0; top:100%; height:6px; }
 .info:hover .tip, .info:focus-within .tip { visibility:visible; }
@@ -223,4 +225,4 @@ h2:focus { outline:none; }
 .check.warn { color:var(--warn); }
 .quiet { background:var(--banner); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font-size:13px; color:var(--muted); margin-bottom:12px; }
 .input { min-width:0; }
-@media (max-width:640px) { .build-field { flex-basis:100%; } .bar { flex-wrap:wrap; } .check-row { min-height:64px; } }
+@media (max-width:640px) { .build-field { flex-basis:100%; } .bar { flex-wrap:wrap; } .check-row { min-height:64px; } .w-err { min-height:40px; } }
