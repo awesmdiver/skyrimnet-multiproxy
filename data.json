@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test17",
   "items": [
     {
       "area": "Quick Test",
@@ -46,6 +46,15 @@
       "title": "Free memory while you play"
     },
     {
+      "area": "Other",
+      "firstIn": "5.1.0-test14",
+      "fixedIn": "5.1.0-test16",
+      "id": "t-f33482c8acbd",
+      "look": "",
+      "status": "retest",
+      "title": "Overview Page little green counter with popup of what is running not updating for remote courier rig"
+    },
+    {
       "area": "Voices",
       "change": "changed",
       "firstIn": "5.1.0-test15",
@@ -54,44 +63,12 @@
       "title": "Streaming voice in the game"
     },
     {
-      "area": "Quick Test",
-      "change": "bug",
-      "firstIn": "5.1.0-test15",
-      "id": "t-30005c7c0502",
-      "look": "With Streaming voice picked on the Voice tab, try a reply in Quick Test. It plays from the start without skipping or stuttering.",
-      "title": "Streaming voice in Quick Test"
-    },
-    {
-      "area": "Local models",
-      "change": "bug",
-      "firstIn": "5.1.0-test15",
-      "id": "t-fa3d3136c9de",
-      "look": "In the Models tab, check your Breeze files. None says \"Not used by anything\".",
-      "title": "Delete all unused keeps Breeze voice files"
-    },
-    {
       "area": "Overview and devices",
       "change": "bug",
       "firstIn": "5.1.0-test15",
       "id": "t-68b4af05f71f",
       "look": "In Overview, update llama.cpp. The status line ends on \"Updated\".",
       "title": "llama.cpp update"
-    },
-    {
-      "area": "Providers",
-      "change": "bug",
-      "firstIn": "5.1.0-test15",
-      "id": "t-091b68acf825",
-      "look": "Leave Providers open and start a voice on a second PC. Under Voice, Other devices turns green by itself.",
-      "title": "Second PC starts a voice"
-    },
-    {
-      "area": "Providers",
-      "change": "bug",
-      "firstIn": "5.1.0-test15",
-      "id": "t-10b54c936709",
-      "look": "Leave a second PC on with nothing running and open Providers. Other devices shows it online, not Offline. Click the check button and it updates right away.",
-      "title": "Second PC with nothing running"
     },
     {
       "area": "General",
@@ -130,7 +107,7 @@
       "change": "changed",
       "firstIn": "5.1.0-test16",
       "id": "t-48adbc612323",
-      "look": "On Overview, turn off something a device runs (such as the decision model). Its Running here icon should turn amber. Hover it to see why and press Start.",
+      "look": "On Overview, turn off something a device runs (such as the decision model). Its Running here icon should turn amber. Hover it to see why and press Start. Also stop the decision model on a device: the green count there should go down.",
       "title": "Device warnings in the Running here pop-over"
     },
     {
@@ -188,12 +165,101 @@
       "id": "t-34f5875deb54",
       "look": "With Streaming voice on, talk to someone while a new voice reads \"Designing...\" Their reply should be spoken without a long wait, and the new voice gets made later.",
       "title": "Talking interrupts a voice being made (Streaming voice)"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test17",
+      "id": "t-1f886ab5b5aa",
+      "look": "On Routing, pick Voice and add a backup (another device or a cloud voice). Turn off the first voice device and talk to an NPC. The backup should speak, and the first one should take over again when it is back.",
+      "title": "Voice backups"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test17",
+      "id": "t-6d3b815bd972",
+      "look": "On Routing, pick Voice and add Inworld as a backup. It should ask you first and never become the main voice. Then remove a device from the list; its voice should stop there.",
+      "title": "Add Inworld as a backup and remove a device"
+    },
+    {
+      "area": "Voices",
+      "change": "changed",
+      "firstIn": "5.1.0-test17",
+      "id": "t-5f0753f796e9",
+      "look": "With voice on another device, update its Courier, then pick On other devices under Make voices. New and Failed voices should finish and be heard in game.",
+      "title": "Make NPC voices on another device"
+    },
+    {
+      "area": "Voices",
+      "change": "new",
+      "firstIn": "5.1.0-test17",
+      "id": "t-f3db864831f9",
+      "look": "With voice running on more than one device, choose On other devices under Make voices and pick one that is not speaking. New NPC voices should be made there and heard in game.",
+      "title": "Pick which device makes NPC voices"
+    },
+    {
+      "area": "Voices",
+      "change": "new",
+      "firstIn": "5.1.0-test17",
+      "id": "t-b7f2a2bb4f48",
+      "look": "With a cloud voice provider set up, pick a local choice under Make voices and tick Use in cloud if needed. Stop your local voice and make an NPC voice. It should still be made, and Voices made should say it was made in the cloud.",
+      "title": "Cloud fallback for NPC voices"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test17",
+      "id": "t-e9fac1539f19",
+      "look": "Install the updated MultiProxy mod. With Automatic voices busy, type a line, talk with open mic, or start a fight. New voices should wait, then carry on once things are quiet.",
+      "title": "Background voice work waits while you play (Skyrim 1.6 only, not 1.7)"
+    },
+    {
+      "area": "Voice",
+      "change": "bug",
+      "firstIn": "5.1.0-test17",
+      "id": "t-88cd8dbf5a74",
+      "look": "Turn Automatic voices on and walk among ordinary people. No \"Character file not found\" message should appear in the game.",
+      "title": "No \"Character file not found\" messages"
+    },
+    {
+      "area": "Other devices",
+      "change": "bug",
+      "firstIn": "5.1.0-test17",
+      "id": "t-9ecac8cd23fb",
+      "look": "Turn on Start other devices' models myself in Settings, start a model on another device, then update its Courier. The model should start again.",
+      "title": "Running models return after a Courier update"
+    },
+    {
+      "area": "Settings",
+      "change": "changed",
+      "firstIn": "5.1.0-test17",
+      "id": "t-31a9950ddd75",
+      "look": "With Start with Windows on in MultiProxy, turn it off in Windows Settings > Apps > Startup. Open MultiProxy Settings. Both MultiProxy and Windows should show it on again.",
+      "title": "Start with Windows switches back on"
+    },
+    {
+      "area": "Models",
+      "change": "bug",
+      "firstIn": "5.1.0-test17",
+      "id": "t-1f53bc4a1f90",
+      "look": "With a model running, open Models. Delete on the engine row should be greyed out.",
+      "title": "Running engine cannot be deleted"
+    },
+    {
+      "area": "Decisions",
+      "change": "bug",
+      "firstIn": "5.1.0-test17",
+      "id": "t-6c4d97521c99",
+      "look": "With a decision model running, pick a different one and download it. Decisions should keep being answered, then switch to the new one when it is done.",
+      "title": "Decision model keeps working during a download"
     }
   ],
-  "latestBuild": "5.1.0-test16",
+  "latestBuild": "5.1.0-test17",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
+  "testerNote": "**What to do**\n- **Update the Skyrim mod** (only needed for **Quieter while you play**): Add `SkyrimNetMultiProxy.zip` from the download over your current one in your mod manager. MultiProxy will not ask you to.\n- **Other PCs:** Press **Update Courier** in Overview for each.\n\n**What is new**\n- **Voice backups** (Routing, pick Voice): Another device or a cloud voice speaks when your main voice can't.\n- **NPC voices:** Choose which device makes them, with optional cloud fallback.\n- **Quieter while you play:** Background voice work waits while you type, talk, or fight (needs the updated mod and Address Library; not on Skyrim 1.7).\n- **Updated screens:** Overview, Quick Switch, Models, Local device, Decisions, Routing, Voice.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -206,5 +272,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T05:20:21Z"
+  "updatedAt": "2026-12-08T07:30:20Z"
 }
