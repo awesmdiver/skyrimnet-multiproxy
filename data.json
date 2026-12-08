@@ -30,22 +30,6 @@
       "title": "Providers are sorted by what they do"
     },
     {
-      "area": "Voices",
-      "change": "changed",
-      "firstIn": "5.1.0-test15",
-      "id": "t-a6b9d2cfafa3",
-      "look": "On the Voice tab, pick Streaming voice (works with the Breeze voice) and follow the SkyrimNet steps shown. Talk to someone in the game. Their line starts playing and runs to the end without skipping or stuttering. To go back, pick Standard voice and switch SkyrimNet's voice engine to OpenAI-Compatible.",
-      "title": "Streaming voice in the game"
-    },
-    {
-      "area": "Overview and devices",
-      "change": "bug",
-      "firstIn": "5.1.0-test15",
-      "id": "t-68b4af05f71f",
-      "look": "In Overview, update llama.cpp. The status line ends on \"Updated\".",
-      "title": "llama.cpp update"
-    },
-    {
       "area": "General",
       "change": "changed",
       "firstIn": "5.1.0-test16",
@@ -94,14 +78,6 @@
       "id": "t-fbdd85cb7f0b",
       "look": "Once a voice is made, open Voices made. Press Exclude — the NPC speaks with their original voice again. Press Include again — the new voice comes back. Press Delete — it asks first.",
       "title": "Exclude, restore, and delete in Voices made"
-    },
-    {
-      "area": "Voices",
-      "change": "new",
-      "firstIn": "5.1.0-test16",
-      "id": "t-b3988aad576e",
-      "look": "Open Voices made and click a row. Homeland should fit where the NPC is from (a Nord's hold or Skyrim; other races' own land), not where they are standing. Listen to a few Nords from different holds — the hold should change how they sound.",
-      "title": "New voices match the NPC's Homeland"
     },
     {
       "area": "Voices",
@@ -269,5 +245,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T20:50:57Z"
+  "updatedAt": "2026-12-08T22:06:37Z"
 }
