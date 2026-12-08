@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test15",
+  "downloadUrl": "",
   "items": [
     {
       "area": "Quick Test",
@@ -92,9 +92,105 @@
       "id": "t-10b54c936709",
       "look": "Leave a second PC on with nothing running and open Providers. Other devices shows it online, not Offline. Click the check button and it updates right away.",
       "title": "Second PC with nothing running"
+    },
+    {
+      "area": "General",
+      "change": "changed",
+      "firstIn": "5.1.0-test16",
+      "id": "t-c88aba4723a9",
+      "look": "With a second PC, open Settings, turn on only Start other devices' models myself, and restart both. This PC's models should start; the other PC's should wait for Start.",
+      "title": "Separate start switches for this PC and other devices"
+    },
+    {
+      "area": "General",
+      "change": "bug",
+      "firstIn": "5.1.0-test16",
+      "id": "t-5eaa918f7954",
+      "look": "Flip Start with Windows in MultiProxy Settings, then look at Windows Settings > Apps > Startup. The two should match.",
+      "title": "Start with Windows matches Windows Startup"
+    },
+    {
+      "area": "Quick Test",
+      "change": "changed",
+      "firstIn": "5.1.0-test16",
+      "id": "t-54e2559879f6",
+      "look": "With the voice stopped, press Start voice in Quick Test. You should see \"Starting voice\", then \"Getting the voice ready\" (with a running time), then \"Preparing voice\".",
+      "title": "Quick Test shows voice startup stages"
+    },
+    {
+      "area": "Overview and devices",
+      "change": "bug",
+      "firstIn": "5.1.0-test16",
+      "id": "t-9459f61b785e",
+      "look": "On Overview, press Update all on a device with both a Courier and a Claude update. Both should end with Updated.",
+      "title": "Update all updates everything on a device"
+    },
+    {
+      "area": "Overview and devices",
+      "change": "changed",
+      "firstIn": "5.1.0-test16",
+      "id": "t-48adbc612323",
+      "look": "On Overview, turn off something a device runs (such as the decision model). Its Running here icon should turn amber. Hover it to see why and press Start.",
+      "title": "Device warnings in the Running here pop-over"
+    },
+    {
+      "area": "Voices",
+      "change": "bug",
+      "firstIn": "5.1.0-test16",
+      "id": "t-226547b412a9",
+      "look": "Near NPCs with standard game voices, turn on Automatic voices. Wait for Ready, then talk to one — they should use the new voice. NPCs with their own voice should not be listed.",
+      "title": "Automatic voices for ordinary NPCs"
+    },
+    {
+      "area": "Voices",
+      "change": "changed",
+      "firstIn": "5.1.0-test16",
+      "id": "t-ab1455e3367d",
+      "look": "On the Voice tab, press Ranges, change a distance, and close the pop-up. You should stay on the Voice tab.",
+      "title": "Ranges stays on the Voice tab"
+    },
+    {
+      "area": "Voices",
+      "change": "changed",
+      "firstIn": "5.1.0-test16",
+      "id": "t-fdf6f10f57e7",
+      "look": "With Cloud voice chosen, open Custom voice on the Voice tab and press Make a voice. Press Write from bio — it fills the box or says there is no bio. Hear takes and save one.",
+      "title": "Custom voice with Cloud voice"
+    },
+    {
+      "area": "Voices",
+      "change": "new",
+      "firstIn": "5.1.0-test16",
+      "id": "t-fbdd85cb7f0b",
+      "look": "Once a voice is made, open Voices made. Press Exclude — the NPC speaks with their original voice again. Press Include again — the new voice comes back. Press Delete — it asks first.",
+      "title": "Exclude, restore, and delete in Voices made"
+    },
+    {
+      "area": "Voices",
+      "change": "new",
+      "firstIn": "5.1.0-test16",
+      "id": "t-b3988aad576e",
+      "look": "Open Voices made and click a row. Homeland should fit where the NPC is from (a Nord's hold or Skyrim; other races' own land), not where they are standing. Listen to a few Nords from different holds — the hold should change how they sound.",
+      "title": "New voices match the NPC's Homeland"
+    },
+    {
+      "area": "Voices",
+      "change": "changed",
+      "firstIn": "5.1.0-test16",
+      "id": "t-088ad89bf45d",
+      "look": "With Automatic voices on, start a conversation or fight. No new voice should start, and you should see \"Waiting for a quiet moment.\" It carries on once things go quiet.",
+      "title": "Automatic voices waits during talks and fights"
+    },
+    {
+      "area": "Voices",
+      "change": "bug",
+      "firstIn": "5.1.0-test16",
+      "id": "t-34f5875deb54",
+      "look": "With Streaming voice on, talk to someone while a new voice reads \"Designing...\" Their reply should be spoken without a long wait, and the new voice gets made later.",
+      "title": "Talking interrupts a voice being made (Streaming voice)"
     }
   ],
-  "latestBuild": "5.1.0-test15",
+  "latestBuild": "5.1.0-test16",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
@@ -110,5 +206,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T01:50:18Z"
+  "updatedAt": "2026-12-08T05:20:21Z"
 }
