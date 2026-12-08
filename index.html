@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'none'; base-uri 'none'; form-action 'none'" />
 <title>Tester page</title>
-<link rel="stylesheet" href="tester.css?v=180c02bb" />
+<link rel="stylesheet" href="tester.css?v=22175bc5" />
 </head>
 <body>
 <div id="pin" class="pin">
@@ -127,6 +127,8 @@
       <span class="grow"></span>
       <button id="join-done" class="btn" type="button">Done</button>
     </div>
+    <section id="tester-note" class="card tnote" aria-label="Note to testers" hidden></section>
+
     <div id="empty" class="card" hidden>
       <strong>Nothing to test right now.</strong>
       <div class="muted">Everything in the latest build has been checked. Thanks! A new list shows up here with the next test build.</div>
@@ -177,6 +179,7 @@
   <button id="send" class="btn primary" type="button">Send my results</button>
 </footer>
 
-<script src="tester.js?v=180c02bb"></script>
+<script src="note.js?v=22175bc5"></script>
+<script src="tester.js?v=22175bc5"></script>
 </body>
 </html>
