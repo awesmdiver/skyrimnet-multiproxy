@@ -13,14 +13,6 @@
     },
     {
       "area": "Voices",
-      "change": "new",
-      "firstIn": "5.1.0-test4",
-      "id": "t-db55effd2bfb",
-      "look": "Voice tab: turn on Automatic voices and play. Nearby NPCs get their own voices.",
-      "title": "Automatic voices for nearby NPCs"
-    },
-    {
-      "area": "Voices",
       "change": "changed",
       "firstIn": "5.1.0-test4",
       "id": "t-51e57d4c4c17",
@@ -36,23 +28,6 @@
       "look": "Open Providers: they sit under Dialogue, Voice and Decisions. Press Not set up to see only the ones you haven’t set up.",
       "status": "confirmed",
       "title": "Providers are sorted by what they do"
-    },
-    {
-      "area": "Overview and devices",
-      "change": "exp",
-      "firstIn": "5.1.0-test12",
-      "id": "t-1b74cdbb81d7",
-      "look": "Local device: tick an app, then start and quit Skyrim. The app closes while you play and reopens after.",
-      "title": "Free memory while you play"
-    },
-    {
-      "area": "Other",
-      "firstIn": "5.1.0-test14",
-      "fixedIn": "5.1.0-test16",
-      "id": "t-f33482c8acbd",
-      "look": "",
-      "status": "retest",
-      "title": "Overview Page little green counter with popup of what is running not updating for remote courier rig"
     },
     {
       "area": "Voices",
@@ -90,9 +65,10 @@
       "area": "Overview and devices",
       "change": "changed",
       "firstIn": "5.1.0-test16",
+      "fixedIn": "5.1.0-test16",
       "id": "t-48adbc612323",
       "look": "On Overview, stop the decision model on a device. Its Running here icon should turn amber and its count should go down. Hover the icon to see why, then press Start.",
-      "status": "resolved",
+      "status": "retest",
       "title": "Device warnings in the Running here pop-over"
     },
     {
@@ -173,7 +149,7 @@
       "firstIn": "5.1.0-test17",
       "id": "t-f3db864831f9",
       "look": "With voice running on more than one device, choose On other devices under Make voices and pick one that is not speaking. New NPC voices should be made there and heard in game.",
-      "status": "resolved",
+      "status": "working",
       "title": "Pick which device makes NPC voices"
     },
     {
@@ -201,12 +177,13 @@
       "title": "No \"Character file not found\" messages"
     },
     {
-      "area": "Other",
-      "firstIn": "5.1.0-test17",
-      "id": "t-2e539865b661",
-      "look": "",
-      "status": "working",
-      "title": "Pick which device makes NPC voices"
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test18",
+      "id": "t-abe53986e5bf",
+      "look": "For other devices, press Update Courier in Overview first. Then on Voice, open a device with a voice already installed, press + Add your own model, and pick a matching .gguf file (for example, a Breeze file for Breeze). It should appear under How it should sound and speak once you choose it.",
+      "status": "resolved",
+      "title": "Add your own voice model"
     },
     {
       "area": "Settings",
@@ -272,22 +249,6 @@
       "look": "With a voice on a second device, open Models and pick that device. The voice should be listed with Used by Voice and Shut down.",
       "status": "working",
       "title": "Models shows a device's voice"
-    },
-    {
-      "area": "Other",
-      "firstIn": "5.1.0-test18",
-      "id": "t-d63dc1729147",
-      "look": "",
-      "status": "resolved",
-      "title": "Add your own voice model"
-    },
-    {
-      "area": "Other",
-      "firstIn": "5.1.0-test18",
-      "id": "t-6c9f0ad0db55",
-      "look": "",
-      "status": "working",
-      "title": "Models shows a device's voice"
     }
   ],
   "latestBuild": "5.1.0-test18",
@@ -308,5 +269,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T20:34:07Z"
+  "updatedAt": "2026-12-08T20:50:57Z"
 }
