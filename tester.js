@@ -179,6 +179,7 @@
     return {
       testers: testers,
       discord: cleanDiscord(d.discord),
+      longName: cleanField(d.longName, 80),
       buildOrder: order,
       project: typeof d.project === "string" && d.project.trim() ? d.project.trim().slice(0, 80) : "Tester",
       repo: isValidRepo(d.repo) ? d.repo : "",
@@ -618,15 +619,25 @@
   }
 
   /** Is Join the testers offered? With an install id in the link only the published list decides (never what the browser remembers);
-   *  without one, until this browser has sent a request. */
-  function joinOffered(linkId, testers, sent) {
-    return linkId ? testers.indexOf(linkId) === -1 : !sent;
+   *  without one, until this browser has sent a request. An invite code that was skipped keeps it too. */
+  function joinOffered(linkId, testers, sent, skippedCode) {
+    return !!skippedCode || (linkId ? testers.indexOf(linkId) === -1 : !sent);
   }
 
-  /** "welcome" or "list" on loading the page. An install the list doesn't know gets the sign-up every time; with no id in the link, only
-   *  a first visit does. */
-  function startView(linkId, testers, welcomeDone, sent) {
-    return joinOffered(linkId, testers, sent) && (!!linkId || !welcomeDone) ? "welcome" : "list";
+  /** "welcome" or "list" on loading the page. An invite code this browser has not been welcomed with always gets the welcome. Without
+   *  one, an install the list doesn't know gets the sign-up every time; with no id in the link, only a first visit does. */
+  function startView(linkId, testers, welcomeDone, sent, newCode) {
+    return newCode || (joinOffered(linkId, testers, sent) && (!!linkId || !welcomeDone)) ? "welcome" : "list";
+  }
+
+  /** The invite codes this browser has been welcomed with: { code: "skip" | "sent" }. */
+  function parseCodes(raw) {
+    var out = {};
+    try {
+      var o = JSON.parse(raw || "{}") || {};
+      Object.keys(o).forEach(function (k) { if (normalizeCode(k) === k && (o[k] === "skip" || o[k] === "sent")) out[k] = o[k]; });
+    } catch (e) { /* ignore a damaged saved value */ }
+    return out;
   }
 
   /** MultiProxy's install id: letters and digits only, up to 12 (anything else is dropped). Not secret. */
@@ -641,9 +652,16 @@
     try { return cleanInstallId(decodeURIComponent(m[1])); } catch (e) { return ""; }
   }
 
-  /** A typed first name or Discord handle: one line of plain text, up to 40 characters. */
-  function cleanField(s) {
-    return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().slice(0, 40).trim();
+  /** A typed first name or Discord handle: one line of plain text, up to 40 characters (or `max`). */
+  function cleanField(s, max) {
+    return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().slice(0, max || 40).trim();
+  }
+
+  /** The name or Discord handle an invite link carries in the fragment (#code=...&discord=...&name=...). Plain text, or "". */
+  function fieldFromHash(hash, key) {
+    var m = new RegExp("(?:^#|&)" + key + "=([^&]*)").exec(String(hash || ""));
+    if (!m) return "";
+    try { return cleanField(decodeURIComponent(m[1])); } catch (e) { return ""; }
   }
 
   /** Send join request needs a first name and a GitHub name that was found (or GitHub could not be asked). */
@@ -651,8 +669,8 @@
     return !!cleanField(first) && isGithubName(ghName) && (checkState === "found" || checkState === "unreachable");
   }
 
-  /** Copy my join message needs a first name and a Discord handle. */
-  function canCopyJoin(first, handle) {
+  /** Yes, I do and No, I don't need a first name and a Discord handle. */
+  function hasDetails(first, handle) {
     return !!cleanField(first) && !!cleanField(handle);
   }
 
@@ -721,9 +739,9 @@
   }
 
   var api = {
-    joinSent: joinSent, joinOffered: joinOffered, startView: startView,
+    joinSent: joinSent, joinOffered: joinOffered, startView: startView, parseCodes: parseCodes, fieldFromHash: fieldFromHash,
     normalizeCode: normalizeCode, codeFromHash: codeFromHash,isGithubName: isGithubName, buildJoinBody: buildJoinBody,
-    buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep, cleanDiscord: cleanDiscord, discordLine: discordLine, cleanInstallId: cleanInstallId, idFromHash: idFromHash, cleanField: cleanField, canSendJoin: canSendJoin, canCopyJoin: canCopyJoin, productName: productName,
+    buildJoinLink: buildJoinLink, buildJoinMessage: buildJoinMessage, checkGithubName: checkGithubName, joinStep: joinStep, cleanDiscord: cleanDiscord, discordLine: discordLine, cleanInstallId: cleanInstallId, idFromHash: idFromHash, cleanField: cleanField, canSendJoin: canSendJoin, hasDetails: hasDetails, productName: productName,
     KINDS: KINDS, kindName: kindName, filterKinds: filterKinds, kindButtons: kindButtons,
     splitArea: splitArea, isValidRepo: isValidRepo, cleanBuild: cleanBuild, buildFromQuery: buildFromQuery,
     isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks, togglePick: togglePick,
@@ -1349,8 +1367,8 @@
   }
 
   function setStep(step) {
-    ["ask", "name", "nogh"].forEach(function (s) { $("w-" + (s === "ask" ? "ask" : s === "name" ? "name" : "nogh")).hidden = s !== step; });
-    if (step === "name") { updateSend(); $($("gh-first").value ? "gh-name" : "gh-first").focus(); }
+    ["ask", "name", "nogh"].forEach(function (s) { $("w-" + s).hidden = s !== step; });
+    if (step === "name") { updateSend(); $("gh-name").focus(); }
     if (step === "nogh") setSignupPrimary(1);
   }
 
@@ -1367,6 +1385,20 @@
   function sentKey() { return "tester:joinsent:" + data.project; }
   function hasSentJoin() { return joinSent(store.get(sentKey()), store.get(noteKey())); }
 
+  function codesKey() { return "tester:codes:" + data.project; }
+  function welcomedCodes() { return parseCodes(store.get(codesKey())); }
+
+  // Remember the link's code and the one in the box, so neither opens the welcome again. A sent one stays sent.
+  function rememberCodes(how) {
+    var codes = welcomedCodes();
+    [codeFromHash(root.location.hash), codeNow()].forEach(function (c) { if (c && codes[c] !== "sent") codes[c] = how; });
+    store.set(codesKey(), JSON.stringify(codes));
+  }
+
+  function skippedCode() {
+    return welcomedCodes()[codeFromHash(root.location.hash) || normalizeCode(store.get("tester:code:" + data.project) || "")] === "skip";
+  }
+
   function finishWelcome(joinOpened) {
     store.set(welcomeKey, "done");
     if (joinOpened) store.set(noteKey(), "open");
@@ -1378,27 +1410,41 @@
   // with one it stays until the published list knows the install.
   function sentJoin(onGitHub) {
     store.set(sentKey(), "yes");
+    rememberCodes("sent");
     if (!idFromHash(root.location.hash)) $("join-link").hidden = true;
     finishWelcome(onGitHub);
   }
 
+  function skipWelcome() {
+    rememberCodes("skip");
+    if (skippedCode()) $("join-link").hidden = false;
+    finishWelcome(false);
+  }
+
   function openWelcome() {
     setStep("ask");
+    $("w-err").textContent = "";
     show("welcome");
-    $("welcome-title").focus();
+    $(!cleanField($("w-first").value) ? "w-first" : !cleanField($("w-discord").value) ? "w-discord" : "welcome-title").focus();
+  }
+
+  // Step 1's two answers: both boxes first. The line has its space reserved.
+  function answerAsk(action) {
+    if (!hasDetails($("w-first").value, $("w-discord").value)) {
+      $("w-err").textContent = "⚠️ Please enter your first name and Discord handle.";
+      $(!cleanField($("w-first").value) ? "w-first" : "w-discord").focus();
+      return;
+    }
+    $("w-err").textContent = "";
+    setStep(joinStep("ask", action));
   }
 
   function nameKey() { return "tester:ghname:" + data.project; }
 
-  // First name and Discord handle are asked on both paths, so the two boxes of each follow one another and one saved value.
+  // First name and Discord handle are asked once, on step 1; both paths read them.
   var installId = "";
-  var WHO = { first: ["gh-first", "d-first"], discord: ["gh-discord", "d-handle"] };
   function whoKey(k) { return "tester:" + k + ":" + data.project; }
-  function whoNow(first, discord) { return { first: $(first).value, discord: $(discord).value, id: installId }; }
-
-  function updateCopy() {
-    $("copy-join").disabled = !canCopyJoin($("d-first").value, $("d-handle").value);
-  }
+  function whoNow() { return { first: $("w-first").value, discord: $("w-discord").value, id: installId }; }
 
   // A changed name or handle means the copied message is out of date: the button offers the copy again.
   function resetCopied() {
@@ -1407,21 +1453,24 @@
   }
 
   function initWho() {
-    Object.keys(WHO).forEach(function (k) {
-      var saved = cleanField(store.get(whoKey(k)) || "");
-      WHO[k].forEach(function (id) {
-        $(id).value = saved;
-        $(id).addEventListener("input", function () {
-          var v = $(id).value;
-          WHO[k].forEach(function (other) { if (other !== id) $(other).value = v; });
-          store.set(whoKey(k), cleanField(v));
-          resetCopied();
-          updateSend();
-          updateCopy();
-        });
+    // An invite link's details fill the boxes the first time its code is seen; after that what the tester typed wins.
+    var code = codeFromHash(root.location.hash);
+    var fresh = !!code && store.get(whoKey("linkcode")) !== code;
+    if (fresh) store.set(whoKey("linkcode"), code);
+    [["first", "name"], ["discord", "discord"]].forEach(function (f) {
+      var key = whoKey(f[0]);
+      var box = $("w-" + f[0]);
+      var saved = cleanField(store.get(key) || "");
+      var linked = fieldFromHash(root.location.hash, f[1]);
+      box.value = (fresh ? linked || saved : saved || linked);
+      if (box.value) store.set(key, box.value);
+      box.addEventListener("input", function () {
+        store.set(key, cleanField(box.value));
+        if (hasDetails($("w-first").value, $("w-discord").value)) $("w-err").textContent = "";
+        resetCopied();
+        updateSend();
       });
     });
-    updateCopy();
   }
 
   function setCheck(kind, text) {
@@ -1432,9 +1481,9 @@
 
   function updateSend() {
     var name = $("gh-name").value.trim();
-    var link = buildJoinLink(data, name, codeNow(), whoNow("gh-first", "gh-discord"));
+    var link = buildJoinLink(data, name, codeNow(), whoNow());
     var a = $("join-send");
-    var ok = !!link && canSendJoin($("gh-first").value, name, checkState);
+    var ok = !!link && canSendJoin($("w-first").value, name, checkState);
     if (ok) { a.href = link; a.removeAttribute("aria-disabled"); }
     else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); }
   }
@@ -1480,7 +1529,7 @@
   }
 
   function copyJoinMessage() {
-    var text = buildJoinMessage(data, codeNow(), whoNow("d-first", "d-handle"));
+    var text = buildJoinMessage(data, codeNow(), whoNow());
     var s = $("copied-join");
     function ok() {
       $("copy-join").textContent = "Copied ✓";
@@ -1499,24 +1548,27 @@
     var code = codeFromHash(root.location.hash) || normalizeCode(store.get("tester:code:" + data.project) || "");
     $("join-code").value = code;
     $("w-product").textContent = productName(data.project);
+    $("w-long").textContent = data.longName || productName(data.project);
     installId = idFromHash(root.location.hash) || cleanInstallId(store.get("tester:id:" + data.project) || "");
     if (installId) store.set("tester:id:" + data.project, installId);
     initWho();
     var savedName = store.get(nameKey()) || "";
     if (isGithubName(savedName)) { $("gh-name").value = savedName; onNameInput(); }
     renderDiscordLine();
-    $("join-code").addEventListener("input", function () { codeNow(); updateSend(); });
-    $("w-yes").addEventListener("click", function () { setStep(joinStep("ask", "yes")); });
-    $("w-no").addEventListener("click", function () { setStep(joinStep("ask", "no")); });
-    $("w-skip").addEventListener("click", function () { codeNow(); finishWelcome(false); });
-    $("w-skip2").addEventListener("click", function () { codeNow(); finishWelcome(false); });
+    $("join-code").addEventListener("input", function () { codeNow(); resetCopied(); updateSend(); });
+    $("w-yes").addEventListener("click", function () { answerAsk("yes"); });
+    $("w-no").addEventListener("click", function () { answerAsk("no"); });
+    $("w-skip").addEventListener("click", skipWelcome);
+    $("w-skip2").addEventListener("click", skipWelcome);
     $("w-back").addEventListener("click", function () { setStep(joinStep("name", "back")); });
     $("w-back2").addEventListener("click", function () { setStep(joinStep("nogh", "back")); });
     $("gh-signup").addEventListener("click", function () { setSignupPrimary(2); });
     $("w-created").addEventListener("click", function () { setStep(joinStep("nogh", "created")); });
     $("w-sent").addEventListener("click", function () { codeNow(); sentJoin(false); });
     $("join-link").addEventListener("click", openWelcome);
-    $("join-link").hidden = !joinOffered(idFromHash(root.location.hash), data.testers, hasSentJoin());
+    $("join-link").hidden = !joinOffered(idFromHash(root.location.hash), data.testers, hasSentJoin(), skippedCode());
+    // Another invite link pasted into this tab only changes the fragment: load it like a fresh visit.
+    if (root.addEventListener) root.addEventListener("hashchange", function () { root.location.reload(); });
     $("join-done").addEventListener("click", function () { store.set(noteKey(), "done"); showJoinNote(); });
     $("gh-name").addEventListener("input", onNameInput);
     // The tip shows on hover and focus (CSS). Some phones don't focus a button on tap, so do it here; Escape closes it.
@@ -1564,7 +1616,9 @@
     // Joining comes first for an unknown install or a first visit; a page with no GitHub project behind it has nothing to join.
     if (isValidRepo(data.repo)) {
       initWelcome();
-      if (startView(idFromHash(root.location.hash), data.testers, welcomeDone(), hasSentJoin()) === "welcome") { openWelcome(); return; }
+      var linked = codeFromHash(root.location.hash);
+      var newCode = !!linked && !welcomedCodes()[linked];
+      if (startView(idFromHash(root.location.hash), data.testers, welcomeDone(), hasSentJoin(), newCode) === "welcome") { openWelcome(); return; }
     }
     show("list");
   }
