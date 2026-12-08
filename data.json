@@ -210,24 +210,6 @@
     {
       "area": "Other",
       "firstIn": "5.1.0-test17",
-      "fixedIn": "5.1.0-test18",
-      "id": "t-dcfc6a9ed22b",
-      "look": "",
-      "status": "retest",
-      "title": "voice on main and 2nd courier rig. overview page does not show voice running in the little green counter"
-    },
-    {
-      "area": "Model Tab",
-      "firstIn": "5.1.0-test17",
-      "fixedIn": "5.1.0-test18",
-      "id": "t-5cd3534b4c0f",
-      "look": "",
-      "status": "retest",
-      "title": "Model Tab : 2nd rig with courier. says no models running. but voice is running on it."
-    },
-    {
-      "area": "Other",
-      "firstIn": "5.1.0-test17",
       "id": "t-2e539865b661",
       "look": "",
       "status": "working",
@@ -323,6 +305,7 @@
     }
   ],
   "latestBuild": "5.1.0-test18",
+  "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
@@ -339,5 +322,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T09:37:49Z"
+  "updatedAt": "2026-12-08T19:13:28Z"
 }
