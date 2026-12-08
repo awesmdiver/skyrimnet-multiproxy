@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test17",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test18",
   "items": [
     {
       "area": "Quick Test",
@@ -77,22 +77,6 @@
       "id": "t-c88aba4723a9",
       "look": "With a second PC, open Settings, turn on only Start other devices' models myself, and restart both. This PC's models should start; the other PC's should wait for Start.",
       "title": "Separate start switches for this PC and other devices"
-    },
-    {
-      "area": "General",
-      "change": "bug",
-      "firstIn": "5.1.0-test16",
-      "id": "t-5eaa918f7954",
-      "look": "Flip Start with Windows in MultiProxy Settings, then look at Windows Settings > Apps > Startup. The two should match.",
-      "title": "Start with Windows matches Windows Startup"
-    },
-    {
-      "area": "Quick Test",
-      "change": "changed",
-      "firstIn": "5.1.0-test16",
-      "id": "t-54e2559879f6",
-      "look": "With the voice stopped, press Start voice in Quick Test. You should see \"Starting voice\", then \"Getting the voice ready\" (with a running time), then \"Preparing voice\".",
-      "title": "Quick Test shows voice startup stages"
     },
     {
       "area": "Overview and devices",
@@ -196,6 +180,7 @@
       "firstIn": "5.1.0-test17",
       "id": "t-f3db864831f9",
       "look": "With voice running on more than one device, choose On other devices under Make voices and pick one that is not speaking. New NPC voices should be made there and heard in game.",
+      "status": "resolved",
       "title": "Pick which device makes NPC voices"
     },
     {
@@ -223,43 +208,125 @@
       "title": "No \"Character file not found\" messages"
     },
     {
-      "area": "Other devices",
-      "change": "bug",
+      "area": "Other",
       "firstIn": "5.1.0-test17",
-      "id": "t-9ecac8cd23fb",
-      "look": "Turn on Start other devices' models myself in Settings, start a model on another device, then update its Courier. The model should start again.",
-      "title": "Running models return after a Courier update"
+      "fixedIn": "5.1.0-test18",
+      "id": "t-dcfc6a9ed22b",
+      "look": "",
+      "status": "retest",
+      "title": "voice on main and 2nd courier rig. overview page does not show voice running in the little green counter"
+    },
+    {
+      "area": "Model Tab",
+      "firstIn": "5.1.0-test17",
+      "fixedIn": "5.1.0-test18",
+      "id": "t-5cd3534b4c0f",
+      "look": "",
+      "status": "retest",
+      "title": "Model Tab : 2nd rig with courier. says no models running. but voice is running on it."
+    },
+    {
+      "area": "Other",
+      "firstIn": "5.1.0-test17",
+      "id": "t-2e539865b661",
+      "look": "",
+      "status": "working",
+      "title": "Pick which device makes NPC voices"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test18",
+      "id": "t-abe53986e5bf",
+      "look": "For other devices, press Update Courier in Overview first. Then on Voice, open a device with a voice already installed, press + Add your own model, and pick a matching .gguf file (for example, a Breeze file for Breeze). It should appear under How it should sound and speak once you choose it.",
+      "title": "Add your own voice model"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test18",
+      "id": "t-f76c192c539d",
+      "look": "On Voice, open a second device and change its voice or size. Your NPCs should keep speaking from the same device until you press Make primary.",
+      "title": "Every voice device has its own row"
     },
     {
       "area": "Settings",
+      "change": "new",
+      "firstIn": "5.1.0-test18",
+      "id": "t-a19d1f24eb13",
+      "look": "When the next test build comes out, look beside the cog. It should say that test build is ready, and the link should open its download.",
+      "title": "Alerts for new test builds"
+    },
+    {
+      "area": "All pages",
+      "change": "bug",
+      "firstIn": "5.1.0-test18",
+      "id": "t-e3354311908a",
+      "look": "Close a few \"How do I set this up?\" or \"Advanced\" sections, then restart MultiProxy. They should still be closed.",
+      "title": "Sections stay closed after restart"
+    },
+    {
+      "area": "Routing",
+      "change": "bug",
+      "firstIn": "5.1.0-test18",
+      "id": "t-38c49310a60b",
+      "look": "On Routing, add a backup without saving. Its card should say \"Not saved yet\", Save should stay in view, and leaving the page should ask first.",
+      "title": "Unsaved backups warn you"
+    },
+    {
+      "area": "Voice",
+      "change": "perf",
+      "firstIn": "5.1.0-test18",
+      "id": "t-5488e09c7e3f",
+      "look": "Start the game twice after updating. On the second start, talk or type to someone straight away: your voice and theirs should play without a long wait.",
+      "title": "Voices are ready as the game loads"
+    },
+    {
+      "area": "Voice",
+      "change": "bug",
+      "firstIn": "5.1.0-test18",
+      "id": "t-3b4326742d6d",
+      "look": "With Inworld as your voice backup, shut down your main voice and talk to several NPCs. Every line should speak, in a stock voice if Inworld cannot copy theirs.",
+      "title": "Inworld always speaks"
+    },
+    {
+      "area": "Providers",
       "change": "changed",
-      "firstIn": "5.1.0-test17",
-      "id": "t-31a9950ddd75",
-      "look": "With Start with Windows on in MultiProxy, turn it off in Windows Settings > Apps > Startup. Open MultiProxy Settings. Both MultiProxy and Windows should show it on again.",
-      "title": "Start with Windows switches back on"
+      "firstIn": "5.1.0-test18",
+      "id": "t-97ab50de3b03",
+      "look": "On Providers, press the same provider under Dialogue, then Voice, then Decisions. Only that button should light up, showing only the models for that job, grouped by maker.",
+      "title": "Providers shows only what you pick"
+    },
+    {
+      "area": "Overview",
+      "change": "bug",
+      "firstIn": "5.1.0-test18",
+      "id": "t-34af9c813ed7",
+      "look": "With a voice running on two devices, open Overview. Each device should count it and have its own Voice row with Shut down.",
+      "title": "Overview shows every running voice"
+    },
+    {
+      "area": "Voice",
+      "change": "bug",
+      "firstIn": "5.1.0-test18",
+      "id": "t-4118b0eb2ac6",
+      "look": "With a voice on two devices (press Start on the second device if you just set it up), press Make primary on the second one. Once it is ready, the first should stop, unless it is a backup or makes your NPC voices.",
+      "title": "Moving the voice stops it on the old device"
     },
     {
       "area": "Models",
       "change": "bug",
-      "firstIn": "5.1.0-test17",
-      "id": "t-1f53bc4a1f90",
-      "look": "With a model running, open Models. Delete on the engine row should be greyed out.",
-      "title": "Running engine cannot be deleted"
-    },
-    {
-      "area": "Decisions",
-      "change": "bug",
-      "firstIn": "5.1.0-test17",
-      "id": "t-6c4d97521c99",
-      "look": "With a decision model running, pick a different one and download it. Decisions should keep being answered, then switch to the new one when it is done.",
-      "title": "Decision model keeps working during a download"
+      "firstIn": "5.1.0-test18",
+      "id": "t-4ae1d36229b4",
+      "look": "With a voice on a second device, open Models and pick that device. The voice should be listed with Used by Voice and Shut down.",
+      "title": "Models shows a device's voice"
     }
   ],
-  "latestBuild": "5.1.0-test17",
+  "latestBuild": "5.1.0-test18",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "**What to do**\n- **Update the Skyrim mod** (only needed for **Quieter while you play**): Add `SkyrimNetMultiProxy.zip` from the download over your current one in your mod manager. MultiProxy will not ask you to.\n- **Other PCs:** Press **Update Courier** in Overview for each.\n\n**What is new**\n- **Voice backups** (Routing, pick Voice): Another device or a cloud voice speaks when your main voice can't.\n- **NPC voices:** Choose which device makes them, with optional cloud fallback.\n- **Quieter while you play:** Background voice work waits while you type, talk, or fight (needs the updated mod and Address Library; not on Skyrim 1.7).\n- **Updated screens:** Overview, Quick Switch, Models, Local device, Decisions, Routing, Voice.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
+  "testerNote": "**What to do**\n- **Install** `MultiProxy-Setup-5.1.0-test18.exe`.\n- **Other PCs:** Press **Update Courier** in Overview for each.\n- **Skyrim mod:** No change since test17.\n\n**What is new**\n- **Your own voice model:** Add one to any device (Voice).\n- **A row for each voice device:** Pick its voice and size. **Make primary** moves the speaking there.\n- **Fixes:** Overview, Models, Providers, Routing and the Inworld backup.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -272,5 +339,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T07:30:20Z"
+  "updatedAt": "2026-12-08T09:37:49Z"
 }
