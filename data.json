@@ -29,14 +29,6 @@
     },
     {
       "area": "Providers",
-      "change": "bug",
-      "firstIn": "5.1.0-test7",
-      "id": "t-981a759f6f78",
-      "look": "Providers, Breeze: press Check key. It says if your key works.",
-      "title": "Check key button for Breeze"
-    },
-    {
-      "area": "Providers",
       "change": "ui",
       "firstIn": "5.1.0-test12",
       "fixedIn": "5.1.0-test15",
@@ -52,14 +44,6 @@
       "id": "t-1b74cdbb81d7",
       "look": "Local device: tick an app, then start and quit Skyrim. The app closes while you play and reopens after.",
       "title": "Free memory while you play"
-    },
-    {
-      "area": "General",
-      "change": "bug",
-      "firstIn": "5.1.0-test12",
-      "id": "t-7299cde4a491",
-      "look": "Open Quick Switch and the Routing tab. Both load your choices.",
-      "title": "Quick Switch and Routing load your choices"
     },
     {
       "area": "Voices",
@@ -126,5 +110,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-07T23:43:54Z"
+  "updatedAt": "2026-12-08T01:50:18Z"
 }
