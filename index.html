@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'none'; base-uri 'none'; form-action 'none'" />
 <title>Tester page</title>
-<link rel="stylesheet" href="tester.css?v=22175bc5" />
+<link rel="stylesheet" href="tester.css?v=72e0beb9" />
 </head>
 <body>
 <div id="pin" class="pin">
@@ -127,7 +127,11 @@
       <span class="grow"></span>
       <button id="join-done" class="btn" type="button">Done</button>
     </div>
-    <section id="tester-note" class="card tnote" aria-label="Note to testers" hidden></section>
+    <section id="tester-note" class="card tnote" aria-label="Note to testers" hidden>
+      <strong id="tnote-head" class="tnote-head" hidden>Note for this build</strong>
+      <button id="tnote-toggle" class="tnote-toggle" type="button" aria-controls="tnote-body">▸</button>
+      <div id="tnote-body" class="tnote-body"></div>
+    </section>
 
     <div id="empty" class="card" hidden>
       <strong>Nothing to test right now.</strong>
@@ -179,7 +183,7 @@
   <button id="send" class="btn primary" type="button">Send my results</button>
 </footer>
 
-<script src="note.js?v=22175bc5"></script>
-<script src="tester.js?v=22175bc5"></script>
+<script src="note.js?v=72e0beb9"></script>
+<script src="tester.js?v=72e0beb9"></script>
 </body>
 </html>
