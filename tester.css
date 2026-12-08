@@ -79,6 +79,17 @@ textarea.input { width:100%; resize:vertical; display:block; }
 .cards { display:block; }
 /* The line under the chips to the "Mark what works" text: about a third of the old gap (30px desktop, 26px phone). The gap below the text is untouched. */
 #has-items > p.muted:first-child { margin-top:-6px; }
+/* The note to testers: only what was typed. */
+.tnote { border-left:3px solid var(--accent); overflow-wrap:anywhere; }
+.tnote > :first-child { margin-top:0; }
+.tnote > :last-child { margin-bottom:0; }
+.tnote p, .tnote ul, .tnote ol { margin:8px 0; }
+.tnote ul, .tnote ol { padding-left:20px; }
+.tnote li > ul, .tnote li > ol { margin:2px 0; }
+.tnote h2, .tnote h3, .tnote h4 { margin:12px 0 6px; line-height:1.35; }
+.tnote h2 { font-size:17px; } .tnote h3 { font-size:15.5px; } .tnote h4 { font-size:15px; }
+.tnote a { color:var(--accent); font-weight:600; }
+.tnote code { font-family:ui-monospace,Consolas,monospace; font-size:13px; background:var(--surface-2); border-radius:4px; padding:1px 5px; }
 .acard { --ac:var(--a0); background:var(--surface); border:1px solid var(--border); border-left:3px solid var(--ac);
   border-radius:12px; margin-bottom:15px; overflow:hidden; }
 .acard[data-colour="1"] { --ac:var(--a1); } .acard[data-colour="2"] { --ac:var(--a2); } .acard[data-colour="3"] { --ac:var(--a3); }
