@@ -1241,9 +1241,31 @@
     ta.select();
   }
 
-  // The note to testers, as elements (note.js).
+  // The note to testers, as elements (note.js). What is saved is the text of the note the tester folded away, so a changed one
+  // shows open again.
+  function foldedNoteKey() { return "tester:notefolded:" + data.project; }
+
+  function showNoteFold(open) {
+    var b = $("tnote-toggle");
+    var name = open ? "Hide note" : "Show note";
+    b.title = name;
+    b.setAttribute("aria-label", name);
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+    $("tnote-body").hidden = !open;
+    $("tnote-head").hidden = open;
+  }
+
   function renderNote() {
-    if (data.testerNote && root.TesterNote) $("tester-note").appendChild(root.TesterNote.render(data.testerNote, document));
+    if (!data.testerNote || !root.TesterNote) return;
+    $("tnote-body").appendChild(root.TesterNote.render(data.testerNote, document));
+    var open = store.get(foldedNoteKey()) !== data.testerNote;
+    showNoteFold(open);
+    $("tnote-toggle").addEventListener("click", function () {
+      open = !open;
+      store.set(foldedNoteKey(), open ? "" : data.testerNote);
+      showNoteFold(open);
+      fitSpacer();
+    });
   }
 
   function renderCount() { $("count").textContent = bannerCount(act(), page); }
