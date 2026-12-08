@@ -185,6 +185,7 @@
       updatedAt: typeof d.updatedAt === "string" ? d.updatedAt.slice(0, 40) : "",
       latestBuild: cleanBuild(d.latestBuild),
       downloadUrl: dl,
+      testerNote: typeof d.testerNote === "string" ? d.testerNote.slice(0, 2000).trim() : "",
       items: out
     };
   }
@@ -336,7 +337,7 @@
   /** The saved picks, notes and opened cards from the stored text. Only an `opened` map written by this version counts: the earlier
    *  `collapsed` map mixed hand choices with automatic ones, so it is ignored and every card starts closed. */
   function parseSaved(raw, ids) {
-    var out = { picks: {}, notes: {}, opened: {}, folds: {}, submitted: {} };
+    var out = { picks: {}, notes: {}, opened: {}, folds: {}, submitted: {}, fixes: {} };
     try {
       var o = JSON.parse(raw || "{}") || {};
       Object.keys(o.picks || {}).forEach(function (k) {
@@ -351,6 +352,9 @@
       });
       Object.keys(o.folds || {}).forEach(function (k) {
         if (typeof o.folds[k] === "boolean") out.folds[k] = o.folds[k];
+      });
+      Object.keys(o.fixes || {}).forEach(function (k) {
+        if (ids[k] && typeof o.fixes[k] === "string") out.fixes[k] = o.fixes[k].slice(0, 60);
       });
       Object.keys(o.notes || {}).forEach(function (k) {
         if (ids[k] && typeof o.notes[k] === "string") out.notes[k] = o.notes[k].slice(0, MAX_NOTE);
@@ -434,9 +438,53 @@
     return items.filter(function (it) { return !isSubmitted(it, picks, submitted); });
   }
 
-  /** Storage key: project + build + data version, so a new data version never inherits old picks. */
-  function storageKey(data) {
-    return "tester:" + data.project + ":" + (data.latestBuild || "-") + ":" + (data.updatedAt || "-");
+  /** One key per project, so picks outlive a publish. What no longer applies is dropped item by item (loadSaved). */
+  function storageKey(data) { return "tester:picks:" + data.project; }
+
+  /** Earlier pages saved under "tester:<project>:<latest build>:<publish time>". The newest of those: { key, build }, or null. */
+  function lastOldKey(keys, project) {
+    var prefix = "tester:" + project + ":";
+    var best = null;
+    keys.forEach(function (k) {
+      if (typeof k !== "string" || k.indexOf(prefix) !== 0) return;
+      var m = /^([A-Za-z0-9.-]+):(-|\d{4}-.*)$/.exec(k.slice(prefix.length));
+      if (m && (!best || m[2] > best.at)) best = { key: k, build: m[1], at: m[2] };
+    });
+    return best;
+  }
+
+  /** An old save does not say which fixes it had seen: those already out in its build count as seen. */
+  function fixesSeenBy(items, savedBuild, buildOrder) {
+    var ranks = buildRanks(items, buildOrder);
+    var out = {};
+    items.forEach(function (it) {
+      var f = it.fixedIn;
+      if (!f) return;
+      var had = savedBuild in ranks && f in ranks ? ranks[savedBuild] >= ranks[f] : savedBuild.localeCompare(f, "en", { numeric: true }) >= 0;
+      if (had) out[it.id] = f;
+    });
+    return out;
+  }
+
+  /**
+   * What this browser has saved that still applies. An item that left the list loses its answer, and so does one with a fix the
+   * answer was given before (`fixes`: item id -> the last fix seen for it). `get` reads a stored value, `keys` lists the stored names.
+   */
+  function loadSaved(data, get, keys) {
+    var ids = {};
+    data.items.forEach(function (it) { ids[it.id] = true; });
+    var raw = get(storageKey(data));
+    var old = raw == null ? lastOldKey(keys, data.project) : null;
+    var out = parseSaved(old ? get(old.key) : raw, ids);
+    if (old) out.fixes = fixesSeenBy(data.items, old.build, data.buildOrder);
+    data.items.forEach(function (it) {
+      if (!it.fixedIn || out.fixes[it.id] === it.fixedIn) return;
+      delete out.picks[it.id];
+      delete out.notes[it.id];
+      delete out.submitted[it.id];
+      out.fixes[it.id] = it.fixedIn;
+    });
+    return out;
   }
 
   /** The two result maps the report sends. Only "works" and "off"; only known items; notes capped. */
@@ -681,7 +729,7 @@
     isReleaseUrl: isReleaseUrl, normalizeData: normalizeData, areaCounts: areaCounts, filterItems: filterItems, countPicks: countPicks, togglePick: togglePick,
     updateAvailable: updateAvailable, buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
     pageOf: pageOf, pageItems: pageItems, canAnswer: canAnswer, statusRuns: statusRuns, bannerCount: bannerCount,
-    storageKey: storageKey, isSubmitted: isSubmitted, unsent: unsent, reportMaps: reportMaps, buildReportBody: buildReportBody,
+    storageKey: storageKey, loadSaved: loadSaved, isSubmitted: isSubmitted, unsent: unsent, reportMaps: reportMaps, buildReportBody: buildReportBody,
     buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildFeatureLink: buildFeatureLink,
     buildDiscordSummary: buildDiscordSummary, MAX_LINK: MAX_LINK
   };
@@ -693,7 +741,12 @@
   var $ = function (id) { return document.getElementById(id); };
   var store = {
     get: function (k) { try { return root.localStorage.getItem(k); } catch (e) { return null; } },
-    set: function (k, v) { try { root.localStorage.setItem(k, v); } catch (e) { /* private mode: picks just aren't remembered */ } }
+    set: function (k, v) { try { root.localStorage.setItem(k, v); } catch (e) { /* private mode: picks just aren't remembered */ } },
+    keys: function () {
+      var out = [];
+      try { for (var i = 0; i < root.localStorage.length; i++) out.push(root.localStorage.key(i)); } catch (e) { return []; }
+      return out;
+    }
   };
 
   var data = null;
@@ -706,6 +759,7 @@
   var kinds = []; // the kind buttons that are on (none = everything); not saved, like the search
   var page = "open"; // "open" (Open Issues) or "resolved" (Resolved Issues)
   var opened = {}; // area -> true: the cards the tester opened by hand (saved); a card not in here is closed
+  var fixes = {}; // item id -> the last fix seen for it (saved): a different one means the answer is out of date
   var folds = {}; // "area<TAB>build" -> true/false: the tester's own choice for a build group inside an area card; unset = newest open, older closed
   var cards = {}; // area -> { section, head, count, list, items }
   var query = "";
@@ -738,17 +792,17 @@
     });
   }
 
-  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes, opened: opened, folds: folds, submitted: submitted })); }
+  function savePicks() { store.set(key, JSON.stringify({ picks: picks, notes: notes, opened: opened, folds: folds, submitted: submitted, fixes: fixes })); }
 
   function loadPicks() {
-    var ids = {};
-    data.items.forEach(function (it) { ids[it.id] = true; });
-    var o = parseSaved(store.get(key), ids);
+    var o = loadSaved(data, store.get, store.keys());
+    fixes = o.fixes;
     picks = o.picks;
     notes = o.notes;
     opened = o.opened;
     folds = o.folds;
     submitted = o.submitted;
+    savePicks(); // so what was dropped stays dropped, even if the item comes back
   }
 
   // What this page's list still holds. Cards and folds are remembered per page (Open Issues keeps the plain area name).
@@ -1115,6 +1169,7 @@
     renderSubmitted(box);
     $("nomatch").hidden = shown.length > 0 || act().length === 0;
     $("empty").hidden = page !== "open" || act().length > 0;
+    $("tester-note").hidden = page !== "open" || !data.testerNote;
     var none = pageItems(data.items, page).length === 0;
     $("empty-resolved").hidden = page !== "resolved" || !none;
     $("has-items").hidden = none;
@@ -1184,6 +1239,11 @@
     ta.value = text;
     ta.focus();
     ta.select();
+  }
+
+  // The note to testers, as elements (note.js).
+  function renderNote() {
+    if (data.testerNote && root.TesterNote) $("tester-note").appendChild(root.TesterNote.render(data.testerNote, document));
   }
 
   function renderCount() { $("count").textContent = bannerCount(act(), page); }
@@ -1453,6 +1513,7 @@
     data = normalizeData(raw);
     key = storageKey(data);
     loadPicks();
+    renderNote();
     renderBanner();
     renderPages();
     renderChips();
@@ -1489,6 +1550,7 @@
   function fail() {
     $("page-title").textContent = "Tester page";
     $("has-items").hidden = true;
+    $("tester-note").hidden = true;
     $("filters").hidden = true;
     $("searchbox").hidden = true;
     $("empty").hidden = true;
