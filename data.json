@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test18",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test19",
   "items": [
     {
       "area": "Quick Test",
@@ -157,18 +157,115 @@
       "area": "Models",
       "change": "bug",
       "firstIn": "5.1.0-test18",
+      "fixedIn": "5.1.0-test19",
       "id": "t-4ae1d36229b4",
       "look": "With a voice on a second device, open Models and pick that device. The voice should be listed with Used by Voice and Shut down.",
-      "status": "working",
+      "status": "retest",
       "title": "Models shows a device's voice"
+    },
+    {
+      "area": "Models",
+      "change": "bug",
+      "firstIn": "5.1.0-test19",
+      "id": "t-329f662fcc01",
+      "look": "Add two voices on this PC, switch between them, and open Models. Both appear, and only the one in use has Start or Shut down.",
+      "title": "Models lists every voice on this PC"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test19",
+      "id": "t-b2868a9913d2",
+      "look": "On Voice, press + Add your own model, pick a speech model not on the list, then press Add and test. You hear a test line, and your voice only changes if you press Use this voice.",
+      "title": "Run a voice model not on the list"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test19",
+      "id": "t-0b895e1b8fed",
+      "look": "Use Breeze, turn on custom voice tags in SkyrimNet 1.4.2, and play. Tags aren't read aloud, and a line tagged whispering sounds that way.",
+      "title": "Custom voice tags on Breeze"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test19",
+      "id": "t-1002fc19ee27",
+      "look": "Use Breeze and open Voice. Emotion strength shows 4 if untouched, or keeps your chosen number.",
+      "title": "Emotion strength starts at 4"
+    },
+    {
+      "area": "NPC voices",
+      "change": "ui",
+      "firstIn": "5.1.0-test19",
+      "id": "t-9025f19b6dbd",
+      "look": "Close the game and SkyrimNet, then search for an NPC. You see one amber line saying SkyrimNet isn't running, and no \"No NPC matches that.\"",
+      "title": "Search for an NPC when SkyrimNet is closed"
+    },
+    {
+      "area": "Voice",
+      "change": "bug",
+      "firstIn": "5.1.0-test19",
+      "id": "t-7461dc21b1ad",
+      "look": "Use Inworld and play a scene with strong moods. Lines sound the part, with no tags or codes read aloud.",
+      "title": "Moods on Inworld"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test19",
+      "id": "t-0862477d25c2",
+      "look": "Use Inworld and play lines where someone sighs, laughs, or pauses. You hear them, with no tags or sound words read aloud.",
+      "title": "Sighs, laughs, and pauses on Inworld"
+    },
+    {
+      "area": "NPC voices",
+      "change": "bug",
+      "firstIn": "5.1.0-test19",
+      "id": "t-50ee79ab3d3f",
+      "look": "With the game closed, search for an NPC, then start the game and leave the page alone. The warning clears and your search fills in.",
+      "title": "SkyrimNet warning clears on its own"
+    },
+    {
+      "area": "NPC voices",
+      "change": "bug",
+      "firstIn": "5.1.0-test19",
+      "id": "t-122cac96d6f1",
+      "look": "Open Make a voice, generate takes, then click outside the pop-up. It stays open.",
+      "title": "Make a voice stays open on outside clicks"
+    },
+    {
+      "area": "NPC voices",
+      "change": "bug",
+      "firstIn": "5.1.0-test19",
+      "id": "t-1acc866374b4",
+      "look": "Press Write from bio on an NPC with no profile, create their profile in SkyrimNet, then press it again. It fills in.",
+      "title": "Write from bio finds a new profile"
+    },
+    {
+      "area": "NPC voices",
+      "change": "bug",
+      "firstIn": "5.1.0-test19",
+      "id": "t-5d86348ac216",
+      "look": "Press Write from bio on an NPC with a long profile. The description ends on a complete sentence.",
+      "title": "Voice descriptions end on a full sentence"
+    },
+    {
+      "area": "NPC voices",
+      "change": "new",
+      "firstIn": "5.1.0-test19",
+      "id": "t-dee8e7ae817c",
+      "look": "Open Make a voice for an NPC and press Draft with AI, then Rewrite line. You get a voice description and sample line that fit the character; Undo restores any text you typed. Without a Dialogue model set up, both buttons are greyed out while Write from bio still works.",
+      "title": "Draft with AI and Rewrite line"
     }
   ],
-  "latestBuild": "5.1.0-test18",
+  "latestBuild": "5.1.0-test19",
   "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "**What to do**\n- **Install** `MultiProxy-Setup-5.1.0-test18.exe`.\n- **Other PCs:** Press **Update Courier** in Overview for each.\n- **Skyrim mod:** No change since test17.\n\n**What is new**\n- **Your own voice model:** Add one to any device (Voice).\n- **A row for each voice device:** Pick its voice and size. **Make primary** moves the speaking there.\n- **Fixes:** Overview, Models, Providers, Routing and the Inworld backup.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
+  "testerNote": "**What to do**\n- **Install** `MultiProxy-Setup-5.1.0-test19.exe`.\n- **Other PCs:** Press **Update Courier** in Overview for each.\n- **Skyrim mod:** No change since test18.\n\n**What is new**\n- **Draft with AI:** Make a voice can write the description and sample line for you.\n- **Your own voice model:** Run one that is not on the list (Voice).\n- **Moods and custom tags:** On Breeze and Inworld.\n- **Updated screens:** Voice (opened voice rows, voice settings, Make a voice) and Models.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -181,5 +278,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T22:16:31Z"
+  "updatedAt": "2026-12-08T22:21:02Z"
 }
