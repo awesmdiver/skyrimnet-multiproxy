@@ -308,15 +308,19 @@
     return o;
   }
 
-  /** { total, can, checked } for a card: can = items with Works / Issue, checked = those answered. */
+  /** An answer a tester can give. "idea" = it works, and here is a suggestion. */
+  function isAnswer(p) { return p === "works" || p === "idea" || p === "off"; }
+
+  var ANSWER_WORDS = { works: "Works", idea: "Idea", off: "Issue" };
+
+  /** { total, can, checked } for a card: can = items with Works / Idea / Issue, checked = those answered. */
   function cardCounts(items, picks) {
     var can = 0;
     var checked = 0;
     items.forEach(function (it) {
       if (!canAnswer(it)) return;
       can++;
-      var p = picks && picks[it.id];
-      if (p === "works" || p === "off") checked++;
+      if (isAnswer(picks && picks[it.id])) checked++;
     });
     return { total: items.length, can: can, checked: checked };
   }
@@ -342,11 +346,11 @@
     try {
       var o = JSON.parse(raw || "{}") || {};
       Object.keys(o.picks || {}).forEach(function (k) {
-        if (ids[k] && (o.picks[k] === "works" || o.picks[k] === "off")) out.picks[k] = o.picks[k];
+        if (ids[k] && isAnswer(o.picks[k])) out.picks[k] = o.picks[k];
       });
       Object.keys(o.submitted || {}).forEach(function (k) {
         var s = o.submitted[k];
-        if (ids[k] && s && (s.answer === "works" || s.answer === "off")) out.submitted[k] = { answer: s.answer, at: typeof s.at === "string" ? s.at.slice(0, 40) : "" };
+        if (ids[k] && s && isAnswer(s.answer)) out.submitted[k] = { answer: s.answer, at: typeof s.at === "string" ? s.at.slice(0, 40) : "" };
       });
       Object.keys(o.opened || {}).forEach(function (k) {
         if (o.opened[k] === true) out.opened[k] = true;
@@ -416,17 +420,19 @@
     return which;
   }
 
-  /** { works, off, untested } for the picks over the current items. */
+  /** { works, idea, off, untested } for the picks over the current items. */
   function countPicks(items, picks) {
-    var c = { works: 0, off: 0, untested: 0 };
+    var c = { works: 0, idea: 0, off: 0, untested: 0 };
     items.forEach(function (it) {
       var p = picks && picks[it.id];
-      if (p === "works") c.works++;
-      else if (p === "off") c.off++;
+      if (isAnswer(p)) c[p]++;
       else c.untested++;
     });
     return c;
   }
+
+  /** "Works 2 · Issue 1"; Idea is named only when there is one. */
+  function countLine(c) { return "Works " + c.works + (c.idea ? " · Idea " + c.idea : "") + " · Issue " + c.off; }
 
   /** True when the item was sent and its answer has not changed since. */
   function isSubmitted(it, picks, submitted) {
@@ -488,15 +494,15 @@
     return out;
   }
 
-  /** The two result maps the report sends. Only "works" and "off"; only known items; notes capped. */
+  /** The two result maps the report sends. Only real answers; only known items; notes (Idea and Issue) capped. */
   function reportMaps(items, picks, notes) {
     var results = {};
     var out = {};
     items.filter(canAnswer).forEach(function (it) {
       var p = picks && picks[it.id];
-      if (p === "works" || p === "off") results[it.id] = p;
+      if (isAnswer(p)) results[it.id] = p;
       var n = notes && typeof notes[it.id] === "string" ? notes[it.id].trim().slice(0, MAX_NOTE) : "";
-      if (n && p === "off") out[it.id] = n;
+      if (n && (p === "off" || p === "idea")) out[it.id] = n;
     });
     return { results: results, notes: out };
   }
@@ -513,11 +519,13 @@
     lines.push("```");
     lines.push("");
     lines.push("**" + data.project + " test results, build " + (payload.build || "unknown") + "**");
-    lines.push("Works " + c.works + " · Issue " + c.off);
-    items.forEach(function (it) {
-      if (maps.results[it.id] === "off") {
-        lines.push("- Issue: " + it.title + (maps.notes[it.id] ? " — " + maps.notes[it.id] : ""));
-      }
+    lines.push(countLine(c));
+    ["idea", "off"].forEach(function (answer) {
+      items.forEach(function (it) {
+        if (maps.results[it.id] === answer) {
+          lines.push("- " + ANSWER_WORDS[answer] + ": " + it.title + (maps.notes[it.id] ? " — " + maps.notes[it.id] : ""));
+        }
+      });
     });
     return lines.join("\n");
   }
@@ -541,6 +549,17 @@
     return { url: url, tooLong: url.length > MAX_LINK, body: body };
   }
 
+  /** The prefilled form's address; a note that would make it too long is left out. */
+  function formLink(repo, params, noteField, note) {
+    if (note && String(note).trim()) params[noteField] = String(note).trim().slice(0, MAX_NOTE);
+    var url = issueBase(repo) + "?" + q(params);
+    if (url.length > MAX_LINK) {
+      delete params[noteField];
+      url = issueBase(repo) + "?" + q(params);
+    }
+    return url;
+  }
+
   /** Link that opens the bug form with the item and build filled in. */
   function buildBugLink(data, item, build, note) {
     if (!isValidRepo(data.repo)) return "";
@@ -552,14 +571,19 @@
     if (item) {
       params.item = item.title + " [" + item.id + "]";
       params.first_in = item.firstIn;
-      if (note && String(note).trim()) params.what_happened = String(note).trim().slice(0, MAX_NOTE);
     }
-    var url = issueBase(data.repo) + "?" + q(params);
-    if (url.length > MAX_LINK) {
-      delete params.what_happened;
-      url = issueBase(data.repo) + "?" + q(params);
-    }
-    return url;
+    return formLink(data.repo, params, "what_happened", item ? note : "");
+  }
+
+  /** Link that opens the feature request form about one item, with the build filled in. */
+  function buildIdeaLink(data, item, build, note) {
+    if (!isValidRepo(data.repo)) return "";
+    return formLink(data.repo, {
+      template: "feature.yml",
+      title: "Idea: " + item.title.slice(0, 120),
+      item: item.title + " [" + item.id + "]",
+      build: cleanBuild(build)
+    }, "idea", note);
   }
 
   function buildFeatureLink(data) {
@@ -572,22 +596,26 @@
     var items = unsent(data.items, picks, submitted);
     var maps = reportMaps(items, picks, notes);
     var works = [];
+    var ideas = [];
     var off = [];
     items.forEach(function (it) {
+      var line = "- " + it.title + (maps.notes[it.id] ? ": " + maps.notes[it.id] : "");
       if (maps.results[it.id] === "works") works.push(it.title);
-      if (maps.results[it.id] === "off") off.push("- " + it.title + (maps.notes[it.id] ? ": " + maps.notes[it.id] : ""));
+      if (maps.results[it.id] === "idea") ideas.push(line);
+      if (maps.results[it.id] === "off") off.push(line);
     });
+    var lists = [];
+    if (ideas.length) lists.push("Idea (" + ideas.length + "):\n" + ideas.join("\n"));
+    if (off.length) lists.push("Issue (" + off.length + "):\n" + off.join("\n"));
     var head = data.project + " test results, build " + (cleanBuild(build) || "unknown");
     var parts = [head];
     if (works.length) parts.push("Works (" + works.length + "): " + works.join("; "));
-    if (off.length) parts.push("Issue (" + off.length + "):\n" + off.join("\n"));
-    var text = parts.join("\n");
+    var text = parts.concat(lists).join("\n");
     if (text.length > DISCORD_LIMIT) {
-      // Drop the long "works" list first, keep the problems.
+      // Drop the long "works" list first, keep the ideas and problems.
       parts = [head];
       if (works.length) parts.push("Works: " + works.length + " items");
-      if (off.length) parts.push("Issue (" + off.length + "):\n" + off.join("\n"));
-      text = parts.join("\n");
+      text = parts.concat(lists).join("\n");
       if (text.length > DISCORD_LIMIT) text = text.slice(0, DISCORD_LIMIT - 1) + "…";
     }
     return text;
@@ -748,7 +776,7 @@
     updateAvailable: updateAvailable, buildRanks: buildRanks, groupItems: groupItems, cardCounts: cardCounts, cardOpen: cardOpen, withChoice: withChoice, groupBuilds: groupBuilds, groupOpen: groupOpen, withFold: withFold, parseSaved: parseSaved, cardLabel: cardLabel, areaColor: areaColor,
     pageOf: pageOf, pageItems: pageItems, canAnswer: canAnswer, statusRuns: statusRuns, bannerCount: bannerCount,
     storageKey: storageKey, loadSaved: loadSaved, isSubmitted: isSubmitted, unsent: unsent, reportMaps: reportMaps, buildReportBody: buildReportBody,
-    buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildFeatureLink: buildFeatureLink,
+    buildReportLink: buildReportLink, buildBugLink: buildBugLink, buildIdeaLink: buildIdeaLink, buildFeatureLink: buildFeatureLink,
     buildDiscordSummary: buildDiscordSummary, MAX_LINK: MAX_LINK
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -859,7 +887,23 @@
     return box;
   }
 
-  function bugHref(it) { return buildBugLink(data, it, build, notes[it.id] || ""); }
+  // What the box under an item says for each answer that has one.
+  var REPORT_BOX = {
+    idea: {
+      label: "What would make this better? (Marked as working.)",
+      button: "Open a prefilled feature request",
+      cls: "out-idea",
+      caption: "Opens a separate GitHub request with this item and your build filled in. It still counts as working in Send my results below.",
+      link: buildIdeaLink
+    },
+    off: {
+      label: "What went wrong? (optional)",
+      button: "Open a prefilled bug report",
+      cls: "out-warn",
+      caption: "Opens a separate GitHub bug report with this item and your build filled in. Your passes still go in Send my results below.",
+      link: buildBugLink
+    }
+  };
 
   function makeRow(it) {
     var li = el("li", "item");
@@ -873,7 +917,7 @@
 
     var offBox = el("div", "off-box");
     offBox.hidden = true;
-    var noteLbl = el("label", "sr-or-small", "What went wrong? (optional)");
+    var noteLbl = el("label", "sr-or-small");
     var nid = "note-" + it.id;
     noteLbl.setAttribute("for", nid);
     var note = el("textarea", "input note");
@@ -881,19 +925,20 @@
     note.rows = 2;
     note.maxLength = MAX_NOTE;
     note.value = notes[it.id] || "";
-    var link = el("a", "btn warn-btn", "Open a prefilled bug report");
+    var link = el("a");
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     offBox.appendChild(noteLbl);
     offBox.appendChild(note);
     offBox.appendChild(link);
-    offBox.appendChild(el("div", "tiny", "Opens a separate GitHub bug report with this item and your build filled in. Your passes still go in Send my results below."));
+    var caption = el("div", "tiny");
+    offBox.appendChild(caption);
     main.appendChild(offBox);
 
     var seg = el("div", "seg");
     seg.setAttribute("role", "group");
     seg.setAttribute("aria-label", "Result for " + it.title);
-    var opts = [["works", "Works"], ["off", "Issue"]];
+    var opts = [["works", "Works"], ["idea", "Idea"], ["off", "Issue"]];
     var btns = {};
     opts.forEach(function (o) {
       var b = el("button", "seg-opt seg-" + o[0], o[1]);
@@ -912,16 +957,26 @@
     note.addEventListener("input", function () {
       notes[it.id] = note.value;
       savePicks();
-      link.href = bugHref(it);
+      setHref();
     });
+
+    function setHref() {
+      var box = REPORT_BOX[picks[it.id]];
+      if (box) link.href = box.link(data, it, build, notes[it.id] || "");
+    }
 
     function update() {
       var p = picks[it.id] || "untested";
-      btns.works.setAttribute("aria-pressed", p === "works" ? "true" : "false");
-      btns.off.setAttribute("aria-pressed", p === "off" ? "true" : "false");
-      li.className = "item" + (p === "works" ? " is-works" : p === "off" ? " is-off" : "");
-      offBox.hidden = p !== "off";
-      if (p === "off") link.href = bugHref(it);
+      opts.forEach(function (o) { btns[o[0]].setAttribute("aria-pressed", p === o[0] ? "true" : "false"); });
+      li.className = "item" + (isAnswer(p) ? " is-" + p : "");
+      var box = REPORT_BOX[p];
+      offBox.hidden = !box;
+      if (!box) return;
+      noteLbl.textContent = box.label;
+      link.textContent = box.button;
+      link.className = "btn report-btn " + box.cls;
+      caption.textContent = box.caption;
+      setHref();
     }
     update();
     li.appendChild(main);
@@ -1140,7 +1195,7 @@
       main.appendChild(titleLine(it));
       var st = el("div", "item-look");
       st.appendChild(el("span", "sub-dot", ""));
-      st.appendChild(document.createTextNode(" " + it.area + " · " + (submitted[it.id].answer === "works" ? "Works" : "Issue")));
+      st.appendChild(document.createTextNode(" " + it.area + " · " + ANSWER_WORDS[submitted[it.id].answer]));
       main.appendChild(st);
       var undo = el("button", "btn ghost", "Undo");
       undo.type = "button";
@@ -1197,7 +1252,7 @@
   function renderBar() {
     // Both pages' answers: that is what Send my results sends.
     var c = countPicks(unsent(data.items, picks, submitted).filter(canAnswer), picks);
-    $("counts").textContent = "Works " + c.works + " · Issue " + c.off;
+    $("counts").textContent = countLine(c);
   }
 
   function show(view) {
@@ -1604,7 +1659,7 @@
       var at = new Date().toISOString();
       data.items.filter(canAnswer).forEach(function (it) {
         var p = picks[it.id];
-        if ((p === "works" || p === "off") && !isSubmitted(it, picks, submitted)) submitted[it.id] = { answer: p, at: at };
+        if (isAnswer(p) && !isSubmitted(it, picks, submitted)) submitted[it.id] = { answer: p, at: at };
       });
       savePicks();
       renderChips();
