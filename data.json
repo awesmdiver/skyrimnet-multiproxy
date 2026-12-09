@@ -35,30 +35,6 @@
       "area": "Voice",
       "change": "new",
       "firstIn": "5.1.0-test17",
-      "id": "t-1f886ab5b5aa",
-      "look": "On Routing, pick Voice and add a backup (another device or a cloud voice). Turn off the first voice device and talk to an NPC. The backup should speak, and the first one should take over again when it is back.",
-      "title": "Voice backups"
-    },
-    {
-      "area": "Voices",
-      "change": "changed",
-      "firstIn": "5.1.0-test17",
-      "id": "t-5f0753f796e9",
-      "look": "With voice on another device, update its Courier, then pick On other devices under Make voices. New and Failed voices should finish and be heard in game.",
-      "title": "Make NPC voices on another device"
-    },
-    {
-      "area": "Voices",
-      "change": "new",
-      "firstIn": "5.1.0-test17",
-      "id": "t-b7f2a2bb4f48",
-      "look": "With a cloud voice provider set up, pick a local choice under Make voices and tick Use in cloud if needed. Stop your local voice and make an NPC voice. It should still be made, and Voices made should say it was made in the cloud.",
-      "title": "Cloud fallback for NPC voices"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.1.0-test17",
       "id": "t-e9fac1539f19",
       "look": "Install the updated MultiProxy mod. With Automatic voices busy, type a line, talk with open mic, or start a fight. New voices should wait, then carry on once things are quiet.",
       "title": "Background voice work waits while you play (Skyrim 1.6 only, not 1.7)"
@@ -279,5 +255,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T02:49:27Z"
+  "updatedAt": "2026-12-09T03:14:43Z"
 }
