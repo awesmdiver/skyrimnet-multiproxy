@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test20",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test21",
   "items": [
     {
       "area": "Quick Test",
@@ -76,8 +76,10 @@
       "area": "Overview",
       "change": "bug",
       "firstIn": "5.1.0-test18",
+      "fixedIn": "5.1.0-test21",
       "id": "t-34af9c813ed7",
       "look": "With a voice running on two devices, open Overview. Each device should count it and have its own Voice row with Shut down.",
+      "status": "retest",
       "title": "Overview shows every running voice"
     },
     {
@@ -97,14 +99,6 @@
       "look": "With a voice on a second device, open Models and pick that device. The voice should be listed with Used by Voice and Shut down.",
       "status": "retest",
       "title": "Models shows a device's voice"
-    },
-    {
-      "area": "Models",
-      "change": "bug",
-      "firstIn": "5.1.0-test19",
-      "id": "t-329f662fcc01",
-      "look": "Add two voices on this PC, switch between them, and open Models. Both appear, and only the one in use has Start or Shut down.",
-      "title": "Models lists every voice on this PC"
     },
     {
       "area": "Voice",
@@ -235,14 +229,78 @@
       "look": "Use Antigravity as your Dialogue model and play. No black window should flash when it answers.",
       "status": "retest",
       "title": "No flashing window with Antigravity"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test21",
+      "id": "t-2df620f27198",
+      "look": "In Voice, turn on Even out voices in the Voice volume card, move the slider and press Play a test line: the voice should get louder or quieter.",
+      "title": "Voice volume: even out voices, with a slider"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test21",
+      "id": "t-3c63f15c873b",
+      "look": "In Voice, Fish Audio is listed beside Breeze and Higgs. Pick it, follow the steps and press Test Voice: you should hear it speak.",
+      "title": "Fish Audio is offered as a voice"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test21",
+      "id": "t-71e74032b9a2",
+      "look": "Make a voice and play a line as usual. It should sound and work the same. On AMD or Intel cards, Qwen3-TTS is no longer offered.",
+      "title": "The voice engine moves to a newer version"
+    },
+    {
+      "area": "Local device",
+      "change": "perf",
+      "firstIn": "5.1.0-test21",
+      "id": "t-446a499a78cd",
+      "look": "Start a chat model and look at your system memory use: it should be lower than before.",
+      "title": "The chat model stops keeping a copy of itself in system memory"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test21",
+      "id": "t-6d669e8390c5",
+      "look": "In Quick Switch, pick Inworld for Voice. On the Voice tab choose Streaming and follow the SkyrimNet steps. Talk to an NPC: the voice should start before the whole line is ready.",
+      "title": "Inworld's voice can stream"
+    },
+    {
+      "area": "Other devices",
+      "change": "ui",
+      "firstIn": "5.1.0-test21",
+      "id": "t-d9addcd13154",
+      "look": "Open a device on Other devices. You should see a bar showing what is using its graphics memory.",
+      "title": "Graphics memory bar on Other devices"
+    },
+    {
+      "area": "Overview",
+      "change": "bug",
+      "firstIn": "5.1.0-test21",
+      "id": "t-d2ff102eb598",
+      "look": "Stop a backup voice on a device: its row stays on Overview with Start. Start a chat model on another device: it shows in Models and services, even if no task uses it.",
+      "title": "Overview keeps a stopped voice and shows running chat models"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test21",
+      "id": "t-16f0b07d7dad",
+      "look": "Voice tab, Voice clips card: the list is a table with the NPC, the kind of character (follower, jarl, guard and so on), the game ID and the file. Play, edit words, replace and remove are small icon buttons. You should see the NPC's name and game ID for clips made from an NPC's row; older clips show a dash for the kind.",
+      "title": "Voice clips are a table with icon buttons"
     }
   ],
-  "latestBuild": "5.1.0-test20",
+  "latestBuild": "5.1.0-test21",
   "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- **Updated screens:** **Voice** and **Providers**.\n- **Fix issue with Antigravity flashing a screen**.\n- **Make NPC voices later, or retry all failed**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
+  "testerNote": "- **Courier is new (build 58):** press **Update Courier** in Overview for each other PC.\n- **Updated screens:** **Voice** (clips table, volume), **Overview** and **Other devices**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -255,5 +313,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T03:14:43Z"
+  "updatedAt": "2026-12-09T09:55:29Z"
 }
