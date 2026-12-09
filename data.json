@@ -164,6 +164,14 @@
       "title": "Models shows a device's voice"
     },
     {
+      "area": "Other",
+      "firstIn": "5.1.0-test18",
+      "id": "t-2f514a4283bd",
+      "look": "",
+      "status": "working",
+      "title": "Antigravity opens a terminal window sometimes after sending a prompt request."
+    },
+    {
       "area": "Models",
       "change": "bug",
       "firstIn": "5.1.0-test19",
@@ -278,5 +286,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-08T22:21:02Z"
+  "updatedAt": "2026-12-09T00:29:20Z"
 }
