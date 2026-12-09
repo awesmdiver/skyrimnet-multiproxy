@@ -28,7 +28,7 @@
       "fixedIn": "5.1.0-test16",
       "id": "t-48adbc612323",
       "look": "On Overview, stop the decision model on a device. Its Running here icon should turn amber and its count should go down. Hover the icon to see why, then press Start.",
-      "status": "retest",
+      "status": "confirmed",
       "title": "Device warnings in the Running here pop-over"
     },
     {
@@ -54,15 +54,6 @@
       "id": "t-5f0753f796e9",
       "look": "With voice on another device, update its Courier, then pick On other devices under Make voices. New and Failed voices should finish and be heard in game.",
       "title": "Make NPC voices on another device"
-    },
-    {
-      "area": "Voices",
-      "change": "new",
-      "firstIn": "5.1.0-test17",
-      "id": "t-f3db864831f9",
-      "look": "With voice running on more than one device, choose On other devices under Make voices and pick one that is not speaking. New NPC voices should be made there and heard in game.",
-      "status": "working",
-      "title": "Pick which device makes NPC voices"
     },
     {
       "area": "Voices",
@@ -168,7 +159,7 @@
       "firstIn": "5.1.0-test18",
       "id": "t-2f514a4283bd",
       "look": "",
-      "status": "working",
+      "status": "resolved",
       "title": "Antigravity opens a terminal window sometimes after sending a prompt request."
     },
     {
@@ -286,5 +277,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T00:29:20Z"
+  "updatedAt": "2026-12-09T02:26:38Z"
 }
