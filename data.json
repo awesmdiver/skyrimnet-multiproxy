@@ -240,48 +240,32 @@
       "change": "changed",
       "firstIn": "5.1.0-test22",
       "id": "t-159e6cbeaec7",
-      "look": "On the Voice tab, open Which voice?. Fish Audio is in the list, each voice shows its exact version, and a Streaming column says Yes or a dash. Press Man and Woman on Fish Audio: you should hear it speak.",
-      "title": "Which voice? lists Fish Audio, versions and Streaming"
+      "look": "Open the Voice tab and open Which voice?. You should see Fish Audio in the list, each voice's exact version, and a Streaming column showing Yes or a dash. Press Man and Woman on Fish Audio; you should hear it speak.",
+      "title": "Which voice? shows Fish Audio, versions, and Streaming"
     },
     {
       "area": "Overview",
       "change": "ui",
       "firstIn": "5.1.0-test22",
       "id": "t-6b2dbafcc8f7",
-      "look": "Start a voice and a decision model, then open Overview. In Models and services their rows show the model's name, such as Breeze or Fish Audio.",
-      "title": "Overview names the voice and decision model"
+      "look": "Start a voice model and a decision model, then open Overview. Under Models and services, their rows should show each model's name (such as Breeze or Fish Audio).",
+      "title": "Overview names running voice and decision models"
     },
     {
       "area": "Overview",
       "change": "ui",
       "firstIn": "5.1.0-test22",
       "id": "t-446f947af9ef",
-      "look": "Stop a voice or decision model, then open Overview. Its row still shows the model's name.",
-      "title": "Stopped voice and decision rows name their model"
-    },
-    {
-      "area": "Voice",
-      "change": "changed",
-      "firstIn": "5.1.0-test22",
-      "id": "t-a3d3641bda7d",
-      "look": "On the Voice tab, open Which voice? and press Man and Woman for VoxCPM2 and MOSS-TTS Nano. You should hear each one speak.",
-      "title": "Which voice? plays VoxCPM2 and MOSS-TTS Nano"
-    },
-    {
-      "area": "Overview",
-      "change": "bug",
-      "firstIn": "5.1.0-test22",
-      "id": "t-51baef7a6833",
-      "look": "Open Overview with a Claude program on another device. Only models you use are listed, not every Claude model.",
-      "title": "Overview skips unused Claude models on other devices"
+      "look": "Stop a voice or decision model, then open Overview. Its row should still show which model is set up.",
+      "title": "Overview keeps model names when stopped"
     },
     {
       "area": "Voice",
       "change": "bug",
       "firstIn": "5.1.0-test22",
       "id": "t-1237b809472a",
-      "look": "Update the other device's Courier. With speech to text running there, install a different voice. It installs without stopping at \"Old voice still running\".",
-      "title": "Switching voices works with speech to text on"
+      "look": "Update Courier on the other device. With speech to text running on that same device, install a different voice. It should install without stopping at \"Old voice still running\".",
+      "title": "Switching voices with speech to text on"
     }
   ],
   "latestBuild": "5.1.0-test22",
@@ -289,7 +273,7 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- **Fixed:** switching voices while speech to text is on.\n- **Update Courier** on your other devices first (Overview).\n- **Updated screens:** **Voice** and **Overview**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
+  "testerNote": "- **Update Courier** on other devices first (**Overview**).\n- **Fixed:** Switching voices with speech to text on.\n- **Updated screens:** **Voice**, **Overview**.\n\nReport anything broken, out of place, or showing an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -302,5 +286,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T22:09:29Z"
+  "updatedAt": "2026-12-09T23:50:40Z"
 }
