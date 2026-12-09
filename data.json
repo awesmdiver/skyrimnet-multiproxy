@@ -300,7 +300,7 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- **Courier is new (build 58):** press **Update Courier** in Overview for each other PC.\n- **Updated screens:** **Voice** (clips table, volume), **Overview** and **Other devices**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
+  "testerNote": "- **New:**\n  - **Voice volume** (even out voices, with a slider)\n  - **Fish Audio** as a voice\n  - **Inworld** streaming\n- **Updated screens:** **Voice** (clips table), **Overview** and **Other devices**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -313,5 +313,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T09:55:29Z"
+  "updatedAt": "2026-12-09T10:00:09Z"
 }
