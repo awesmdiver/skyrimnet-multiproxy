@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test21",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test22",
   "items": [
     {
       "area": "Quick Test",
@@ -118,22 +118,6 @@
     },
     {
       "area": "Voice",
-      "change": "changed",
-      "firstIn": "5.1.0-test19",
-      "id": "t-1002fc19ee27",
-      "look": "Use Breeze and open Voice. Emotion strength shows 4 if untouched, or keeps your chosen number.",
-      "title": "Emotion strength starts at 4"
-    },
-    {
-      "area": "NPC voices",
-      "change": "ui",
-      "firstIn": "5.1.0-test19",
-      "id": "t-9025f19b6dbd",
-      "look": "Close the game and SkyrimNet, then search for an NPC. You see one amber line saying SkyrimNet isn't running, and no \"No NPC matches that.\"",
-      "title": "Search for an NPC when SkyrimNet is closed"
-    },
-    {
-      "area": "Voice",
       "change": "bug",
       "firstIn": "5.1.0-test19",
       "id": "t-7461dc21b1ad",
@@ -197,14 +181,6 @@
       "title": "Make NPC voices later, or retry all failed"
     },
     {
-      "area": "Voices",
-      "change": "changed",
-      "firstIn": "5.1.0-test20",
-      "id": "t-28bd3d3496fb",
-      "look": "At the top of Voice, switch between Standard and Streaming (SkyrimNet's voice engine setting must match; steps are under How to connect SkyrimNet). The dot beside it should be green when lines play. When it isn't green, hover the dot: it should say what to do.",
-      "title": "Standard or Streaming switch"
-    },
-    {
       "area": "NPC voices",
       "change": "changed",
       "firstIn": "5.1.0-test20",
@@ -236,71 +212,84 @@
       "firstIn": "5.1.0-test21",
       "id": "t-2df620f27198",
       "look": "In Voice, turn on Even out voices in the Voice volume card, move the slider and press Play a test line: the voice should get louder or quieter.",
+      "status": "working",
       "title": "Voice volume: even out voices, with a slider"
     },
     {
       "area": "Voice",
       "change": "new",
       "firstIn": "5.1.0-test21",
+      "fixedIn": "5.1.0-test22",
       "id": "t-3c63f15c873b",
       "look": "In Voice, Fish Audio is listed beside Breeze and Higgs. Pick it, follow the steps and press Test Voice: you should hear it speak.",
+      "status": "retest",
       "title": "Fish Audio is offered as a voice"
-    },
-    {
-      "area": "Voice",
-      "change": "changed",
-      "firstIn": "5.1.0-test21",
-      "id": "t-71e74032b9a2",
-      "look": "Make a voice and play a line as usual. It should sound and work the same. On AMD or Intel cards, Qwen3-TTS is no longer offered.",
-      "title": "The voice engine moves to a newer version"
-    },
-    {
-      "area": "Local device",
-      "change": "perf",
-      "firstIn": "5.1.0-test21",
-      "id": "t-446a499a78cd",
-      "look": "Start a chat model and look at your system memory use: it should be lower than before.",
-      "title": "The chat model stops keeping a copy of itself in system memory"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.1.0-test21",
-      "id": "t-6d669e8390c5",
-      "look": "In Quick Switch, pick Inworld for Voice. On the Voice tab choose Streaming and follow the SkyrimNet steps. Talk to an NPC: the voice should start before the whole line is ready.",
-      "title": "Inworld's voice can stream"
-    },
-    {
-      "area": "Other devices",
-      "change": "ui",
-      "firstIn": "5.1.0-test21",
-      "id": "t-d9addcd13154",
-      "look": "Open a device on Other devices. You should see a bar showing what is using its graphics memory.",
-      "title": "Graphics memory bar on Other devices"
     },
     {
       "area": "Overview",
       "change": "bug",
       "firstIn": "5.1.0-test21",
+      "fixedIn": "5.1.0-test22",
       "id": "t-d2ff102eb598",
       "look": "Stop a backup voice on a device: its row stays on Overview with Start. Start a chat model on another device: it shows in Models and services, even if no task uses it.",
+      "status": "retest",
       "title": "Overview keeps a stopped voice and shows running chat models"
     },
     {
       "area": "Voice",
       "change": "changed",
-      "firstIn": "5.1.0-test21",
-      "id": "t-16f0b07d7dad",
-      "look": "Voice tab, Voice clips card: the list is a table with the NPC, the kind of character (follower, jarl, guard and so on), the game ID and the file. Play, edit words, replace and remove are small icon buttons. You should see the NPC's name and game ID for clips made from an NPC's row; older clips show a dash for the kind.",
-      "title": "Voice clips are a table with icon buttons"
+      "firstIn": "5.1.0-test22",
+      "id": "t-159e6cbeaec7",
+      "look": "On the Voice tab, open Which voice?. Fish Audio is in the list, each voice shows its exact version, and a Streaming column says Yes or a dash. Press Man and Woman on Fish Audio: you should hear it speak.",
+      "title": "Which voice? lists Fish Audio, versions and Streaming"
+    },
+    {
+      "area": "Overview",
+      "change": "ui",
+      "firstIn": "5.1.0-test22",
+      "id": "t-6b2dbafcc8f7",
+      "look": "Start a voice and a decision model, then open Overview. In Models and services their rows show the model's name, such as Breeze or Fish Audio.",
+      "title": "Overview names the voice and decision model"
+    },
+    {
+      "area": "Overview",
+      "change": "ui",
+      "firstIn": "5.1.0-test22",
+      "id": "t-446f947af9ef",
+      "look": "Stop a voice or decision model, then open Overview. Its row still shows the model's name.",
+      "title": "Stopped voice and decision rows name their model"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test22",
+      "id": "t-a3d3641bda7d",
+      "look": "On the Voice tab, open Which voice? and press Man and Woman for VoxCPM2 and MOSS-TTS Nano. You should hear each one speak.",
+      "title": "Which voice? plays VoxCPM2 and MOSS-TTS Nano"
+    },
+    {
+      "area": "Overview",
+      "change": "bug",
+      "firstIn": "5.1.0-test22",
+      "id": "t-51baef7a6833",
+      "look": "Open Overview with a Claude program on another device. Only models you use are listed, not every Claude model.",
+      "title": "Overview skips unused Claude models on other devices"
+    },
+    {
+      "area": "Voice",
+      "change": "bug",
+      "firstIn": "5.1.0-test22",
+      "id": "t-1237b809472a",
+      "look": "Update the other device's Courier. With speech to text running there, install a different voice. It installs without stopping at \"Old voice still running\".",
+      "title": "Switching voices works with speech to text on"
     }
   ],
-  "latestBuild": "5.1.0-test21",
+  "latestBuild": "5.1.0-test22",
   "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- **New:**\n  - **Voice volume** (even out voices, with a slider)\n  - **Fish Audio** as a voice\n  - **Inworld** streaming\n- **Updated screens:** **Voice** (clips table), **Overview** and **Other devices**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
+  "testerNote": "- **Fixed:** switching voices while speech to text is on.\n- **Update Courier** on your other devices first (Overview).\n- **Updated screens:** **Voice** and **Overview**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -313,5 +302,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T10:00:09Z"
+  "updatedAt": "2026-12-09T22:09:29Z"
 }
