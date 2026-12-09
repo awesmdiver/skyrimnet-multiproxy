@@ -266,7 +266,7 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- **Install** `MultiProxy-Setup-5.1.0-test20.exe`.\n- **Other PCs** not updated since test19: press **Update Courier** in **Overview**.\n- **Skyrim mod:** unchanged since test19.\n- **Updated screens:** **Voice** and **Providers**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
+  "testerNote": "- **Updated screens:** **Voice** and **Providers**.\n- **Fix issue with Antigravity flashing a screen**.\n- **Make NPC voices later, or retry all failed**.\n\nReport anything that **doesn't work**, looks out of place or shows an odd warning.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -279,5 +279,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T02:42:39Z"
+  "updatedAt": "2026-12-09T02:49:27Z"
 }
