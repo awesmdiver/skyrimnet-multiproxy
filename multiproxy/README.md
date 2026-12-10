@@ -16,7 +16,7 @@
 - **Use AI services SkyrimNet doesn't natively support:** Connect the subscriptions you already pay for—**Claude**, **ChatGPT**, **Google AI Pro**, or **SuperGrok** (no API key needed)—or plug in API keys for **GLM (z.ai)**, **Nano-GPT**, **OpenAI**, **DeepSeek**, **Gemini**, **xAI**, **Continuum**, **Kilo Gateway**, **TypeSafe**, **Qwen Cloud**, **Inworld** (chat, decisions, voice, and speech-to-text), and **Perplexity** (quick decisions), plus free allowances from **Cloudflare Workers AI**, **Mistral**, and **Groq**.
 - **Switch, route, and protect your game in one place:** Mix and match local and cloud models freely. Use **Quick Switch** to change models for chat, decisions, voice, and speech-to-text in seconds, or open **Routing** to set automatic backups, load balancing, and custom per-character routes. Built-in tag fixing, retries, context trimming, **Quick test**, and live **Speeds** tracking keep NPCs talking without silent failures.
 
-MultiProxy installs like a normal program, sits quietly by your clock, and is ready out of the box. It builds on [galanx's original Claude-SkyrimNet-Proxy](https://github.com/galanx/Claude-SkyrimNet-Proxy) with no extra patches required. See Credits below.
+MultiProxy installs like a normal program, sits quietly by your clock, and is ready out of the box.
 
 ### 📋 At a Glance
 
