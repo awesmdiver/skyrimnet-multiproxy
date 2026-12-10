@@ -613,7 +613,7 @@ let skMach = null;
 function skMachineOf(name) { return (((skOv || {}).v2 || {}).machines || []).find(x => x.name === name) || null; }
 // A machine's name on a model page: a link to its page when it is one of the Overview's machines, plain words otherwise (a cloud service is not a machine).
 function skMachineName(name) {
-  return skMachineOf(name) ? '<a class="lm-link" onclick="skOpenMachine(decodeURIComponent(\'' + encodeURIComponent(name) + '\'), \'model\')">' + _escapeHtml(name) + '</a>' : _escapeHtml(name);
+  return skMachineOf(name) ? '<a class="lm-link" data-m="' + _escapeHtml(name) + '" onclick="skOpenMachine(this.dataset.m, \'model\')">' + _escapeHtml(name) + '</a>' : _escapeHtml(name);
 }
 function skOpenMachine(name, from) {
   skJob = null; skJobData = null;

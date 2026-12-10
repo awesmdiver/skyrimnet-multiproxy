@@ -23,6 +23,7 @@ from typing import Callable, Optional
 
 from aiohttp import web
 
+import courier_loglines
 import decision_engine as de
 import file_transfer
 import local_models
@@ -128,6 +129,10 @@ class CourierDecisions:
         return cur
 
     # ---- the llama.cpp engine: this device's own (an existing one, or the one Local models downloads) ----------------------------------------------------------
+    async def _for_driver(self, kind: str) -> str:
+        """The kind that would be downloaded here (`local_models.kind_for_driver`): only the CUDA 13 one depends on the driver."""
+        return local_models.kind_for_driver(kind, await self.local.gpu()) if kind == local_models.CUDA13_KIND else kind
+
     def _engine_kind(self) -> str:
         return str((self.local._cfg().get("engine") or {}).get("kind") or "") if self.local is not None else ""
 
@@ -149,7 +154,7 @@ class CourierDecisions:
         """The engine build this device would download, or None when it already has one that is new enough for llama.cpp's own decision API."""
         if self.local is None or self.local.engine_exe_current():
             return None
-        return self._engine_kind() or await self.local.default_engine_kind()
+        return await self._for_driver(self._engine_kind() or await self.local.default_engine_kind())
 
     async def _ensure_engine(self, on_progress) -> Path:
         local = self.local
@@ -158,7 +163,7 @@ class CourierDecisions:
             return exe
         if not local.folder:
             self._ensure_folder()
-        kind = self._engine_kind() or await local.default_engine_kind()
+        kind = await self._for_driver(self._engine_kind() or await local.default_engine_kind())      # the same kind the main device was told to send
         copy = self._engine_copy_waiting(kind)
         if copy is not None:                              # the main device sent its own runner: unpack it here and the download is not needed
             path, build = copy
@@ -248,7 +253,15 @@ class CourierDecisions:
         if source not in ("kept", "internet"):
             raise de.DecisionError(400, "Unknown download option · MultiProxy didn't recognize that way to get the files.")
         self.mode = source
-        self.engine.start_runner_install() if runner_only else self.engine.start_install()
+        job = self.engine.start_runner_install() if runner_only else self.engine.start_install()
+        what = "Decision model engine setup" if runner_only else "Decision model setup"
+        try:
+            how = "the main device sends the files" if source == "kept" else "this device downloads the files itself"
+            files = [] if runner_only else [f"{f.name} ({courier_loglines._size(f.size)})" for f in self.engine.spec().files()]
+            self.log.info(f"{what} asked: {how}" + (f"; {', '.join(files)}" if files else ""))
+            courier_loglines.watch_job(self.log, job, what)
+        except Exception:
+            pass          # a log line never stops a setup
         self.invalidate()
         return self.status_json(fresh=True)
 

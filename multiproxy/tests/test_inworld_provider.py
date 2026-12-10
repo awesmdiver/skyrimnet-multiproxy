@@ -329,7 +329,7 @@ class TestDecisions:
         assert not prov.ready(), "a key with no decision model on its list leaves the row off"
 
     def test_the_default_order_puts_it_after_typesafe_and_before_perplexity(self, proxy_module):
-        assert proxy_module.decision_wiring.DECISION_ORDER == ("local", "typesafe", "inworld", "perplexity", "google", "nano")
+        assert proxy_module.decision_wiring.DECISION_ORDER == ("local", "typesafe", "inworld", "perplexity", "google", "qwen", "nano")
 
     def test_a_whole_decision_goes_to_it_and_the_speeds_row_names_it(self, proxy_module, test_client, inworld, monkeypatch):
         monkeypatch.setattr(proxy_module.decision_handles.engine, "installed", lambda key=None: False)

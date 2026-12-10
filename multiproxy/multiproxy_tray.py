@@ -34,7 +34,7 @@ import build_info
 import hidden_process
 import local_channel
 import process_watch
-import readable_json
+import one_settings
 import settings_files
 
 PROGRAM_DIR = Path(__file__).resolve().parent
@@ -83,7 +83,7 @@ STATE_WORDS = {"running": "Running", "starting": "Starting", "stopped": "Stopped
 
 
 def menu_model(*, version: str, state: str, start_with_windows: bool, start_with_windows_supported: bool, start_stop_with_skyrim: bool,
-               skyrim_tick_enabled: bool, update_available: bool, problem: str = "", build: str = "") -> list:
+               skyrim_tick_enabled: bool, update_available: bool, problem: str = "", build: str = "", test_build: str = "") -> list:
     """The tray menu, top to bottom. `key` says what a click does; `text` None is a separator. `problem` (a failed or crashed
     server) becomes the first line, so it is read in the menu and not only in the icon's hover text."""
     items = [{"key": "problem", "text": problem, "enabled": False}] if problem else []
@@ -102,7 +102,7 @@ def menu_model(*, version: str, state: str, start_with_windows: bool, start_with
     items.append({"key": "start_stop_skyrim", "enabled": bool(skyrim_tick_enabled), "checked": bool(start_stop_with_skyrim),
                   "text": "Start and stop with Skyrim" if skyrim_tick_enabled else "Start and stop with Skyrim (install the mod from Settings)"})
     if update_available:
-        items += [{"key": "-", "text": None}, {"key": "update", "text": "● New version available…"}]
+        items += [{"key": "-", "text": None}, {"key": "update", "text": f"● Test build {test_build} is ready…" if test_build else "● New version available…"}]
     items += [{"key": "-", "text": None}, {"key": "quit", "text": "Quit MultiProxy"}]
     return items
 
@@ -152,10 +152,14 @@ class SingleInstance:
     def serve(self, on_open: Callable[[], None], on_quit: Optional[Callable[[], None]] = None) -> threading.Thread:
         def loop():
             while self._sock:
+                s = self._sock
                 try:
-                    conn, _ = self._sock.accept()
-                except OSError:
-                    return
+                    conn, _ = s.accept()
+                except (OSError, AttributeError):
+                    if self._sock is None or self._sock.fileno() == -1:
+                        return          # released
+                    time.sleep(0.2)     # (a caller that gave up before it was picked up: keep listening)
+                    continue
                 try:
                     conn.settimeout(2)
                     word = conn.recv(16).strip()
@@ -485,6 +489,16 @@ class Controller:
         except Exception:
             return False
 
+    def keep_start_with_windows(self) -> bool:
+        """The saved setting says on but Windows has it off, or has no entry: turn it on in Windows. True when it did."""
+        try:
+            e = self._run_entry()
+            if not e.supported or e.is_on() or not settings_files.read_json(self.config_path).get("start_with_windows"):
+                return False
+            return e.keep_on()
+        except Exception:
+            return False
+
     def start_with_windows_on(self) -> bool:
         e = self._run_entry()
         return e.is_on() if e.supported else bool(settings_files.read_json(self.config_path).get("start_with_windows"))
@@ -492,7 +506,7 @@ class Controller:
     def start_stop_with_skyrim_on(self) -> bool:
         if "autoClose" in self.snapshot:
             return bool(self.snapshot["autoClose"])
-        return settings_files.ini_get_bool(self.ini_path, "General", "AutoCloseWithSkyrim", False)
+        return one_settings.tray_option_bool(self.ini_path, "General", "AutoCloseWithSkyrim", False)
 
     def mod_detected(self) -> bool:
         return bool(self.snapshot.get("modDetected"))
@@ -500,10 +514,15 @@ class Controller:
     def update_available(self) -> bool:
         return (self.snapshot.get("update") or {}).get("state") == "available"
 
+    def test_build(self) -> str:
+        """The newer test build's number when that is what the notice is about (an approved beta tester), else ""."""
+        u = self.snapshot.get("update") or {}
+        return str(u.get("latest") or "") if u.get("testBuild") else ""
+
     def menu(self) -> list:
         return menu_model(version=self.snapshot.get("version") or self.version, state=self.host.state, start_with_windows=self.start_with_windows_on(),
                           start_with_windows_supported=self._run_entry().supported, start_stop_with_skyrim=self.start_stop_with_skyrim_on(),
-                          skyrim_tick_enabled=self.mod_detected(), update_available=self.update_available(),
+                          skyrim_tick_enabled=self.mod_detected(), update_available=self.update_available(), test_build=self.test_build(),
                           problem=self.hover() if self.host.state in ("failed", "crashed") else "", build=self.build)
 
     # ---- what the clicks do ----
@@ -528,10 +547,11 @@ class Controller:
         if not e.supported:
             return
         on = not e.is_on()
-        if e.set(on):
-            cfg = settings_files.read_json(self.config_path)
-            cfg["start_with_windows"] = on
-            readable_json.write_private(self.config_path, cfg)
+        was = settings_files.read_json(self.config_path).get("start_with_windows")
+        save = lambda value: one_settings.update(self.config_path, lambda cfg: cfg.__setitem__("start_with_windows", value))
+        save(on)          # saved first: a Settings page read meanwhile must not turn a switched-off entry back on
+        if not e.set(on, clear_windows_off=True):          # the player's own click: it turns on even when Windows had it off
+            save(bool(was))
 
     def do_start_stop_skyrim(self) -> None:
         if not self.mod_detected():
@@ -539,7 +559,7 @@ class Controller:
         on = not self.start_stop_with_skyrim_on()
         if self.host.state == "running" and self._http("POST", "/config/settings", {"startStopWithSkyrim": on}) is not None:
             return
-        settings_files.ini_set(self.ini_path, "General", "AutoCloseWithSkyrim", "true" if on else "false")
+        one_settings.tray_set_option(self.ini_path, "General", "AutoCloseWithSkyrim", "true" if on else "false")
 
     def do_update(self) -> None:
         self.open_url((self.snapshot.get("update") or {}).get("url") or RELEASES_URL)
@@ -601,15 +621,29 @@ ICON_LOOK_PAUSES = (2, 4)                   # seconds before the first look, the
 ICON_RETRY_PAUSES = (3, 5, 10, 15, 30)      # after each new try: how long to wait before looking again; this many tries, then stop quietly
 ICON_MISSING_LINE = "The tray icon was not in Windows' taskbar; adding it again (try {n} of {total})"
 ICON_GAVE_UP_LINE = "The tray icon is still not in Windows' taskbar after {total} tries; giving up. MultiProxy keeps running: start it again from the Start menu to open the dashboard"
+# The icon is in the taskbar but Windows keeps it in the hidden icons (the ^ arrow): Windows 11 puts a new program's icon there until the player drags it out or turns it on in
+# the taskbar's own settings. Written once a start, so a "can't find the icon" report says where it is (2026-12-05: a tester's PC read this as missing five times and gave up).
+ICON_TUCKED_LINE = "The tray icon is in Windows' hidden icons (the ^ arrow next to the clock), not on the taskbar itself"
 
 
 class IconKeeper:
     """Looks twice that Windows has the icon and adds it again, a few times with a pause, when it does not. Opens no window and sends no notification: it only writes log lines.
-    `present()` -> True / False / None (cannot tell: nothing is done); `add_again()` adds it; `wait(seconds)` -> True when the program is quitting (then everything stops)."""
+    `present()` -> True / False / None (cannot tell: nothing is done); `add_again()` adds it; `wait(seconds)` -> True when the program is quitting (then everything stops).
+    `in_view()` (optional) -> False when the icon is there but tucked in the hidden icons: logged once, never re-added for it (that is Windows' choice, and the player's)."""
 
-    def __init__(self, present: Callable, add_again: Callable, log: Callable, wait: Callable, look_pauses=ICON_LOOK_PAUSES, retry_pauses=ICON_RETRY_PAUSES):
-        self.present, self.add_again, self.log, self.wait = present, add_again, log, wait
+    def __init__(self, present: Callable, add_again: Callable, log: Callable, wait: Callable, look_pauses=ICON_LOOK_PAUSES, retry_pauses=ICON_RETRY_PAUSES, in_view: Optional[Callable] = None):
+        self.present, self.add_again, self.log, self.wait, self.in_view = present, add_again, log, wait, in_view
         self.look_pauses, self.retry_pauses = tuple(look_pauses), tuple(retry_pauses)
+
+    def run(self) -> str:
+        result = self._run()
+        if result in ("ok", "fixed") and self.in_view is not None:
+            try:
+                if self.in_view() is False:
+                    self.log(ICON_TUCKED_LINE)
+            except Exception:
+                pass
+        return result
 
     def _looks_missing(self) -> Optional[bool]:
         try:
@@ -618,7 +652,7 @@ class IconKeeper:
             return None
         return None if ok is None else not ok
 
-    def run(self) -> str:
+    def _run(self) -> str:
         """-> "ok" (it was there both times), "fixed", "gave up", "unknown" (cannot tell here) or "stopped" (the program was quitting)."""
         missing = False
         for pause in self.look_pauses:
@@ -650,20 +684,32 @@ class IconKeeper:
 
 
 def windows_icon_present(icon) -> Optional[bool]:
-    """Does Windows have this pystray icon? True / False, or None when it cannot be asked (not Windows, or pystray looks different). Two questions, both must say yes: a
-    "change the tooltip" request for it (refused when the icon was never added) and where its square is (Shell_NotifyIconGetRect)."""
+    """Does Windows have this pystray icon? True / False, or None when it cannot be asked (not Windows, or pystray looks different). One question: a "change the tooltip"
+    request for it, which Windows refuses when it doesn't have the icon (never added, or lost when Explorer restarted).
+    Not where its square is (Shell_NotifyIconGetRect): that call also fails for an icon Windows 11 keeps in the hidden icons, so a fine icon read as missing every time,
+    was taken out and put back five times and then "given up" on (2026-12-05, a tester's PC). That answer is only `windows_icon_in_view`'s now, for one log line."""
     if sys.platform != "win32":
         return None
     import ctypes
-    from ctypes import wintypes
     try:
         from pystray._util import win32
         hwnd, uid = icon._hwnd, id(icon)
     except Exception:
         return None
     data = win32.NOTIFYICONDATAW(cbSize=ctypes.sizeof(win32.NOTIFYICONDATAW), hWnd=hwnd, hID=uid, uFlags=win32.NIF_TIP, szTip=(icon.title or "")[:127])
-    if not win32.Shell_NotifyIcon(win32.NIM_MODIFY, data):
-        return False
+    return bool(win32.Shell_NotifyIcon(win32.NIM_MODIFY, data))
+
+
+def windows_icon_in_view(icon) -> Optional[bool]:
+    """Is the icon on the taskbar itself (True), or tucked in the hidden icons (False)? None when it cannot be asked. Only for a log line: it never decides a re-add."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    try:
+        hwnd, uid = icon._hwnd, id(icon)
+    except Exception:
+        return None
 
     class IconId(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT), ("guidItem", ctypes.c_byte * 16)]
@@ -673,7 +719,7 @@ def windows_icon_present(icon) -> Optional[bool]:
         ident, rect = IconId(ctypes.sizeof(IconId), hwnd, uid), wintypes.RECT()
         return get_rect(ctypes.byref(ident), ctypes.byref(rect)) == 0
     except (AttributeError, OSError):
-        return True                          # (an older Windows without that call: the first answer stands)
+        return None                          # (an older Windows without that call)
 
 
 def windows_add_again(icon) -> None:
@@ -734,7 +780,8 @@ class Tray:
             icon.visible = True
             threading.Thread(target=self._poll_loop, daemon=True).start()
             if sys.platform == "win32":
-                keeper = IconKeeper(lambda: windows_icon_present(icon), lambda: windows_add_again(icon), self.ctl.log, self.ctl.quit_requested.wait)
+                keeper = IconKeeper(lambda: windows_icon_present(icon), lambda: windows_add_again(icon), self.ctl.log, self.ctl.quit_requested.wait,
+                                    in_view=lambda: windows_icon_in_view(icon))
                 threading.Thread(target=keeper.run, daemon=True).start()
         self.icon = self.pystray.Icon("SkyrimNet MultiProxy", make_icon("yellow"), "MultiProxy: starting…", self._menu())
         threading.Thread(target=self._watch_quit, daemon=True).start()
@@ -876,6 +923,8 @@ def run_tray(args) -> int:
     log.info(f"Tray app started (from Skyrim: {args.from_skyrim})")
     if ctl.refresh_run_entry():
         log.info("The Start-with-Windows entry now points at SkyrimNet MultiProxy's own startup launcher (it showed as Python in Windows' Startup list)")
+    if ctl.keep_start_with_windows():
+        log.info("Start with Windows is on: switched it on in Windows too")
     lock.serve(ctl.do_open_dashboard, ctl.do_quit)       # ("quit" is how the installer closes a running tray app before an upgrade or an uninstall)
     ctl.write_pointer()
     ctl.host.start()

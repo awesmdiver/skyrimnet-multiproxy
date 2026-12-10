@@ -172,7 +172,8 @@ $evidence = ($found.Count -gt 0) -or [bool]$runCommand -or [bool]$shortcutTarget
 $win = '1'; $winWhy = 'default'
 $fileWin = $null
 try { if ($pickedCfg -and ($pickedCfg.PSObject.Properties.Name -contains 'start_with_windows')) { $fileWin = [bool]$pickedCfg.start_with_windows } } catch { }
-if ($courier -and $null -ne $fileWin) { $win = if ($fileWin) { '1' } else { '0' }; $winWhy = 'settings' }
+# The Courier's saved choice always wins. MultiProxy's wins when it is on, or when it is off and there is no entry: an off WITH an entry can come from an install that did not save its tick.
+if ($null -ne $fileWin -and ($courier -or $fileWin -or -not $runCommand)) { $win = if ($fileWin) { '1' } else { '0' }; $winWhy = 'settings' }
 elseif ($noteWin -eq '0' -or $noteWin -eq '1') { $win = $noteWin; $winWhy = 'note' }
 elseif ($runCommand) { $win = '1'; $winWhy = 'detected' }
 elseif ($evidence) { $win = '0'; $winWhy = 'detected' }

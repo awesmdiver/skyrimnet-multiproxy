@@ -252,7 +252,7 @@ def stage_program(name: str, dest: Path) -> list:
     files = [f"{m}.py" for m in product_modules(name)]
     entries = [(ROOT / f, f) for f in files] + [(ROOT / src, d) for src, d in product["data"].items()]
     for src, d in entries:
-        if Path(d).name in NEVER or Path(d).name.endswith(".tmp") or "claude" in Path(d).parts[:-1]:
+        if Path(d).name in NEVER or re.search(r"\.log(\.\d+)?$", Path(d).name) or Path(d).name.endswith(".tmp") or "claude" in Path(d).parts[:-1]:
             raise BuildError(f"Refusing to package {d}: it holds a player's own settings or secrets and must never be in an installer.")
         if not src.is_file():
             raise BuildError(f"Can't build: {src} is missing.")
@@ -512,10 +512,24 @@ def mod_repo() -> Path:
     return ROOT.parent / "skyrimnet-multiproxy"
 
 
+# Paths in the mod repo that are not the mod's code (2026-12-05): a commit that touches only these doesn't stop the build. The public copy of MultiProxy, the banner and
+# pictures, docs, the repo's own CI, and the top-level text files (README, release notes, RELEASING, TECHNICAL, notices, START HERE). Everything else (src/, CMakeLists.txt,
+# skse-project.json, SkyrimNetMultiProxy.ini, scripts/, tools/, the build and setup scripts, LICENSE, .gitignore) still counts as the mod and stops it.
+MOD_NOT_CODE_DIRS = ("multiproxy/", "assets/", "docs/", ".github/")
+MOD_NOT_CODE_TOP = re.compile(r"^[^/]+\.md$|^START HERE\.txt$", re.IGNORECASE)
+
+
+def mod_not_code(path: str) -> bool:
+    """True for a mod-repo path that isn't the mod's code (MOD_NOT_CODE_DIRS, MOD_NOT_CODE_TOP)."""
+    p = path.strip().replace("\\", "/")
+    return p.startswith(MOD_NOT_CODE_DIRS) or bool(MOD_NOT_CODE_TOP.match(p))
+
+
 def check_mod_needed(src: str, repo: Path) -> tuple:
     """MOD_NEEDED_VERSION, the oldest Skyrim mod MultiProxy still asks players to have, and MOD_NEEDED_COMMIT, the mod repo's commit it carries (multiproxy.py,
     2026-12-04). Stops the build when the mod repo's origin/master has moved on and the two weren't raised, so players are asked to update the mod exactly when
-    its code changed (RELEASING.md). Returns (version, commit)."""
+    its code changed (RELEASING.md). A move that only touched paths outside the mod's code (mod_not_code: the public MultiProxy copy, README, release notes,
+    assets) passes with one line saying so (2026-12-05). Returns (version, commit)."""
     v = re.search(r'^MOD_NEEDED_VERSION\s*=\s*"([^"]+)"', src, re.M)
     c = re.search(r'^MOD_NEEDED_COMMIT\s*=\s*"([0-9a-fA-F]{7,40})"', src, re.M)
     if not (v and c):
@@ -526,6 +540,12 @@ def check_mod_needed(src: str, repo: Path) -> tuple:
                          "Set MULTIPROXY_PUBLIC_REPO to the skyrimnet-multiproxy folder.")
     head = r.stdout.strip().lower()
     if not head.startswith(c.group(1).lower()):
+        d = run(["git", "-C", str(repo), "diff", "--name-only", c.group(1), head])
+        changed = [p for p in d.stdout.splitlines() if p.strip()] if d.returncode == 0 else None
+        if changed is not None and all(mod_not_code(p) for p in changed):
+            say(f"  The Skyrim mod's repo moved from {c.group(1)[:7]} to {head[:7]}, but only outside the mod's code ({len(changed)} files: "
+                "public MultiProxy copy, README, release notes, assets or docs): the mod's code is unchanged")
+            return v.group(1), c.group(1)
         raise BuildError(f"The Skyrim mod's code changed: its repo's origin/master is {head[:7]}, but multiproxy.py records {c.group(1)[:7]} for MOD_NEEDED_VERSION "
                          f"{v.group(1)}. Set MOD_NEEDED_VERSION to the version being built (its release number) and MOD_NEEDED_COMMIT to {head}, so players are "
                          "asked to update the mod (RELEASING.md, \"The Skyrim mod\").")
@@ -533,6 +553,9 @@ def check_mod_needed(src: str, repo: Path) -> tuple:
 
 
 MOD_DLL = "SKSE/Plugins/SkyrimNetMultiProxy.dll"
+# The optional second plugin (skyrim-activity/: uses CommonLibSSE-NG and the Address Library) and the licences of what is built into it. Both or neither.
+ACTIVITY_DLL = "SKSE/Plugins/SkyrimNetMultiProxyActivity.dll"
+ACTIVITY_NOTICES = "SKSE/Plugins/SkyrimNetMultiProxyActivity-licenses.txt"
 _BETA_LABEL = re.compile(rb"[-_. ]beta[-_. ]?\d", re.IGNORECASE)
 _COMMONLIB = re.compile(rb"commonlib", re.IGNORECASE)
 _ADDRESS_LIBRARY = re.compile(rb"versionlib-", re.IGNORECASE)
@@ -544,22 +567,26 @@ def _in_dll(pattern, dll: bytes) -> bool:
 
 
 def check_mod_package(path: Path) -> None:
-    """The one mod file everyone gets is a single DLL, written against SKSE's plain plugin interface (MIT, like the rest of MultiProxy): no licence folder, no beta label,
-    no CommonLibSSE and no Address Library in it. Stops the build, saying what is wrong, so a wrong zip never ends up in an installer."""
+    """The mod file everyone gets: the main DLL, written against SKSE's plain plugin interface (MIT, like the rest of MultiProxy), with no beta label, no CommonLibSSE and no
+    Address Library in it, so it starts MultiProxy on every game version. Beside it only the optional activity plugin with its licence file. Stops the build, saying what is
+    wrong, so a wrong zip never ends up in an installer."""
     try:
         zf = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError):
         raise BuildError(f"The Skyrim mod package {path} isn't a zip file.")
     with zf:
         names = sorted(i.filename for i in zf.infolist() if not i.is_dir())
-        if names != [MOD_DLL]:
+        if names not in ([MOD_DLL], sorted([MOD_DLL, ACTIVITY_DLL, ACTIVITY_NOTICES])):
             missing = [] if MOD_DLL in names else [MOD_DLL]
-            extra = [n for n in names if n != MOD_DLL]
-            raise BuildError("The Skyrim mod package must hold the one mod file and nothing else. "
+            if (ACTIVITY_DLL in names) != (ACTIVITY_NOTICES in names):
+                missing.append(ACTIVITY_NOTICES if ACTIVITY_DLL in names else ACTIVITY_DLL)
+            extra = [n for n in names if n not in (MOD_DLL, ACTIVITY_DLL, ACTIVITY_NOTICES)]
+            raise BuildError("The Skyrim mod package must hold the mod file, optionally the activity plugin with its licence file, and nothing else. "
                              + (f"Missing: {', '.join(missing)}. " if missing else "") + (f"Not allowed: {', '.join(extra)}. " if extra else "")
                              + "Rebuild it in the public repo.")
         dll = zf.read(MOD_DLL)
-    if _in_dll(_BETA_LABEL, dll):
+        second = zf.read(ACTIVITY_DLL) if ACTIVITY_DLL in names else b""
+    if _in_dll(_BETA_LABEL, dll) or _in_dll(_BETA_LABEL, second):
         raise BuildError("The Skyrim mod file still has a beta label in it. Rebuild it from the final version.")
     if _in_dll(_COMMONLIB, dll):
         raise BuildError("The Skyrim mod file still has CommonLibSSE in it. It must be the build that needs no extra library. Rebuild it in the public repo.")

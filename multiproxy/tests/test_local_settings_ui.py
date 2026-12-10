@@ -42,7 +42,7 @@ def state(**over):
     return st
 
 
-DRAFT = {"layers": "auto", "fitTargetMb": "auto", "ctx": 32768, "parallel": 2, "flashAttn": "auto", "cacheType": "f16", "extraArgs": []}
+DRAFT = {"layers": "auto", "fitTargetMb": "auto", "ctx": 32768, "parallel": 2, "flashAttn": "auto", "cacheType": "f16", "loadMode": "auto", "extraArgs": []}
 EST = {"checks": [], "preset": "suggested", "command": "llama-server -m a.gguf", "totalMb": 8192, "cardMb": 24564, "summary": "about 8 of 24 GB", "exactNote": "x", "checked": False}
 
 HARNESS = r"""
@@ -83,7 +83,7 @@ class TestTheWordsOfTheMockup:
     def test_the_device_card(self):
         h = device()
         for words in ("This device", "msi", "NVIDIA GeForce RTX 4090", "24 GB graphics memory", "Reset to suggested",
-                      "These settings apply to every local model on this device, unless you change them for a specific model below.",
+                      "These settings apply to every local model on this device, unless you change them for a specific model (⚙).",
                       "Suggested for this device", "Chosen for this graphics card. Fast, and leaves room for the game.", "Fastest replies", "One request at a time, as fast as it can go.",
                       "Share the card", "Leaves more graphics memory free for the game.", "Custom", "You changed something below.",
                       "Graphics card layers", "--n-gpu-layers", "Automatic fits the model into your free space.",
@@ -95,7 +95,7 @@ class TestTheWordsOfTheMockup:
                       "Auto (recommended)", "On", "Off (only with the full-size cache)",
                       "Smaller cache", "--cache-type-k / -v", "q8_0 halves the cache memory with almost no loss in quality.",
                       "q8_0 (recommended)", "f16 (full size)", "q4_0 (smallest)",
-                      "Graphics memory with your busiest model (estimate)", "about 8 of 24 GB", "(the cache is exact, the rest is an estimate)",
+                      "Graphics memory with your busiest model (estimate)", "about 8 of 24 GB", "The cache is exact; the rest is an estimate.",
                       "Takes effect the next time a model starts.", "Save", "Save and restart running models"):
             assert words in h, words
 
@@ -108,19 +108,20 @@ class TestTheWordsOfTheMockup:
         h = node_run({"h": f"lsAdvancedHtml({S()})"})["h"]
         for words in ("Advanced: your own flags",
                       "If the boxes above don't cover what you need, pass extra commands to llama-server here. You can also paste a command line from someone else. MultiProxy uses your exact text.",
-                      "Paste llama-server flags here to fill the boxes above.", "The command MultiProxy will run", "Copy command", "Clear", "Save", "Save and restart running models",
-                      "Takes effect the next time a model starts."):
+                      "Paste llama-server flags here to fill the boxes above.", "The command MultiProxy will run", "Copy command", "Clear"):
             assert words in h, words
+        assert "Save and restart" not in h, "the card's own footer saves the flags too"
 
     def test_the_model_panel(self):
         st = state()
         h = node_run({"h": f"lsModelPanelHtml({S(open={'gemma-4-e4b': {'ctx': 16000, 'parallel': 2}})}, {json.dumps(st['models'][1])})"})["h"]
-        for words in ("Gemma 4 E4B", "2 settings changed for this model", "Only what really depends on this model. Everything else uses this device's settings.",
+        for words in ("Gemma 4 E4B", "Settings for this model", "Overrides this device's settings", "Cancel", "Only what really depends on this model. Everything else uses this device's settings.",
                       "Memory per conversation", "How much text it can hold in mind at once. Bigger uses more graphics memory. (This device's default: about 48 pages)",
                       "tokens, about 24 pages of text", "Shared by the 2 requests at the same time: each gets about 12 pages.",
                       "Requests at the same time", "This model answers up to 2 at a time. (This device's default: 2)",
-                      "Everything else uses this device's settings.", "Use this device's settings", "Save and restart this model"):
+                      "Use this device's settings", "Save and restart this model"):
             assert words in h.replace("&#39;", "'") or words in h, words
+        assert h.replace("&#39;", "'").count("Everything else uses this device's settings.") == 1, "the repeated bottom line is gone"
 
     def test_the_decision_engine_card_moved_to_the_decisions_tab(self):
         import decision_ui
@@ -241,15 +242,24 @@ class TestTheStates:
 
 @needs_node
 class TestPerModelTags:
-    def test_the_tag_and_the_button_on_a_models_row(self):
+    def test_the_tag_is_only_for_a_model_with_its_own_settings(self):
         r = node_run({"set": f"lsState = {json.dumps(state())}", "a": "lsModelTag('kev-4b')", "b": "lsModelTag('gemma-4-e4b')", "c": "lsModelTag('nope')"})
-        assert "Uses this device's settings".replace("'", "&#39;") in r["a"] or "Uses this device's settings" in r["a"]
-        assert "Change for this model" in r["a"] and "2 settings changed for this model" in r["b"] and r["c"] == ""
+        assert r["a"] == "" and r["c"] == ""
+        assert r["b"] == '<span class="sk-tag" title="2 settings changed for this model">Custom settings</span>'
         one = node_run({"set": f"lsState = {json.dumps(state(models=[dict(state()['models'][1], overridden=['ctx'])]))}", "a": "lsModelTag('gemma-4-e4b')"})["a"]
-        assert "1 setting changed for this model" in one
+        assert 'title="1 setting changed for this model"' in one
 
-    def test_before_anything_is_loaded_there_is_no_tag(self):
-        assert node_run({"a": "lsModelTag('kev-4b')"})["a"] == ""
+    def test_before_anything_is_loaded_there_is_no_tag_and_no_cog(self):
+        assert node_run({"a": "lsModelTag('kev-4b')", "b": "lsCog('kev-4b')"}) == {"a": "", "b": ""}
+
+    def test_the_pop_ups_main_button_and_use_the_devices_settings(self):
+        st = state()
+        r = node_run({"stopped": f"lsModelPanelHtml({S(open={'kev-4b': {}})}, {json.dumps(st['models'][0])}, false)",
+                      "running": f"lsModelPanelHtml({S(open={'kev-4b': {}})}, {json.dumps(st['models'][0])}, true)"})
+        assert "Uses this device" in r["stopped"] and 'id="lsMUse-kev-4b" disabled' in r["stopped"]
+        assert re.search(r'class="primary" onclick="lsSaveModel\(\'kev-4b\', \'save\'\)"', r["stopped"])
+        assert re.search(r'class="primary" onclick="lsSaveModel\(\'kev-4b\', \'restart-model\'\)"', r["running"])
+        assert r["running"].count('class="primary"') == 1 and r["stopped"].count('class="primary"') == 1
 
 
 @needs_node
@@ -259,12 +269,12 @@ class TestAdvancedAnswers:
 
     def test_what_a_pasted_line_made_of_it(self):
         p = self.parse("--n-gpu-layers 99 --ctx-size 32000 --parallel 1 --batch-size 512 --ubatch-size 512 --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on --cache-reuse 0 "
-                       "--host 127.0.0.1 --port 8602 -m D:\\models\\Kev-4B.gguf --threads 8 --rope-scaling yarn --no-mmap")
+                       "--host 127.0.0.1 --port 8602 -m D:\\models\\Kev-4B.gguf --threads 8 --rope-scaling yarn --no-mmap --mlock")
         h = node_run({"h": f"lsParseHtml({json.dumps(p)}, true)"})["h"]
-        assert "Understood and filled in above:" in h and "graphics card layers, memory per conversation, requests at the same time, flash attention, smaller cache." in h and ">Undo<" in h
+        assert "Understood and filled in above:" in h and "graphics card layers, memory per conversation, requests at the same time, flash attention, keep system memory free, smaller cache." in h and ">Undo<" in h
         assert "Kept as extra flags (MultiProxy has not tested these):" in h and "<code>--threads 8</code> · <code>--rope-scaling yarn</code>" in h and "They are passed to llama-server as they are." in h
         assert '<b class="mp-wl-lead">Flags managed by MultiProxy</b>' in h and '<code class="mp-wl-v">--host</code>, <code class="mp-wl-v">--port</code>, <code class="mp-wl-v">-m</code>' in h
-        assert '<b class="mp-wl-lead">Flag name changed</b>' in h and "<code class=\"mp-wl-v\">--no-mmap</code> isn't in this llama.cpp version—use <code class=\"mp-wl-v\">-lm none</code> instead." in h
+        assert '<b class="mp-wl-lead">Flag name changed</b>' in h and "<code class=\"mp-wl-v\">--mlock</code> isn't in this llama.cpp version—use <code class=\"mp-wl-v\">-lm mmap+mlock</code> instead." in h
         assert "⚠️" in h
 
     def test_flags_that_are_not_allowed_say_why_and_there_is_no_undo_without_anything_filled_in(self):
@@ -339,9 +349,15 @@ class TestSavePaths:
         assert out["result"] == ["Saved. The new settings apply the next time a model starts.", False]
 
     def test_save_and_restart_running_models(self):
-        out = save_paths(self.LOAD + "await lsSave('restart-all'); return lsNote;")
+        out = save_paths(self.LOAD + "await lsSave('restart-all'); return lsNote;", save_reply={"saved": True, "needsMemoryCheck": False, "restarted": ["gemma-4-e2b"]})
         assert [c for c in posts(out) if c["url"].endswith("/config/local-models/settings")][0]["body"]["apply"] == "restart-all"
         assert out["result"] == "Saved. Running models are restarting with them."
+
+    def test_save_and_restart_with_nothing_running_just_says_saved(self):
+        # 2026-12-05, the director: no model was running, and the box said they were restarting (and stayed). Now only the footer's Saved.
+        out = save_paths(self.LOAD + "await lsSave('restart-all'); return [lsNote, lsSavedQuiet, lsS().saved, lsS().restartOffer];",
+                         save_reply={"saved": True, "needsMemoryCheck": False, "restarted": []})
+        assert out["result"] == ["", True, True, False]
 
     def test_a_refused_save_keeps_what_was_typed_and_shows_why(self):
         out = save_paths(self.LOAD + "lsDraft.cacheType = 'q8_0'; lsDraft.flashAttn = 'off'; lsDirty = true; await lsSave('save'); return [lsErr.text, lsDirty, lsDraft.flashAttn];",
@@ -442,3 +458,99 @@ class TestTheTwoColumnLayout:
 
     def test_one_request_gets_all_of_it(self):
         assert "One request gets all of it: about 48 pages." in device(draft=dict(DRAFT, parallel=1))
+
+
+@needs_node
+class TestOneSaveForTheCardAndItsFlags:
+    def test_flags_typed_a_moment_ago_are_read_before_saving(self):
+        out = save_paths("await lsLoad(true); lsRawInput('--threads 8'); const on = lsDirty; lsParseTimer = 1; await lsSave('save'); return on;")
+        urls = [c["url"] for c in posts(out)]
+        assert out["result"] is True and urls.index("/config/local-models/settings/parse") < urls.index("/config/local-models/settings")
+
+    def test_closing_the_pop_up_saves_nothing(self):
+        out = save_paths("await lsLoad(true); lsOpenModel('kev-4b'); lsSetModel('kev-4b', 'parallel', '1'); lsCloseModel('kev-4b'); return Object.keys(lsOpen);")
+        assert out["result"] == [] and not [c for c in posts(out) if c["url"].endswith("/config/local-models/settings")]
+
+
+@needs_node
+def test_a_removed_model_takes_its_didnt_start_card_with_it():
+    code = """
+const box = { innerHTML: 'old card' };
+globalThis.window = globalThis;
+globalThis.document = { getElementById: () => box };
+globalThis.esc = s => String(s == null ? '' : s);
+""" + ui.LOCAL_SETTINGS_JS + """
+(async () => {
+  globalThis.lmState = { installed: [{ id: 'kev', state: 'stopped' }] };
+  lsState = { models: [{ id: 'kev' }] };
+  lsFails = { gone: { failed: true, id: 'gone', name: 'Removed Model', message: 'x' } };
+  await lsSync();
+  console.log(JSON.stringify({ left: Object.keys(lsFails), box: box.innerHTML }));
+})().catch(e => { console.error(e.stack); process.exit(1); });
+"""
+    r = subprocess.run([NODE, "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr[:1500]
+    assert json.loads(r.stdout) == {"left": [], "box": ""}
+
+
+# ---- Keep system memory free (design/mockup-keep-system-memory-free.html, "Proposed, final") ----
+def body(**kw):
+    return node_run({"h": f"lsBodyHtml({S(**kw)})"})["h"]
+
+
+def plain_text(h):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h)).strip()
+
+
+@needs_node
+class TestKeepSystemMemoryFree:
+    def test_two_recessed_panels_the_bar_at_the_foot_of_the_first_and_the_new_field_in_the_second(self):
+        h = body()
+        first, second = h.split('<div class="sp">')[1], h.split('<div class="sp">')[2]
+        assert h.count('<div class="sp">') == 2
+        assert "Fit in graphics memory" in first and all(w in first for w in ("--n-gpu-layers", "--parallel", "--fit-target", "--ctx-size", "--cache-type-k / -v", "--flash-attn"))
+        assert first.index('class="ls-est-box"') > first.index("--flash-attn"), "the estimate sits inside the panel, at the bottom"
+        box = first.split('<div class="ls-est-box" id="lsEst">')[1]
+        assert box.index("ls-est-top") < box.index('class="ls-bar"') < box.index("The cache is exact; the rest is an estimate.")
+        assert re.search(r'ls-est-top"><span class="ls-muted">Graphics memory with your busiest model \(estimate\)</span><b>about 8 of 24 GB</b>', box)
+        assert plain_text(second).startswith("System memory Keep system memory free --load-mode Automatic (recommended) Off Straight to the graphics card to keep PC memory free. Off keeps a copy in memory.")
+        assert 'value="auto" selected' in second and "ls-dim" not in second and " disabled" not in second and "title=" not in second
+
+    def test_the_field_is_greyed_out_in_place_for_processor_only(self):
+        h = body(draft=dict(DRAFT, layers="none"))
+        second = h.split('<div class="sp">')[2]
+        assert "ls-dim" in second and '<select id="lsLoad" onchange="lsSetSel(\'loadMode\', this.value)" disabled>' in second
+        assert 'title="Turn on graphics-card layers to use this."' in second and "Not used while the model runs on the processor." in second
+        assert "Straight to the graphics card" not in second
+        assert second.count("<option") == 2 and "Automatic (recommended)" in second, "same boxes, same places: nothing moves"
+
+    def test_off_is_shown_selected(self):
+        assert 'value="off" selected' in body(draft=dict(DRAFT, loadMode="off")).split('<div class="sp">')[2]
+
+    def test_the_estimate_line_is_the_engine_checked_note_once_it_was_checked(self):
+        h = node_run({"h": "lsEstHtml(" + json.dumps(dict(EST, checked=True, exactNote="Checked with the engine's own memory tool.")) + ", false)"})["h"]
+        assert "Checking memory" not in h and "Checked with the engine's own memory tool." in h and "the rest is an estimate" not in h
+
+    def test_the_live_redraw_greys_the_field_out_without_a_redraw(self):
+        code = ("const els = {}; const mk = (id) => (els[id] = { id, disabled: false, value: '', textContent: '', attrs: {}, classList: { on: false, toggle(c, v) { this.on = v; } }, "
+                "setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });"
+                "['lsLoadBox', 'lsLoad', 'lsLoadWhy'].forEach(mk);"
+                "document = { getElementById: id => els[id] || null }; lsDraft = Object.assign({}, " + json.dumps(DRAFT) + ", { layers: 'none' }); lsState = " + json.dumps(state()) + "; lsEst = " + json.dumps(EST) + ";"
+                "lsDrawLive(); JSON.stringify({ dim: els.lsLoadBox.classList.on, dis: els.lsLoad.disabled, title: els.lsLoadBox.attrs.title, why: els.lsLoadWhy.textContent })")
+        got = json.loads(node_run({"r": code})["r"])
+        assert got == {"dim": True, "dis": True, "title": "Turn on graphics-card layers to use this.", "why": "Not used while the model runs on the processor."}
+
+    def test_the_per_model_pop_up_has_the_same_field_with_the_uses_or_overrides_pattern(self):
+        m = state()["models"][0]
+        h = node_run({"h": f"lsModelPanelHtml({S()}, {json.dumps(m)}, false)"})["h"]
+        assert "Keep system memory free" in h and "--load-mode" in h and "Automatic (recommended)" in h and "Uses this device's settings" in h
+        own = dict(m, override={"loadMode": "off"}, overridden=["loadMode"])
+        h = node_run({"h": f"lsModelPanelHtml({S()}, {json.dumps(own)}, false)"})["h"]
+        assert 'value="off" selected' in h and "Overrides this device's settings" in h
+        grey = node_run({"h": f"lsModelPanelHtml({S(draft=dict(DRAFT, layers='none'))}, {json.dumps(m)}, false)"})["h"]
+        assert "Not used while the model runs on the processor." in grey and "disabled" in grey.split("lsMLoad-")[1].split(">")[0]
+
+    def test_a_model_s_own_choice_is_sent_only_when_it_differs_from_the_devices(self):
+        code = ("lsDraft = " + json.dumps(DRAFT) + "; lsOpen = { a: { loadMode: 'off' }, b: { loadMode: 'auto' }, c: { ctx: 1024, loadMode: 'off' } }; JSON.stringify(lsOverrides())")
+        got = json.loads(node_run({"r": code})["r"])
+        assert got == {"a": {"loadMode": "off"}, "b": None, "c": {"ctx": 1024, "loadMode": "off"}}

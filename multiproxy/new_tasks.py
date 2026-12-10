@@ -30,6 +30,7 @@ import threading
 from typing import Callable, Optional
 
 import job_names
+import one_settings
 import readable_json
 import routing
 import skyrimnet_import as si
@@ -119,8 +120,7 @@ class NewTasks:
 
     def _load(self) -> dict:
         try:
-            with open(self.path, encoding="utf-8") as f:
-                raw = json.load(f)
+            raw = one_settings.load(self.path)
             return raw if isinstance(raw, dict) else {}
         except (OSError, ValueError, TypeError):
             return {}
@@ -129,10 +129,11 @@ class NewTasks:
         if not self.path:
             return
         try:
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                readable_json.dump(data, f)
-            os.replace(tmp, self.path)
+            if not one_settings.save(self.path, data):
+                tmp = self.path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    readable_json.dump(data, f)
+                os.replace(tmp, self.path)
         except OSError:
             pass
         self._preset = None

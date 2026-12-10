@@ -170,6 +170,7 @@ class UpdateSender:
         self.remote, self.log, self.package_fn = remote_svc, log or logging.getLogger("multiproxy"), package_fn
         self.wait, self.grace, self.poll, self.busy_poll = wait, grace, poll, busy_poll
         self.jobs: dict[str, UpdateJob] = {}
+        self.test_build = False          # multiproxy.py sets it: a test build's Courier is newer than the public download's
         self._all_task: Optional[asyncio.Task] = None
 
     # ---- what the page needs ----------------------------------------------------------------------------------------
@@ -202,6 +203,20 @@ class UpdateSender:
         ours = program_courier_build()
         return bool(other_pcs.courier_build_of(r.report) is not None and self.can_update(r, pkg) and ours is not None and pkg.build >= ours)
 
+    def facts(self, r) -> dict:
+        """Why a device's Courier does not match, for the words a line uses and for the log: `state` is "update" (Update Courier fixes it), "updating" or "waiting" (an update that
+        would fix it is on its way), "newer" (its Courier is newer than this MultiProxy's), "same" (already on this MultiProxy's build) or "other" (older, or can't tell)."""
+        pkg, ours, build, job = self.package(), program_courier_build(), other_pcs.courier_build_of(r.report), self.jobs.get(r.id)
+        if job and (job.active or job.waiting) and (ours is None or job.to_build >= ours):
+            state = "waiting" if job.waiting else "updating"
+        elif self.fixes_older(r):
+            state = "update"
+        elif ours is not None and build is not None and build >= ours:
+            state = "newer" if build > ours else "same"
+        else:
+            state = "other"
+        return {"state": state, "carried": pkg.build if pkg.ok else None, "need": ours}
+
     def eligible(self) -> list:
         pkg = self.package()
         return [r for r in self.remote.all() if self.can_update(r, pkg)]
@@ -212,9 +227,9 @@ class UpdateSender:
         for r in self.remote.all():
             if r.kind == "courier":
                 rs = self.restarts
-                devices[r.id] = {"build": device_build(r.report) if r.report else None, "canUpdate": device_can_update(r.report), "reported": r.report is not None, "online": r.shown_online(),
+                devices[r.id] = {"name": r.label, "build": device_build(r.report) if r.report else None, "canUpdate": device_can_update(r.report), "reported": r.report is not None, "online": r.shown_online(),
                                  "job": self.job_json(r.id), "restart": rs.line(r.id) if rs is not None else None}          # (what starts again after its update: the "Updating to 1.N" line says it)
-        return {"package": pkg.to_json(), "devices": devices, "eligible": [r.id for r in self.eligible()], "allRunning": bool(self._all_task and not self._all_task.done())}
+        return {"package": pkg.to_json(), "need": program_courier_build(), "testBuild": self.test_build, "devices": devices, "eligible": [r.id for r in self.eligible()], "allRunning": bool(self._all_task and not self._all_task.done())}
 
     def updating_ids(self, now: Optional[float] = None) -> set:
         """The devices whose Courier was told to update and has not answered again yet, for at most UPDATING_WINDOW_SECONDS after that (the Overview says \"Updating Courier\" for them)."""

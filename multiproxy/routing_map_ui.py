@@ -125,6 +125,7 @@ CSS = r"""
   .fm-leg i { display:inline-block; width:24px; height:0; border-top:4px solid var(--info); margin-right:7px; vertical-align:middle }
   .fm-leg i.stand { border-top-color:var(--warn) } .fm-leg i.past { border-top:4px dashed var(--warn) } .fm-leg i.dead { border-top-color:var(--err) } .fm-leg i.unused { border-top:4px dashed color-mix(in srgb, var(--muted) 55%, transparent) }
   .fm-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:11px 16px; border-top:1px solid var(--line); font-size:0.82rem; color:var(--muted) }
+  #fmFoot, #faFoot { display:contents }          /* so the unsaved bar can stick: it is held by the whole card, not by its foot */
   #fmFoot:empty { display:none }
   .fm-test { padding:0 16px 12px; font-size:0.85rem; color:var(--body); overflow-wrap:anywhere }
   /* a narrow window: the cards stack, top to bottom, in the same order, and the line comes down their left side */
@@ -153,13 +154,13 @@ CSS = r"""
   .fm-compact .fm-add { width:120px }
   .fm-seg > button:disabled { cursor:default; opacity:0.6 }
   .fm-gone { display:flex; flex-direction:column; align-items:flex-start; gap:2px; margin-top:4px } .fm-gone button { padding:3px 10px; font-size:0.78rem } .fm-gone small { color:var(--muted); font-size:0.7rem }
-  .fm-foot button.ghost:disabled, .fm-under button.ghost:disabled, .fm-unsaved button.ghost:disabled { opacity:0.45; cursor:default; background:transparent; color:var(--muted); border-color:var(--line) }
   #fmAdd:not(:empty) { border-top:1px solid var(--line); padding:10px 16px 12px }
   #fmAdd .qs-table { min-width:0; width:100% } #fmAdd .qs-table tr.qs-pick td { background:transparent; padding:0 }
   .fm-foot label { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap }
   .fm-foot select { font:inherit; font-size:0.82rem; padding:3px 8px }
   .fm-unsaved { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:11px 16px; border-top:1px solid var(--line); font-size:0.86rem; color:var(--body) }
   .fm-unsaved .fm-why { display:block; color:var(--muted); font-size:0.78rem }
+  .fm-stick { position:sticky; bottom:0; z-index:20; background:var(--panel); border-radius:0 0 9px 9px }          /* Save and Undo are always in view */
   .fm-err { padding:0 16px 12px; font-size:0.85rem; overflow-wrap:anywhere }
   .fm-under { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; font-size:0.86rem; color:var(--body); margin:0 0 14px }
   .fm-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap }
@@ -218,6 +219,7 @@ const FM_UNSAVED = 'Unsaved changes · You have unsaved changes.',          // (
       FM_UNSAVED_WHY = 'Save or undo them to test, copy or switch back.', FM_ALSO = names => 'Also changes: ' + names + '.';
 const FM_NEEDS_MODEL = 'Model needed · Choose at least one model.', FM_NEEDS_FIX = 'Fix marked box · Fix the marked box first.';
 const FM_SAVE = 'Save', FM_UNDO = 'Undo', FM_SAVING = 'Saving…';
+const FM_CARD_UNSAVED = 'Not saved yet';          // where a card says its state, for one that was added or moved
 const FM_SAVE_FAILED = "Couldn't save · Check that MultiProxy is still running.", FM_FAILED = "Action failed · That didn't work. Check that MultiProxy is still running.";
 const FM_LEAVE_TITLE = name => 'Save your changes to ' + name + '?', FM_KEEP_EDITING = 'Keep editing', FM_DISCARD = "Don't save";
 const FM_SWITCH_BACK = 'Switch back to Quick Switch', FM_SWITCH_BACK_TIP = 'Quick Switch can change this task again. It asks before removing backups and task settings made here.';
@@ -267,7 +269,8 @@ try { fm.task = localStorage.getItem('routing.task'); } catch (e) {}
 // pages ask first.
 function fmShow(view, page) {
   const to = view === 'advanced' ? (page || fm.sub) : null;
-  if (to && to !== 'tasks' && fmDirty()) { fmAsk(() => fmShow('advanced', to)); return; }
+  const p = fmPending();          // Task settings share a task's draft; the voice is on the map only
+  if (to && p && (to !== 'tasks' || !fm.draft)) { fmAsk(() => fmShow('advanced', to)); return; }
   fm.view = view === 'advanced' ? 'advanced' : 'map';
   if (to) fm.sub = to;
   if (fm.view !== 'map') fmAddClose();
@@ -336,6 +339,7 @@ async function fmLoad(now) {
   fmRender();
 }
 function fmTake(data) {                                     // a fresh answer: the countdowns count from the moment it arrived
+  if (data && data.voice === undefined && fm.data) data.voice = fm.data.voice;          // (only the map's own read carries the voice)
   fm.data = data;
   fm.at = Date.now();
   for (const t of (data && data.tasks) || []) for (const m of (t.flow || []).concat((t.draft || {}).flow || [])) fm.known[m.ai] = m;
@@ -350,6 +354,7 @@ function fmTasks() { return fmAll().filter(t => !t.away).sort((a, b) => fmName(a
 function fmEE() { return fmAll().find(t => t.id === 'everything_else') || null; }
 function fmEntry(id) { return fmAll().find(t => t.id === id) || null; }
 function fmTask() {
+  if (fm.view !== 'advanced' && typeof vbEntry === 'function' && fm.task === VB_ID && vbEntry()) return vbEntry();          // Voice (voice_backups_ui.py): the Flow map only
   const list = fmTasks();
   return list.find(t => t.keys.includes(fm.task)) || list.find(t => t.keys.includes('dialogue')) || list[0] || null;
 }
@@ -366,6 +371,14 @@ function fmSaved(t) { return { ais: (t.flow || []).map(m => m.ai), how: t.how ||
 function fmDraftAis(d) { return d.ais || d.saved.ais; }
 function fmDraftFor(t) { return fm.draft && t && fm.draft.task === t.id ? fm.draft : null; }
 function fmDirty() { return !!fm.draft; }
+// Is this card an unsaved one: added, or (where the order counts) in another place than the saved one. The map's cards and the voice's.
+function fmNotSaved(saved, id, i, ordered) { return ordered ? saved.indexOf(id) !== i : saved.indexOf(id) < 0; }
+// What would be lost by leaving: this task's unsaved changes, or the voice's (voice_backups_ui.py). Every way of leaving asks about it.
+function fmPending() {
+  const d = fm.draft;
+  if (d) return { task: d.task, name: d.name, canSave: fmDraftAis(d).length > 0, save: fmSave, discard: () => { fm.draft = null; fm.error = ''; if (typeof faForget === 'function') faForget(); } };
+  return typeof vbPending === 'function' ? vbPending() : null;
+}
 // Change the open task's draft. A draft that comes back to what is saved is no draft.
 function fmChange(t, change) {
   let d = fmDraftFor(t);
@@ -403,6 +416,7 @@ function fmModel(t) {
   const flow = (src && src.flow) || [], how = (src && src.how) || 'order';
   const dead = flow.length > 0 && t.nothingCanAnswer, counts = fmCounts(t);
   const up = m => !m.resting && !FM_DOWN.includes(m.state);
+  const draft = fmDraftFor(t);
   const standing = !dead && how === 'order' && t.standingIn != null ? t.standingIn : null;
   const cards = flow.map((m, i) => {
     const down = FM_DOWN.includes(m.state), resting = !!m.resting, stand = standing === i;
@@ -427,12 +441,17 @@ function fmModel(t) {
       if (how === 'fastest') note = (src.nextPick === i ? FM_NOTE_QUICKEST : '') + (m.firstWord != null ? FM_NOTE_LATELY(m.firstWord.toFixed(1)) : FM_NOTE_NO_TIME);
       else note = FM_NOTE_NONE;          // the line keeps its space (.fm-note min-height), so a note that comes later moves nothing
     }
+    let role = fmRole(how, i) + tag;
+    if (draft && fmNotSaved(draft.saved.ais, m.ai, i, how !== 'fastest')) {          // not in use as drawn until it is saved
+      dot = 'grey'; state = FM_CARD_UNSAVED;
+      if (cls === 'stand') { cls = ''; role = fmRole(how, i); note = FM_NOTE_NONE; }
+    }
     let stats = null;
     if (counts && !twice) {
       const n = counts.answered[m.ai] || 0;
       stats = { n: n, pct: counts.total ? Math.round(100 * n / counts.total) : null };
     }
-    return { i: i, m: m, role: fmRole(how, i) + tag, cls: cls, dot: dot, state: state, note: note, warn: warn, rest: rest, twice: twice ? FM_NOTE_TWICE(fmRole(how, m.duplicateOf)) : '',
+    return { i: i, m: m, role: role, cls: cls, dot: dot, state: state, note: note, warn: warn, rest: rest, twice: twice ? FM_NOTE_TWICE(fmRole(how, m.duplicateOf)) : '',
       tryNow: resting, start: m.start && (FM_DOWN.includes(m.state)) ? m.start : null, stats: stats };
   });
   // the arrows between neighbours: only the moves between the two models an arrow joins
@@ -607,30 +626,34 @@ function fmFootHtml(t, model) {          // `t`: the task as drawn (with any uns
       '<button type="button" class="ghost" data-fk="copy" onclick="fmCopyOpen()"' + off + '>' + esc(FM_COPY) + '</button>' : '');
   let h = fmLegendHtml(model) + (slow || buttons ? '<div class="fm-foot"><span>' + slow + '</span><span class="fm-grp">' + buttons + '</span></div>' : '');          // (no empty bar)
   if (test) h += '<div class="fm-test" role="status">' + (test.busy ? esc(typeof RT_TEST_BUSY === 'string' ? RT_TEST_BUSY : 'Testing…') : fmTestHtml(test)) + '</div>';
-  if (dirty) h += fmUnsavedHtml(t, !model.flow.length || !model.editable);
-  if (fm.error) h += '<div class="fm-err lm-warn" role="alert">' + mpWarnBody(fm.error) + '</div>';
-  return h;
+  const err = fm.error ? '<div class="fm-err lm-warn" role="alert">' + mpWarnBody(fm.error) + '</div>' : '';
+  return h + (dirty ? fmStickHtml(fmUnsavedHtml(t, !model.flow.length || !model.editable) + err) : err);
+}
+function fmStickHtml(inner) { return '<div class="fm-stick">' + inner + '</div>'; }
+// The unsaved bar, for a task and for the voice: `also` follows the sentence, `why` (HTML) sits under it.
+function fmBarHtml(also, why, undo, save, saving, off) {
+  const un = mpWarnParts(FM_UNSAVED);
+  return '<div class="fm-unsaved"><span><b>' + esc(un.lead) + '</b> ' + esc(un.rest) + also + '<span class="fm-why">' + why + '</span></span><span class="fm-grp">' +
+    '<button type="button" class="ghost" data-fk="undo" onclick="' + undo + '()"' + (saving ? ' disabled' : '') + '>' + esc(FM_UNDO) + '</button>' +
+    '<button type="button" class="primary" data-fk="save" onclick="' + save + '()"' + (saving || off ? ' disabled' : '') + '>' + esc(saving ? FM_SAVING : FM_SAVE) + '</button></span></div>';
 }
 function fmUnsavedHtml(t, empty, invalid) {
   const also = fmAlso(t);
-  const un = mpWarnParts(FM_UNSAVED);
-  return '<div class="fm-unsaved"><span><b>' + esc(un.lead) + '</b> ' + esc(un.rest) + (also ? ' ' + esc(FM_ALSO(also)) : '') + '<span class="fm-why">' + (empty ? mpWarnText(FM_NEEDS_MODEL) : invalid ? mpWarnText(FM_NEEDS_FIX) : esc(FM_UNSAVED_WHY)) + '</span></span><span class="fm-grp">' +
-    '<button type="button" class="ghost" data-fk="undo" onclick="fmDiscard()"' + (fm.saving ? ' disabled' : '') + '>' + esc(FM_UNDO) + '</button>' +
-    '<button type="button" class="primary" data-fk="save" onclick="fmSave()"' + (fm.saving || empty || invalid || !fm.draft ? ' disabled' : '') + '>' + esc(fm.saving ? FM_SAVING : FM_SAVE) + '</button></span></div>';
+  return fmBarHtml(also ? ' ' + esc(FM_ALSO(also)) : '', empty ? mpWarnText(FM_NEEDS_MODEL) : invalid ? mpWarnText(FM_NEEDS_FIX) : esc(FM_UNSAVED_WHY),
+    'fmDiscard', 'fmSave', fm.saving, empty || invalid || !fm.draft);
 }
 function fmRuleHtml(model) {
   const hows = (fm.data && fm.data.hows) || [];
   const can = model.editable && model.flow.length > 0;
   return '<span class="fm-seg" role="group" aria-label="Rule">' + hows.map((h, i) => '<button type="button" data-fk="how' + i + '" aria-pressed="' + (can && h.id === model.how) + '"' + (can ? '' : ' disabled') + ' onclick="fmHowSet(' + i + ')">' + esc(h.label) + '</button>').join('') + '</span>';
 }
-// Under the map: what was just switched back or copied, with its Undo; and "Switch all back to Quick Switch" while any task is set in Routing.
+// Under the map: what was just switched back or copied, with its Undo. ("Switch all back to Quick Switch" is in Manage presets, routing_presets_ui.py.)
 function fmLocked() { return fmAll().filter(t => t.setInRouting && !rcIs(t)); }
 function fmUnderHtml() {
-  const step = fm.data && fm.data.undo, locked = fmLocked(), dirty = fmDirty();
+  const step = fm.data && fm.data.undo, dirty = fmDirty();
   let h = '';
   if (fm.note) h += '<div class="lm-warn" role="status" style="margin:0 0 10px">' + mpWarnBody(fm.note) + '</div>';
   if (step && FM_DONE[step.kind]) h += '<div class="fm-under" role="status"><span>' + esc(FM_DONE[step.kind](step.names)) + '</span><button type="button" class="ghost" data-fk="stepundo" onclick="fmStepUndo()"' + (dirty || fm.saving ? ' disabled' : '') + '>' + esc(FM_UNDO) + '</button></div>';
-  if (locked.length) h += '<div class="fm-under"><button type="button" class="ghost" data-fk="all" title="' + esc(FM_SWITCH_ALL_TIP) + '" onclick="fmSwitchAll()"' + (dirty || fm.saving ? ' disabled' : '') + '>' + esc(FM_SWITCH_ALL) + '</button></div>';
   return h;
 }
 
@@ -653,7 +676,7 @@ function fmCompact(count, ordered) {
   return count * 222 + between * (ordered ? 92 : 14) + 156 > room && count * 190 + between * (ordered ? 72 : 14) + 136 <= room;
 }
 function fmRender() {
-  if (typeof rpsDraw === 'function') rpsDraw();          // the Routing preset bar is above every Routing page
+  if (typeof rpsDraw === 'function') rpsDraw();          // the Routing preset bar (it hides itself where it has no part)
   if (fm.view !== 'map') {
     fmNotSetUpDraw();
     if (fm.draft && fm.data && !fmEntry(fm.draft.task)) fm.draft = null;
@@ -664,6 +687,7 @@ function fmRender() {
   }
   fmNotSetUpDraw();
   if (!fm.data) { if (fm.failed) fmSet('fmHub', fmErrLine(FM_LOAD_FAILED)); return; }
+  if (typeof vbOn === 'function') { if (vbOn()) { vbRender(); return; } vbLeave(); }
   if (fm.drag !== null) return;                              // a card being dragged would be cut off by a redraw
   const entry = fm.draft ? fmEntry(fm.draft.task) : fmTask();          // the task with unsaved changes stays on screen until they are saved or undone
   if (fm.draft && !entry) { fm.draft = null; return fmRender(); }
@@ -718,6 +742,7 @@ function fmTick() {                                           // the countdowns,
 }
 function fmLayout() {
   if (!fmPaneShown() || fm.view !== 'map') return;
+  if (typeof vbOn === 'function' && vbOn()) { fmWires(); return; }
   const canvas = document.getElementById('fmCanvas');
   const how = (fm.cards.length && fmTask()) ? fmModel(fmDrawn(fmTask())).how : 'order';
   if (canvas && canvas.classList && (canvas.classList.contains('fm-stack') !== fmStacked() || canvas.classList.contains('fm-compact') !== (!fmStacked() && fmCompact(fm.cards.length, how === 'order')))) fmRender();
@@ -727,7 +752,8 @@ function fmLayout() {
 function fmWires() {
   const svg = document.getElementById('fmWiresSvg'), stage = document.getElementById('fmStage'), hub = document.getElementById('fmHub'), canvas = document.getElementById('fmCanvas');
   if (!svg || !stage || !hub || !hub.getBoundingClientRect) return;
-  if (canvas && stage.style && canvas.clientWidth) stage.style.setProperty && stage.style.setProperty('--fm-view', (canvas.clientWidth - (fmStacked() ? 24 : 32)) + 'px');
+  // The task box's row is as wide as the room, never a fraction wider: clientWidth rounds up at some display scalings, and a third of a pixel is enough for a sideways scrollbar.
+  if (canvas && stage.style && canvas.clientWidth) stage.style.setProperty && stage.style.setProperty('--fm-view', (Math.floor(canvas.getBoundingClientRect().width) - (fmStacked() ? 24 : 32)) + 'px');
   const st = stage.getBoundingClientRect(), hb = hub.getBoundingClientRect();
   const nodes = stage.querySelectorAll ? Array.from(stage.querySelectorAll('[data-fm-card]')) : [];
   if (!nodes.length || !st.width) { svg.innerHTML = ''; return; }
@@ -775,7 +801,9 @@ function fmPickClose(refocus) {
 }
 function fmMatches() {          // SkyrimNet's tasks, then the CUSTOM group (routing_custom_ui.py), then "+ New custom route…"
   const q = String((document.getElementById('fmSearch') || {}).value || '').trim().toLowerCase();
-  const hit = fmTasks().filter(t => !q || fmName(t).toLowerCase().includes(q));
+  const voice = fm.view !== 'advanced' && typeof vbEntry === 'function' ? vbEntry() : null;
+  const hit = fmTasks().concat(voice ? [voice] : []).filter(t => !q || fmName(t).toLowerCase().includes(q))
+    .sort((a, b) => fmName(a).localeCompare(fmName(b), undefined, { sensitivity: 'base' }));
   return hit.filter(t => !rcIs(t)).concat(hit.filter(t => rcIs(t)), [{ id: '__new', newCustom: true, keys: [], labels: [RC_NEW] }]);
 }
 function fmPickList() {
@@ -819,7 +847,8 @@ function fmPickChoose(i) {
   if (!t) return;
   fmPickClose(true);
   if (t.newCustom) { rcOpen('new'); return; }
-  if (fm.draft && fm.draft.task !== t.id) { fmAsk(() => fmSetTask(t.keys[0])); return; }
+  const p = fmPending();
+  if (p && p.task !== t.id) { fmAsk(() => fmSetTask(t.keys[0])); return; }
   fmSetTask(t.keys[0]);
 }
 function fmSetTask(key) {
@@ -833,7 +862,8 @@ function fmSetTask(key) {
   if (fm.view === 'advanced') fmLoad(true);          // Task settings are read for the task on screen
 }
 function fmOpenTask(key) {          // a link from another page: that task's flow map
-  if (fm.draft) { const d = fmEntry(fm.draft.task); if (d && !d.keys.includes(key)) { fmAsk(() => fmOpenTask(key)); return; } }
+  const p = fmPending();
+  if (p) { const d = fmEntry(p.task); if (d ? !d.keys.includes(key) : p.task !== key) { fmAsk(() => fmOpenTask(key)); return; } }
   fm.view = 'map'; fmSetTask(key); fmShow('map');
 }
 function fmPeriod(p) { fm.period = p === 'week' ? 'week' : 'today'; fmRender(); }
@@ -1037,35 +1067,35 @@ async function fmSave() {
 }
 // Ask Save / Discard / Keep editing, then carry on with `go` (not when the person keeps editing, or the save is refused).
 function fmAsk(go) {
-  const d = fm.draft, box = document.getElementById('fmModal');
+  const d = fmPending(), box = document.getElementById('fmModal');
   if (!d) { go(); return; }
   fm.leave = go;
   fmAddClose();
   if (!box) return;
   box.innerHTML = '<div class="vc-dialog" role="alertdialog" aria-modal="true" aria-labelledby="fmLeaveTitle" tabindex="-1"><h3 id="fmLeaveTitle">' + esc(FM_LEAVE_TITLE(d.name)) + '</h3>' +
     '<div class="vc-ft"><button type="button" class="ghost" id="fmLeaveKeep" onclick="fmLeaveAnswer(\'keep\')">' + esc(FM_KEEP_EDITING) + '</button><button type="button" class="ghost" id="fmLeaveDiscard" onclick="fmLeaveAnswer(\'discard\')">' + esc(FM_DISCARD) + '</button>' +
-    '<button type="button" class="primary" id="fmLeaveSave" onclick="fmLeaveAnswer(\'save\')"' + (fmDraftAis(d).length ? '' : ' disabled') + '>' + esc(FM_SAVE) + '</button></div></div>';
+    '<button type="button" class="primary" id="fmLeaveSave" onclick="fmLeaveAnswer(\'save\')"' + (d.canSave ? '' : ' disabled') + '>' + esc(FM_SAVE) + '</button></div></div>';
   box.style.display = 'flex';
   const k = document.getElementById('fmLeaveKeep');
   if (k && k.focus) k.focus();
 }
 function fmModalClose() { const box = document.getElementById('fmModal'); if (box) { box.style.display = 'none'; box.innerHTML = ''; box._h = null; } }
 async function fmLeaveAnswer(answer) {
-  const go = fm.leave;
+  const go = fm.leave, p = fmPending();
   fm.leave = null;
   fmModalClose();
   if (answer === 'keep') return;
-  if (answer === 'save' && !(await fmSave())) return;
-  if (answer === 'discard') { fm.draft = null; fm.error = ''; if (typeof faForget === 'function') faForget(); }
+  if (answer === 'save' && p && !(await p.save())) return;
+  if (answer === 'discard' && p) p.discard();
   if (go) go();
 }
 // showMainTab asks this before it leaves the Routing tab (multiproxy.py).
 function fmLeaveBlocked(which) {
-  if (which === 'routing' || !fm.draft || !fmPaneShown()) return false;
+  if (which === 'routing' || !fmPending() || !fmPaneShown()) return false;
   fmAsk(() => showMainTab(which));
   return true;
 }
-try { window.addEventListener('beforeunload', ev => { if (fm.draft) { ev.preventDefault(); ev.returnValue = ''; } }); } catch (e) {}
+try { window.addEventListener('beforeunload', ev => { if (fmPending()) { ev.preventDefault(); ev.returnValue = ''; } }); } catch (e) {}
 try { document.addEventListener('keydown', ev => { if (ev.key !== 'Escape') return; if (fm.leave) fmLeaveAnswer('keep'); else if (fm.copy) fmCopyClose(); }); } catch (e) {}
 
 // ---- Switch back to Quick Switch, one task or all (spec 8): asks first, naming what goes ----

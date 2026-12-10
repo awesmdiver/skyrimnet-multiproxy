@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 
 import claude_courier as cc
+import courier as cr
 import claude_wiring
 import other_pcs as op
 import terminal_process as tp
@@ -348,7 +349,7 @@ class TestCourierDoor:
         seen.append(await courier.call("POST", "/courier/v1/claude/test"))
         seen.append(await courier.call("POST", "/courier/v1/claude/signout"))
         secrets_in(sworld, *seen, "\n".join(x.getMessage() for x in caplog.records))
-        logfile = courier.courier.settings.path.parent / "logs" / "courier.log"
+        logfile = cr.courier_log_path(courier.courier.settings.path.parent)
         if logfile.exists():
             text = logfile.read_text(errors="replace")
             assert FAKE_TOKEN not in text and "fakecode123" not in text and "FAKECHALLENGE" not in text

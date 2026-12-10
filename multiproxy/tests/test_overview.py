@@ -9,13 +9,16 @@ import re
 import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 
 import pytest
 
 import local_models_ui
 import overview
+import overview_v2
 import layers_pop_ui
 import overview_ui
+import voice_remote
 from tests.sh_stub import SH_STUB
 
 NODE = shutil.which("node")
@@ -128,7 +131,7 @@ def test_the_decision_model_and_its_fallback_line():
     d = base(decisions=dec)
     assert rows(d)["Quick decisions"]["level"] == "warn" and rows(d)["Quick decisions"]["where"] == "This device"
     assert d["attention"][0]["line"] == "Backup covering decisions · `TypeSafe` is answering decisions until it comes back."
-    assert "decision engine" in d["machines"][0]["runs"]
+    assert "Decision model" not in d["machines"][0]["runs"], "installed but stopped is not running"
     assert "Quick decisions" not in rows(base(decisions={**dec, "installed": False}))
 
 
@@ -176,11 +179,8 @@ def test_the_page_shows_needs_a_look_and_setup_when_there_is_something_to_say():
 def test_no_colour_literals_icons_or_emoji_in_the_page_code():
     src = overview_ui.CSS + overview_ui.JS + overview_ui.PANE_HTML
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(", src), "theme variables only"
-    # the one allowed sign: the ⚠️ in front of the shared amber warning line (CLAUDE.md, "Design"), here on a machine's own line
-    src = src.replace('onfocus="ovFitTip(this)">⚠️ ', "")          # (the line's hover fits its tip to the page since #822)
-    assert not re.search(r"[\U0001F300-\U0001FAFF☀-➿]", src), "no icons or emoji"
-    # (the one allowed cap: what runs on a device, one line with an ellipsis, shares its row with that device's warning, #831; not a narrow text column)
-    assert "max-width" not in overview_ui.CSS.replace("@media (max-width:760px)", "").replace(".ov-mrestline .ov-mruns { flex:none; max-width:40%;", "").replace("@container ovmach (max-width:89.5rem)", "").replace(".ov-chk td:first-child { max-width:0;", ""), "text uses the card's full width"          # (#916: the narrow Machines card is a container query, not a text cap; a table cell that ends in an ellipsis)
+    assert not re.search(r"[\U0001F300-\U0001FAFF☀-➿]", src.replace("✓ Updated", "")), "no icons or emoji"          # (the one exception, the director's: a finished line in the Updates pop-up, design/mockup-updates-available-button.html)
+    assert "max-width" not in overview_ui.CSS.replace("@media (max-width:760px)", "").replace("@container ovmach (max-width:89.5rem)", "").replace(".ov-chk td:first-child { max-width:0;", "").replace("max-width:min(330px, 80vw)", "").replace("max-width:100%", ""), "text uses the card's full width"          # (#916: the narrow Machines card is a container query, not a text cap; a table cell that ends in an ellipsis. The floating hover bubble of Check everything needs a width; 100% only keeps a figure inside its cell)
 
 
 # ---- the real route and the page ----
@@ -336,7 +336,8 @@ def test_used_recent_and_unhealthy_providers_stay_in_the_table_and_the_rest_go_t
 def test_a_newly_routed_provider_moves_up_and_no_unused_provider_means_no_section():
     d = idle_page(uses={"provider:Claude": ["Memories backup"]})
     assert d["idle"]["title"] == "Not in use (3 models on 1 device)"
-    d = idle_page(uses={"provider:Claude": ["Memories backup"], "provider:GLM": ["Dialogue"], "provider:Nano-GPT": ["Combat backup"], "provider:OpenAI": ["Vision"]})
+    d = idle_page(uses={"local:gemma": ["Dialogue"], "pc:Laptop/qwen": ["Memories"],          # (this device's model and the Laptop's are in use too, or their own rows rightly say "Not in use")
+                        "provider:Claude": ["Memories backup"], "provider:GLM": ["Dialogue"], "provider:Nano-GPT": ["Combat backup"], "provider:OpenAI": ["Vision"]})
     assert d["idle"] is None and "Not in use" not in json.dumps(d)
 
 
@@ -456,7 +457,7 @@ global.document.getElementById = id => id === 'ovBody' ? body : null;
 
 def run_page(data: dict, script: str) -> dict:
     src = (HARNESS + "const calls = []; let failNext = false; const body = { innerHTML: '', contains: () => false };\n" + PEND_JS + ESC + "\n" + layers_pop_ui.JS + "\n" + overview_ui.JS +
-           "\n(async () => { ovLast = " + json.dumps(data) + "; ovLoad = async () => {};\n" + script + "\nconsole.log(JSON.stringify({ html: ovHtml(ovLast), calls, body: body.innerHTML })); })();\n")
+           "\n(async () => { ovLast = " + json.dumps(data) + "; ovLoad = async () => {}; (ovLast.v2 || { models: [] }).models.forEach(m => { m.listed = true; });\n" + script + "\nconsole.log(JSON.stringify({ html: ovHtml(ovLast), calls, body: body.innerHTML })); })();\n")
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(src)
         path = f.name
@@ -709,3 +710,28 @@ def test_voice_job_card_uses_the_same_name_as_the_row():
     assert "Voice (Breeze, Quickest)" in card
 
 
+# ---- the voice and decision rows say which model runs ----
+def test_voice_and_decision_rows_say_the_model_they_run():
+    d = base(voice=_voice(model="breeze", take="most"), decisions=_voice(model="kev-4b", fallback=None))
+    r = rows(d)
+    assert r["Voice (Breeze, Most natural)"]["model"] == "Breeze" and r["Quick decisions"]["model"] == "Kev-4B"
+    v2 = {m["key"]: m for m in overview_v2.build_v2(record=None, window="hour", rows=list(r.values()), matchers={}, routes=[], job_card=None, machines=[], now=0)["models"]}
+    assert v2["voice"]["model"] == "Breeze" and v2["decisions"]["model"] == "Kev-4B"
+
+
+@pytest.mark.parametrize("state", ["stopped", "died", "unreachable"])
+def test_voice_and_decision_rows_that_are_not_running_name_the_model_set_up_there(state):
+    r = rows(base(voice=_voice(model="breeze", take="most", state=state), decisions=_voice(model="kev-4b", state=state, fallback=None)))
+    assert r["Voice (Breeze, Most natural)"]["model"] == "Breeze" and r["Quick decisions"]["model"] == "Kev-4B"
+
+
+def test_voice_and_decision_rows_name_no_cloud_or_unknown_model():
+    assert overview.set_up_model_name("voice", _voice(model="breeze", cloud=True)) is None
+    assert overview.set_up_model_name("voice", _voice(state="stopped")) is None
+    assert overview.set_up_model_name("decisions", _voice(model="nothing-like-it", state="stopped")) is None
+
+
+def test_an_offline_devices_voice_still_says_which_voice_is_set_up_there():
+    remote = SimpleNamespace(client=object(), online=False, report={"voice": {"installed": True, "model": "breeze", "take": "most"}})
+    st = voice_remote.RemoteVoiceEngine(SimpleNamespace(_courier=lambda pc: remote), lambda: "laptop", lambda: None).status()
+    assert st["state"] == "unreachable" and st["model"] == "breeze" and st["take"] == "most"

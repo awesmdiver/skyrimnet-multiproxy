@@ -8,7 +8,7 @@ Two sources, both under the SkyrimNet folder MultiProxy already locates (`Data/S
   2. Jobs other mods add: each mod's manifest, `config/plugins/<Mod>/manifest.yaml` (and `external/<author>.<mod>/settings/<Mod>.yaml`, where Beta 25 keeps them), with
      `plugin: {name, description}` and `variants: [{name, description}]`. SkyrimNet shows these by their raw name with a puzzle-piece mark.
 When the files can't be found or read, a built-in copy of SkyrimNet's own thirteen names and descriptions as they are today is used (so the fallback mirrors SkyrimNet too)
-and everything else is shown by its raw name. Files are re-read only when they change, and a problem with one is never fatal.
+and everything else is shown by a readable form of its raw name (`readable`). Files are re-read only when they change, and a problem with one is never fatal.
 """
 import glob
 import os
@@ -38,6 +38,34 @@ BUILTIN: dict = {
     'vision_quality': ('Vision - Quality', 'Describes OmniSight captures you take yourself (the capture hotkey and capture buttons) with a stronger model. Automatic background captures use Vision.'),          # (new in SkyrimNet, 2026-12-04)
     'UniversalTranslator': ('Universal Translator', "Rewrites vanilla lines in a speech pattern or a character's spoken language, and translates recorded lines' subtitles the game has no official translation for."),          # (re-read 2026-12-04)
     'AgentDefault': ('AI Assistant', 'Tool-calling agent for dashboard tasks and automation.')}
+
+
+# A mod's task has only a raw name (`sever_assessments`). `readable` is the ONE place it becomes words, for every page that names a task; the raw name stays the key,
+# what is saved and what is sent anywhere (`JobNames.real_name`). Only the families' spellings are listed: anything else is its words, underscores as spaces, capitalised.
+FAMILIES = (("narrative_engine", "Narrative Engine"), ("agencyengine", "Agency Engine"), ("agency_engine", "Agency Engine"), ("sever", "SEVER"), ("snrom", "SNROM"),
+            ("rumour", "Rumour"), ("intel", "Intel"))
+WORDS = {"dm": "DM"}
+
+
+def _family_of_name(key: str) -> Optional[tuple]:
+    """(prefix, spelling) when the raw name starts with a family we know, else None."""
+    low = key.lower()
+    return next(((p, name) for p, name in FAMILIES if low == p or low.startswith(p + "_")), None)
+
+
+def readable(key: str) -> str:
+    """`sever_assessments` -> 'SEVER · Assessments', `label_assist` -> 'Label Assist'. Anything that is not a plain raw name (a custom route's key, "a/b") is left as it is."""
+    key = str(key or "")
+    if key == "everything_else":
+        return "Everything else"
+    if not re.fullmatch(r"[A-Za-z0-9_]+", key):
+        return key
+    words = lambda t: " ".join(WORDS.get(w.lower()) or w[:1].upper() + w[1:] for w in t.split("_") if w)
+    family = _family_of_name(key)
+    if not family:
+        return words(key) or key
+    rest = words(key[len(family[0]):])
+    return family[1] + (" \u00b7 " + rest if rest else "")
 
 
 _ESC = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
@@ -173,20 +201,46 @@ class JobNames:
 
     # ---- answering ----
     def info(self, key: str) -> dict:
-        """{"name", "about", "mod", "source", "puzzle"} for a job key. A SkyrimNet job: its own name and description. A mod's job: its raw name, the description the mod
-        declared and which mod. Anything else: the raw name and a plain line saying no description has been seen."""
+        """{"name", "about", "mod", "source", "puzzle"} for a job key. A SkyrimNet job: its own name and description. A mod's job: its readable name, the description the mod
+        declared and which mod. Anything else: the readable name and a plain line saying no description has been seen."""
         own = self._own.get(key)
         if own:
             return {"name": own["name"], "about": own["about"], "mod": None, "source": SRC_SKYRIMNET, "puzzle": False}
         if key in self._mods and key not in BUILTIN:
             m = self._mods[key]
-            return {"name": key, "about": m["about"], "mod": m["mod"] or None, "source": SRC_MOD, "puzzle": True}
+            return {"name": readable(key), "about": m["about"], "mod": m["mod"] or None, "source": SRC_MOD, "puzzle": True}
         if key in BUILTIN:
             return {"name": BUILTIN[key][0], "about": BUILTIN[key][1], "mod": None, "source": SRC_BUILTIN, "puzzle": False}
-        return {"name": key, "about": NO_DESCRIPTION, "mod": None, "source": SRC_RAW, "puzzle": True}
+        return {"name": readable(key), "about": NO_DESCRIPTION, "mod": None, "source": SRC_RAW, "puzzle": True}
 
     def name(self, key: str) -> str:
         return self.info(key)["name"]
+
+    def real_name(self, key: str) -> str:
+        """The name as SkyrimNet has it (a mod's task: its raw name): for model names and matching, never the readable words."""
+        i = self.info(key)
+        return key if i["puzzle"] else i["name"]
+
+    def family(self, key: str) -> Optional[dict]:
+        """{"id", "name"} of the mod family a mod's task belongs to: a spelling we know, else the mod whose manifest declares it. None for SkyrimNet's own tasks."""
+        i = self.info(key)
+        if not i["puzzle"]:
+            return None
+        known = _family_of_name(key)
+        if known:
+            return {"id": known[1], "name": known[1]}
+        return {"id": i["mod"], "name": i["mod"]} if i["mod"] else None
+
+    def real_names(self, keys) -> dict:
+        """{readable name: raw name} for the keys that are a mod's tasks and read differently from their raw name."""
+        out = {}
+        for k in dict.fromkeys(keys):
+            if not isinstance(k, str) or k == "everything_else" or not re.fullmatch(r"[A-Za-z0-9_]+", k) or k == "other":
+                continue
+            i = self.info(k)
+            if i["puzzle"] and i["name"] != k:
+                out[i["name"]] = k
+        return out
 
     def known_keys(self) -> list:
         """Every job key the files declare (SkyrimNet's own first, then the mods')."""

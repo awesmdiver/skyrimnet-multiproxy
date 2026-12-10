@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+STARTUP_STAND_IN = str(ROOT / "tests" / "startup_stand_in")          # a program started with its own PYTHONPATH keeps it
 spec = importlib.util.spec_from_file_location("build_pkg", ROOT / "scripts" / "build_courier_package.py")
 build_pkg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build_pkg)
@@ -158,7 +159,7 @@ def test_every_file_in_the_zip_imports_cleanly_from_the_unpacked_zip(built, tmp_
             "        if os.path.dirname(os.path.abspath(sys.modules[m].__file__)) != os.getcwd():\n            bad.append(m + ': loaded from outside the zip')\n"
             "    except Exception as e:\n        bad.append(m + ': ' + type(e).__name__ + ': ' + str(e)[:120])\n"
             "print('\\n'.join(bad))\n")
-    r = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=120, env={**os.environ, "PYTHONPATH": ""})
+    r = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=120, env={**os.environ, "PYTHONPATH": STARTUP_STAND_IN})
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "", r.stdout
 
@@ -171,7 +172,7 @@ def test_a_courier_install_runs_from_the_unpacked_zip(built, tmp_path):
     out, _ = built
     with zipfile.ZipFile(out) as z:
         z.extractall(tmp_path)
-    env = {**os.environ, "PYTHONPATH": ""}
+    env = {**os.environ, "PYTHONPATH": STARTUP_STAND_IN}          # (nothing else: the folder holds only the startup list's stand-in)
     r = subprocess.run([sys.executable, "courier.py", "code", "--port", "58123"], cwd=tmp_path, capture_output=True, text=True, timeout=60, env=env)
     assert r.returncode == 0, r.stderr
     code = r.stdout.strip().splitlines()[-1]

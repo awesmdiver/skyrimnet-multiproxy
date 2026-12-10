@@ -14,7 +14,7 @@ device that runs models through the Courier does not keep a copy of its own: it 
     Courier's (`pinnedBuild`), until a matching set arrives.
 
 The payload is the record, never a command line: only the device knows where its engine and model files are, so it builds each command itself with the shared builder.
-A device whose own engine file is not the pinned build (a `llama-server` the player named) gets the conservative command (`local_models._spelling_known`), and says
+A device whose own engine is one we can't vouch for (too old, or a newer `llama-server` the player named) gets the conservative command (`local_models._spelling_known`), and says
 which engine and command a model really started with in its report (`models[].started`), so the screens can show it.
 """
 from __future__ import annotations

@@ -56,7 +56,7 @@ function fvBox() {
   let box = document.getElementById('fvModalBox');
   if (!box) {
     box = document.createElement('div'); box.id = 'fvModalBox'; box.className = 'op-modal'; box.style.display = 'none';
-    box.addEventListener('click', e => { if (e.target === box) fvClose(); });
+    box.addEventListener('click', e => { if (e.target === box && fv && fv.ask !== undefined) fvClose(); });          // (the voice pop-up stays; only the small put-back question closes this way)
     document.body.appendChild(box);
   }
   return box;
@@ -183,6 +183,7 @@ function fvDraw() {
   const box = fvBox();
   if (!fv) { box.style.display = 'none'; box.innerHTML = ''; return; }
   box.style.display = 'flex';
+  if (box.toggleAttribute) box.toggleAttribute('data-stay', fv.ask === undefined);
   const desc = document.getElementById('fvDesc');
   if (desc && fv.tab === 'describe') fv.description = desc.value;          // (a redraw keeps what the player typed)
   let h;
@@ -203,7 +204,7 @@ function fvDraw() {
     '<button class="ghost' + (fv.tab === 'clips' ? ' ov-on' : '') + '" aria-pressed="' + (fv.tab === 'clips') + '" onclick="fvTab(\'clips\')">Pick one of your clips</button></div>';
   if (fv.tab === 'describe') {
     h += '<div class="fv-pane"><div class="fv-row"><input type="text" id="fvDesc" aria-label="Describe the voice" value="' + fvEsc(fv.description) + '" onkeydown="if (event.key === \'Enter\') fvMakeTakes()">' +
-      '<button class="ghost"' + (fv.making || fv.blocked ? ' disabled' : '') + ' onclick="fvMakeTakes()">' + (fv.making ? 'Making takes…' : 'Make takes') + '</button></div><div class="fv-list">' +
+      '<button class="ghost"' + (fv.making || fv.blocked ? ' disabled' : '') + ' onclick="fvMakeTakes()">' + (fv.making ? 'Generating takes…' : 'Generate takes') + '</button></div><div class="fv-list">' +
       fv.takes.map(t => {
         const on = fv.pick && fv.pick.kind === 'take' && fv.pick.id === t.id;
         return '<label class="fv-take' + (on ? ' fv-on' : '') + '"><input type="radio" name="fvPick"' + (on ? ' checked' : '') + ' onchange="fvPick(\'take\', \'' + fvEsc(t.id) + '\')"><b>Take ' + t.n + '</b>' +
@@ -222,5 +223,5 @@ function fvDraw() {
   if (fv.tab === 'clips') fvDrawList();
   if (keep) { const i = document.getElementById('fvFind'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && fv) fvClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && fv && fv.ask !== undefined) fvClose(); });
 """

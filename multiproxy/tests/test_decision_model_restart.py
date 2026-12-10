@@ -208,8 +208,10 @@ def test_the_page_says_it_under_the_model_box_with_a_restart_button_only_where_o
     assert run_js((failed, "dcModelNote({}, 'msi')")) == ""          # a failed restart sits beside the Model list, not under it
     h = run_js((failed, "dcModelStatus('msi')"))
     assert "dc-mstat" in h and '<b class="mp-wl-lead">Couldn&#39;t switch model</b>' in h.replace("'", "&#39;") and "Still using the previous model." in h and ">Restart now</button>" in h
-    for kind, words in (("offline", "MSI is offline. It will use Lev the next time it starts."), ("nextStart", "This takes effect next time it starts."),
-                        ("notInstalled", "Until Lev is installed, MSI keeps answering with Kev-4B.")):
+    missing = json.dumps({"kind": "notInstalled", "words": "Until Lev is installed, MSI keeps answering with Kev-4B."})
+    assert run_js((missing, "dcModelNote({}, 'msi')")) == ""          # said on the chosen model's own row instead
+    assert "Until Lev is installed, MSI keeps answering with Kev-4B." in run_js((missing, "dcUnder({ k: 'msi' }, { online: true, installedModels: ['kev-4b'] })"))
+    for kind, words in (("offline", "MSI is offline. It will use Lev the next time it starts."), ("nextStart", "This takes effect next time it starts.")):
         h = run_js((json.dumps({"kind": kind, "words": words}), "dcModelNote({}, 'msi')"))
         assert words in h and "Restart now" not in h, kind
     assert run_js(("null", "dcModelNote({}, 'msi')")) == ""
@@ -236,7 +238,8 @@ def test_the_restart_line_sits_beside_the_model_list_and_adds_no_height():
 def test_both_lists_are_disabled_while_it_restarts_and_back_after():
     restarting = json.dumps({"kind": "restarting", "words": "Restarting..."})
     src = decision_ui.DECISION_JS
-    assert src.count("(dcModelRestarting() ? ' disabled' : '')") == 2
+    assert "off = !none && dcModelRestarting()" in src and "(off || none ? ' aria-disabled=\"true\"' : '')" in src          # the model rows
+    assert "(refused || dcModelRestarting() ? ' disabled' : '')" in src                                          # and Download
     assert run_js((restarting, "dcModelRestarting()")) is True
     assert run_js(("null", "dcModelRestarting()")) is False
     assert run_js((json.dumps({"kind": "failed", "words": "x"}), "dcModelRestarting()")) is False

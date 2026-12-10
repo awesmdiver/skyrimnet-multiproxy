@@ -1,27 +1,32 @@
-"""The Voice tab's "How SkyrimNet talks to MultiProxy" choice (streaming voice, part 2; design/mockup-streaming-voice-choice.html).
+"""The Voice tab's Standard | Streaming switch: how SkyrimNet talks to MultiProxy (streaming voice, part 2; design/mockup-voice-streaming-switch.html).
 
 Two choices: **Standard voice** (SkyrimNet's OpenAI-Compatible engine, the default, nothing changes) and **Streaming voice** (SkyrimNet's Inworld engine, answered by the door of
 `voice_inworld.py`). The choice is the engine's own saved flag (`engine.inworld_door`, in its state file, so it survives a restart of MultiProxy and Breeze is started as a streaming
-voice again); changing it restarts the voice by itself, in both directions, without asking. This module holds the data of the card (`card()`: one state at a time, as the mockup
-draws them) and the one route that changes it. The words on the card are in `voice_ui.py`; only the sentence for a voice with no words (`voice_inworld.NO_WORDS`) comes from here.
+voice again); changing it restarts the voice by itself, in both directions, without asking. This module holds the data of the switch (`card()`) and the one route that changes it.
+The words are in `voice_ui.py` (the status dot's hover), except the mismatch line, which the Overview shows too.
 
-States of `card()["state"]`: `standard` (chosen, nothing going on), `switching` (the voice is being restarted; the chosen row shows it), `ready` (streaming chosen and running: the
-steps for SkyrimNet are shown), `failed` (streaming chosen and the voice died), `stopped` (streaming chosen and the voice is not running). `available` is false, with `why`
-(`voice`, `old`, `offline` or `elsewhere`), when streaming cannot work on this setup (not Breeze, or Breeze on another PC); `visible` is false when there is no voice installed here to choose for.
+States of `card()["state"]`, worked out the same way for both choices: `switching` (the voice is being restarted for a choice), `failed` (the voice died), `starting`, `stopped`,
+`standard` (Standard chosen and nothing wrong) and `ready` (Streaming chosen and running). `restart` is true when the wait is for a change of choice (`switching`, or a Courier
+voice still to be told), false for a plain start: the dot says Restarting or Starting by it. `words` names the voices whose clip's words could not be read (Breeze only).
+`available` is false, with `why` (`voice`, `old`, `offline` or `elsewhere`), when streaming cannot work on this setup (not Breeze, or Breeze on another PC); `visible` is false
+when there is no voice installed here to choose for.
+
+While Inworld's cloud voice is the voice (`voice_cloud`), the card is about Inworld: streaming is always possible, nothing is restarted, the state is only `standard` or `ready`,
+and `cloud` is "inworld" with `problem` (its plain words), `failedAgo` (seconds since a last line that failed, else None) and `full` (no room for voice copies). It is visible
+with no voice installed anywhere.
 """
 import asyncio
 import time
 from typing import Callable, Optional
 
 from voice_engine import STREAMING_VOICES, VoiceEngineError
-from voice_inworld import NO_WORDS
 
 # What SkyrimNet itself uses, when it is not what the player chose here (2026-12-03: the director had Streaming voice chosen while SkyrimNet still sent every line to its
-# OpenAI-Compatible engine). Keyed by the player's choice. The Voice tab's own line below it says where the steps are; the Overview shows the same line, linking to the Voice tab.
+# OpenAI-Compatible engine). Keyed by the player's choice. The Voice tab shows it on the status dot's hover; the Overview shows the same line, linking to the Voice tab.
 MISMATCH_WORDS = {
-    "streaming": "SkyrimNet voice mismatch · SkyrimNet is still on Standard voice. Switch its voice engine to `Inworld`.",
-    "standard": "SkyrimNet voice mismatch · SkyrimNet is still on Streaming voice. Switch its voice engine to `OpenAI-Compatible`.",
-}          # (a warning line: "lead-in · details", `values` as chips; steps_ui.py mpWarn draws it, 2026-12-04)
+    "streaming": "SkyrimNet voice mismatch · Set SkyrimNet's voice engine to `Inworld`.",
+    "standard": "SkyrimNet voice mismatch · Set SkyrimNet's voice engine to `OpenAI-Compatible`.",
+}          # ("lead-in · details", `values` as chips: steps_ui.py's warning words)
 SEEN_MODES = {"OpenAI-Compatible": "standard", "Inworld": "streaming"}          # the route a real line came in on (VoiceService.engine_seen) -> the way SkyrimNet uses
 
 RUNNING = ("ready", "too_slow")                 # the voice answers lines
@@ -45,9 +50,16 @@ class StreamingChoice:
         """The engine on the other PC when Breeze runs there (None on this PC)."""
         return getattr(getattr(self.service, "engine", None), "remote", None) if self.location() != "this" else None
 
+    def cloud(self):
+        """Inworld's cloud voice while it is the player's voice, else None."""
+        eng = getattr(self.service, "engine", None)
+        return eng.cloud if getattr(eng, "cloud_on", lambda: False)() else None
+
     def why_not(self) -> str:
         """"" when streaming can work on this setup, else `voice` (the voice is not Breeze), `old` (the Courier on the PC that runs Breeze is too old to pass a stream on), `offline` (that PC
         is not answering, so it cannot be checked) or `elsewhere` (the voice runs on another PC MultiProxy has no engine for)."""
+        if self.cloud() is not None:
+            return ""
         if self.location() != "this":                      # (first: the voice this PC has chosen says nothing about the one on another PC)
             rem = self.remote()
             if rem is None:
@@ -62,35 +74,50 @@ class StreamingChoice:
             return "voice"
         return ""
 
+    def _cloud_card(self, cloud) -> dict:
+        chosen = bool(self.engine.inworld_door)
+        last = cloud.last_line
+        ready = bool(cloud.status().get("ready"))
+        out = {"visible": True, "choice": "streaming" if chosen else "standard", "state": "ready" if chosen else "standard", "available": True, "why": "",
+               "voice": "inworld", "applied": chosen, "words": [], "error": self.error, "restart": False, "cloud": "inworld",
+               "problem": cloud.problem or cloud.copy_problem or ("" if ready else cloud.not_ready_message() or ""),
+               "failedAgo": max(0.0, cloud.clock() - last["at"]) if last and not last["ok"] else None, "full": bool(cloud.full)}
+        out["mismatch"] = self.mismatch(out)
+        return out
+
     def card(self) -> dict:
+        cloud = self.cloud()
+        if cloud is not None:
+            return self._cloud_card(cloud)
         eng = self.engine
         here = self.location() == "this"
         why = self.why_not()
         chosen = bool(eng.inworld_door) and not why
         rem = self.remote()
-        if rem is not None:                                                          # Breeze on a Courier PC: what that PC reports
-            vstate, applied = rem.status().get("state"), rem.streaming_entry
+        if rem is not None:                                                          # the voice on a Courier PC: what that PC reports
+            st = rem.status()
+            vstate, model, applied = st.get("state"), st.get("model"), rem.streaming_entry
         else:
-            vstate, applied = eng.state, bool(eng.streaming_entry) or bool(eng.second.active())          # the running voice really streams (the second Breeze engine streams by itself)
+            vstate, model, applied = eng.state, eng.model_key, bool(eng.streaming_entry) or bool(eng.second.active())          # the running voice really streams (the second Breeze engine streams by itself)
+            if not here:
+                vstate, model = None, None                                           # (on another PC with no engine for it here: nothing is known, and this PC's voice says nothing)
+        untold = vstate in RUNNING and chosen and rem is not None and not rem.inworld_door          # (a running Courier voice that was not told the choice yet)
         if self.switching:
             state = "switching"
-        elif not chosen:
-            state = "standard"
         elif vstate in FAILED:
             state = "failed"
         elif vstate in STARTING:
-            state = "starting"                                                       # (Breeze starting for another reason, e.g. Start: never the choice's own restart line)
+            state = "starting"                                                       # (starting for another reason, e.g. Start)
         elif vstate in RUNNING:
-            state = "ready" if (rem is None or rem.inworld_door) else "starting"          # (a Courier that was not told yet is being told)
-        else:
+            state = "starting" if untold else "ready" if chosen else "standard"          # (a Courier that was not told yet is being told)
+        elif vstate == "stopped" or chosen:
             state = "stopped"
-        words = []
-        if chosen and state == "ready":
-            words = [NO_WORDS.format(voice=k) for k in list(self.service.words_failed)[:MAX_WORDS_LINES]]
+        else:
+            state = "standard"
+        words = list(self.service.words_failed)[:MAX_WORDS_LINES] if model in STREAMING_VOICES else []
         out = {"visible": bool(eng.installed()) or not here, "choice": "streaming" if chosen else "standard", "state": state, "available": not why, "why": why,
-               "voice": eng.model_key, "applied": applied, "words": words, "error": self.error}
-        out["mismatch"] = self.mismatch(out)          # (a line, or "": the Voice tab keeps its space either way, so nothing moves when it comes and goes)
-        out["mismatchWords"] = MISMATCH_WORDS[out["choice"]]          # (the words that space is kept for)
+               "voice": eng.model_key, "applied": applied, "words": words, "error": self.error, "restart": state == "switching" or (state == "starting" and untold)}
+        out["mismatch"] = self.mismatch(out)          # (a line, or "")
         return out
 
     def skyrimnet_mode(self) -> Optional[str]:
@@ -115,13 +142,16 @@ class StreamingChoice:
 
     # ---- changing it ----
     async def choose(self, on: bool) -> dict:
-        """Streaming voice (on) or Standard voice (off). A running voice is restarted in the background (the card says so until it is done); a stopped one starts as chosen next time."""
+        """Streaming voice (on) or Standard voice (off). A running voice is restarted in the background (the status dot says so until it is done); a stopped one starts as chosen next time."""
         if on and self.why_not():
             raise VoiceEngineError(409, "Streaming unavailable · Streaming voice isn't available for this voice.")
         if self.switching:
             raise VoiceEngineError(409, "Voice still restarting · Wait a moment while the voice finishes restarting.")
         self.error = ""
         self._prev = bool(self.engine.inworld_door)
+        if self.cloud() is not None:                     # Inworld's cloud voice: nothing to restart, the next line goes the chosen way
+            self.engine.set_inworld_door(on)
+            return self.card()
         rem = self.remote()
         if rem is not None:                              # Breeze on a Courier PC: the choice is kept here, and that PC is told to run Breeze as a streaming voice (it restarts it there if needed)
             self.engine.set_inworld_door(on)
@@ -147,8 +177,8 @@ class StreamingChoice:
     def sync(self, picked: bool = False) -> bool:
         """Tell the device that runs Breeze what the choice is, when it is out of step: straight away when the player picks (`picked`), else at most once a minute (the
         Voice tab's card asks each time it is drawn). Until now only a game line through the streaming door told it (`voice_inworld._sync_remote`), so a choice made while
-        that device was off stayed "starting" until the game sent one. The card says "Restarting the voice service for streaming." until it is done. True when it was told."""
-        rem = self.remote()
+        that device was off stayed "starting" until the game sent one. The status dot says the voice is restarting until it is done. True when it was told."""
+        rem = None if self.cloud() is not None else self.remote()          # (no device is speaking while Inworld is)
         if rem is None or self.switching or (self.engine.inworld_door and self.why_not()) or not self.out_of_step(rem):
             return False
         now = time.time()
@@ -177,6 +207,22 @@ class StreamingChoice:
             self._failed(e.__class__.__name__) if picked else self.service.log(f"Setting up streaming on the other PC failed: {e.__class__.__name__}")
         finally:
             self.switching = False
+
+    def left_cloud(self) -> None:
+        """The voice is no longer Inworld: a switch flipped meanwhile restarted nothing, so a voice on this PC that runs the other way is restarted now, once.
+        (A Courier's voice is told by `sync`.)"""
+        eng = self.engine
+        if self.cloud() is not None or self.location() != "this" or self.switching or eng.state not in RUNNING or eng.model_key not in STREAMING_VOICES:
+            return
+        if bool(eng.inworld_door) == bool(eng.streaming_entry) or eng.second.active():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._prev = None
+        self.switching = True
+        self.task = loop.create_task(self._restart())
 
     def _failed(self, why: str) -> None:
         """The restart did not work: the previous choice is put back and the card says what failed."""

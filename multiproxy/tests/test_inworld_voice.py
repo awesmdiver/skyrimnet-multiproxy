@@ -35,6 +35,9 @@ class FakeInworld:
     def __init__(self):
         self.mode, self.calls, self.seen = "ok", [], {}
         self.clone_n = 0
+        self.account: list = []                  # the account's own custom voices
+        self.room = (0, 100)                     # used, most
+        self.clone_answer = None                 # (status, body, headers) instead of a copy
 
     async def _note(self, request):
         raw = await request.read()
@@ -59,6 +62,9 @@ class FakeInworld:
 
     async def clone(self, request):
         body = await self._note(request)
+        if self.clone_answer is not None:
+            status, said, headers = self.clone_answer
+            return web.Response(status=status, text=json.dumps(said), headers=headers)
         bad = self._fail()
         if bad is not None and self.mode != "404":
             return bad
@@ -71,7 +77,11 @@ class FakeInworld:
 
     async def voices(self, request):
         await self._note(request)
-        return self._fail() or web.json_response({"voices": [{"voiceId": "Ashley", "displayName": "Ashley"}, {"voiceId": "Alex", "displayName": "Alex"}], "totalSize": 2})
+        return self._fail() or web.json_response({"voices": [{"voiceId": "Ashley", "displayName": "Ashley"}, {"voiceId": "Alex", "displayName": "Alex"}, *self.account], "totalSize": 2})
+
+    async def capacity(self, request):
+        await self._note(request)
+        return web.json_response({"usedCustomVoices": self.room[0], "maxCustomVoices": self.room[1]})
 
     async def tts(self, request):
         body = await self._note(request)
@@ -93,6 +103,7 @@ async def fake():
     app.router.add_post("/voices/v1/voices:clone", f.clone)
     app.router.add_delete("/voices/v1/voices/{vid}", f.delete)
     app.router.add_get("/voices/v1/voices", f.voices)
+    app.router.add_get("/voices/v1/voices:customVoiceCapacity", f.capacity)
     app.router.add_post("/tts/v1/voice", f.tts)
     runner = web.AppRunner(app)
     await runner.setup()
@@ -228,7 +239,7 @@ async def test_the_speech_to_text_choice_inworld_needs_the_key_and_the_others_fo
 
 async def test_the_default_is_unchanged_off(tab):
     st = (await tab.client.get("/config/voice/overview")).json()
-    assert st["stt"]["choice"] == "off" and st["inworld"] == {"on": False, "confirmed": False, "hasKey": False, "problem": "", "last": None}
+    assert st["stt"]["choice"] == "off" and st["inworld"] == {"on": False, "confirmed": False, "hasKey": False, "problem": "", "full": False, "askAhead": False, "last": None}
 
 
 async def test_the_voice_switch_needs_the_key_and_turns_the_routing_over(tab):
@@ -241,6 +252,12 @@ async def test_the_voice_switch_needs_the_key_and_turns_the_routing_over(tab):
     assert st["status"]["ready"] is True and st["status"]["model"] == "inworld" and st["inworld"]["on"] is True
     r = await tab.client.post("/config/voice/inworld", json={"on": False})
     assert r.json()["on"] is False and "voice_cloud" not in tab.cfg
+
+
+async def test_the_yes_alone_is_remembered_without_changing_who_speaks(tab):
+    tab.key["v"] = KEY
+    r = await tab.client.post("/config/voice/inworld", json={"confirm": True})
+    assert r.json()["confirmed"] is True and r.json()["on"] is False and "voice_cloud" not in tab.cfg
 
 
 async def test_checking_the_key_lists_the_voices_and_says_a_refusal_plainly(tab, fake):
@@ -327,10 +344,9 @@ async def test_no_sample_speaks_with_inworlds_own_voice_and_nothing_is_cloned(v)
     assert v.fake.clone_n == 0 and v.fake.seen[("POST", "/tts/v1/voice")]["body"]["voiceId"] == "Ashley"
 
 
-async def test_a_sample_that_is_too_short_is_said_plainly(v):
-    with pytest.raises(VoiceEngineError) as e:
-        await v.eng.synthesize(LINE, wav(24000, 1, 2, seconds=1), voice="x")
-    assert e.value.message == vic.SAMPLE_TOO_SHORT and v.fake.calls == []
+async def test_a_sample_that_is_too_short_speaks_in_a_stock_voice_and_is_never_sent(v):
+    await v.eng.synthesize(LINE, wav(24000, 1, 2, seconds=1), voice="x")
+    assert ("POST", "/voices/v1/voices:clone") not in v.fake.calls and spoke_as(v) == "Ashley"
 
 
 async def test_a_sample_over_thirty_seconds_is_cut_to_thirty(v):
@@ -339,12 +355,12 @@ async def test_a_sample_over_thirty_seconds_is_cut_to_thirty(v):
     assert abs(vic.sample_seconds(sent) - 30) < 0.01
 
 
-async def test_a_read_only_key_gets_one_plain_line_for_the_clone(v):
-    v.fake.mode = "403"
-    with pytest.raises(VoiceEngineError) as e:
-        await v.eng.synthesize(LINE, SAMPLE, voice="femalenord")
-    assert e.value.message == vic.READ_ONLY and v.eng.status()["detail"] == vic.READ_ONLY
-    assert "insufficient access" not in " ".join(v.logs)
+async def test_a_read_only_key_still_speaks_says_so_on_the_card_and_stops_asking(v):
+    v.fake.clone_answer = (403, {"code": 7, "message": "API key has insufficient access level for 'voices'"}, {})
+    await v.eng.synthesize(LINE, SAMPLE, voice="femalenord")
+    await v.eng.synthesize(LINE, SAMPLE, voice="malenord")
+    assert clones(v) == 1 and v.eng.status()["detail"] == vic.READ_ONLY
+    assert "insufficient access" in " ".join(v.logs)
 
 
 @pytest.mark.parametrize("mode,sentence", [("401", vic.KEY_REFUSED), ("402", vic.NO_CREDITS), ("429", vic.BUSY), ("empty", vic.NOTHING_BACK)])
@@ -356,7 +372,7 @@ async def test_a_line_that_fails_is_one_plain_sentence_and_no_raw_text_or_key_is
         await v.eng.synthesize(LINE, None)
     assert e.value.message == sentence
     log = " ".join(v.logs)
-    assert "secret scene" not in log and KEY not in log and LINE not in log
+    assert KEY not in log and LINE not in log
 
 
 async def test_a_clone_removed_in_the_portal_is_made_again_once(v):
@@ -450,3 +466,138 @@ async def test_the_one_time_yes_is_remembered_and_an_inworld_voice_already_on_co
     tab.cfg.pop("voice_inworld_confirmed")
     tab.cfg["voice_cloud"] = "inworld"
     assert (await tab.client.get("/config/voice/overview")).json()["inworld"]["confirmed"] is True, "already in use before this build: no question"
+
+
+# ---- never silent for lack of a copy (2026-12-08) ------------------------------------------------------------------------------------------------
+def clones(v):
+    return v.fake.calls.count(("POST", "/voices/v1/voices:clone"))
+
+
+def spoke_as(v):
+    return v.fake.seen[("POST", "/tts/v1/voice")]["body"]["voiceId"]
+
+
+def at(v):
+    """A clock the test moves."""
+    now = {"t": 1000.0}
+    v.eng.clock = lambda: now["t"]
+    return now
+
+
+async def test_a_voice_the_account_already_has_by_that_name_is_used_and_never_touched(v):
+    v.fake.account = [{"voiceId": "ws__abc", "displayName": "malenord_en_us", "source": "IVC"}, {"voiceId": "ws__other", "displayName": "MaleNord_EN_US2", "source": "IVC"}]
+    for seconds in (6, 7):                                     # (a changed clip changes nothing)
+        await v.eng.synthesize(LINE, wav(24000, 1, 2, seconds=seconds), voice="malenord_en_us")
+    assert spoke_as(v) == "ws__abc" and clones(v) == 0 and not any(c[0] == "DELETE" for c in v.fake.calls)
+    await v.eng.synthesize(LINE, SAMPLE, voice="malenord_en_us", test=True)          # Quick Test counts it as a copy
+    assert spoke_as(v) == "ws__abc"
+
+
+async def test_a_full_account_speaks_in_stock_voices_asks_for_no_copy_and_looks_again_rarely(v):
+    now = at(v)
+    v.fake.room = (5, 5)
+    for voice, stock in (("femaleeventoned_en_us", "Ashley"), ("saga_en_us", "Ashley")):
+        await v.eng.synthesize(LINE, SAMPLE, voice=voice)
+        assert spoke_as(v) == stock
+    await v.eng.synthesize(LINE, SAMPLE, voice="malebrute")
+    male = spoke_as(v)
+    await v.eng.synthesize(LINE, SAMPLE, voice="malebrute")
+    assert male in vic.STOCK_VOICES["male"] and spoke_as(v) == male, "the same stock voice for the same NPC"
+    assert clones(v) == 0 and v.eng.full and v.fake.calls.count(("GET", "/voices/v1/voices:customVoiceCapacity")) == 1
+    v.fake.room = (4, 5)
+    now["t"] += vic.CAPACITY_EVERY + 1
+    await v.eng.synthesize(LINE, SAMPLE, voice="malebrute")
+    assert clones(v) == 1 and spoke_as(v).startswith("ws__multiproxy_malebrute_"), "a real copy takes over once there is room"
+    assert v.eng.full, "that copy took the last place"
+
+
+async def test_after_a_429_no_copy_is_asked_for_until_the_wait_is_over(v):
+    now = at(v)
+    v.fake.clone_answer = (429, {"code": 8, "message": "Rate limit exceeded"}, {"Retry-After": "90"})
+    for voice in ("femalenord", "femalenord", "malenord"):
+        await v.eng.synthesize(LINE, SAMPLE, voice=voice)
+    assert clones(v) == 1 and "code 8: Rate limit exceeded" in " ".join(v.logs)
+    v.fake.clone_answer = None
+    now["t"] += 89
+    await v.eng.synthesize(LINE, SAMPLE, voice="femalenord")
+    assert clones(v) == 1
+    now["t"] += 2
+    await v.eng.synthesize(LINE, SAMPLE, voice="femalenord")
+    assert clones(v) == 2 and spoke_as(v).startswith("ws__multiproxy_femalenord_")
+    assert vic._retry_after(None) == 60 and vic._retry_after("soon") == 60
+
+
+async def test_a_refused_sample_is_not_sent_again_until_it_changes(v):
+    v.fake.clone_answer = (400, {"code": 3, "message": "Invalid audio sample"}, {})
+    await v.eng.synthesize(LINE, SAMPLE, voice="femalenord")
+    v.eng._reset_account()                                    # (as after a restart: the refusal is saved)
+    await v.eng.synthesize(LINE, SAMPLE, voice="femalenord")
+    assert clones(v) == 1 and spoke_as(v) == "Ashley" and "Couldn't copy sample" in " ".join(v.logs)
+    v.fake.clone_answer = None
+    await v.eng.synthesize(LINE, wav(24000, 1, 2, seconds=7), voice="femalenord")
+    assert clones(v) == 2
+
+
+async def test_a_400_from_a_full_account_is_not_called_a_bad_sample(v):
+    v.fake.clone_answer = (400, {"code": 3, "message": "You have exceeded your plan's maximum number of custom voices (5)."}, {})
+    await v.eng._look_capacity()                              # (there was room when last looked)
+    v.fake.room = (5, 5)
+    await v.eng.synthesize(LINE, SAMPLE, voice="femalenord")
+    assert v.eng.full and "refused" not in v.eng._row("femalenord") and "Couldn't copy sample" not in " ".join(v.logs)
+
+
+async def test_inworlds_message_is_logged_without_the_key_or_the_words(v):
+    said = f"cannot say '{LINE}' for {KEY} {'A' * 60}"
+    out = vic.message_of(json.dumps({"code": 3, "message": said}).encode(), KEY, LINE)
+    assert out.startswith("cannot say") and KEY not in out and "road north" not in out and "warm fire" not in out and "AAAA" not in out
+
+
+def test_the_stock_voice_follows_the_name_then_what_is_known():
+    assert vic.stock_voice("femalenord", "male") == "Ashley" and vic.stock_voice("malenord") in ("Dennis", "Alex")
+    assert vic.stock_voice("saga_en_us", "male") in ("Dennis", "Alex") and vic.stock_voice("saga_en_us") == "Ashley" == vic.DEFAULT_VOICE
+
+
+class AheadClips(Clips):
+    def __init__(self, have):
+        super().__init__()
+        self.have = have
+
+    def resolve(self, voice, upload):
+        return upload or self.have.get(voice)
+
+
+async def test_copying_ahead_goes_in_order_one_a_minute_only_with_room_and_never_before_a_line(v):
+    now = at(v)
+    v.state["clips"] = AheadClips({"player_en_us": SAMPLE, "lydia": SAMPLE, "owned": SAMPLE, "pin": SAMPLE})
+    v.fake.account = [{"voiceId": "ws__o", "displayName": "owned", "source": "IVC"}]
+    order = ["player_en_us", "nosample", "owned", "lydia", "pin"]
+    assert await v.eng.copy_ahead(order, busy=lambda: True) is None and v.fake.calls == []
+    assert await v.eng.copy_ahead(order) == "player_en_us"
+    assert await v.eng.copy_ahead(order) is None, "one a minute"
+    now["t"] += 61
+    assert await v.eng.copy_ahead(order) == "lydia"
+    v.fake.room = (5, 5)
+    now["t"] += vic.CAPACITY_EVERY + 1
+    assert await v.eng.copy_ahead(order) is None and clones(v) == 2 and not any(c[0] == "DELETE" for c in v.fake.calls)
+
+
+async def test_copying_ahead_needs_the_yes_to_the_new_words(tab):
+    tab.key["v"] = KEY
+    tab.cfg.update(voice_inworld_confirmed=True, voice_backups=["inworld"])          # yes to the older words, Inworld already a backup
+    wiring = tab.handles.backups
+    started = []
+    wiring.cloud.copy_ahead = lambda voices, busy=None: asyncio.sleep(0, started.append(voices))
+    wiring.keep_ahead()
+    st = (await tab.client.get("/config/voice/overview")).json()["inworld"]
+    assert st["askAhead"] is True and wiring._ahead_task is None
+    await tab.client.post("/config/voice/inworld", json={"confirm": True})          # (a remembered yes is not a yes to the new words)
+    assert "voice_inworld_ahead_ok" not in tab.cfg
+    r = await tab.client.post("/config/voice/inworld", json={"aheadAsked": True})
+    assert r.json()["askAhead"] is False and "voice_inworld_ahead_ok" not in tab.cfg
+    await tab.client.post("/config/voice/inworld", json={"confirm": True, "words": 2})
+    assert tab.cfg["voice_inworld_ahead_ok"] is True
+    tab.handles.engine.clips._keep_first("player_en_us", wav(24000, 1, 2, seconds=6))
+    wiring.ahead_voices = lambda: ["lydia", "player_en_us"]
+    wiring.keep_ahead()
+    await wiring._ahead_task
+    assert started == [["player_en_us", "lydia"]]

@@ -124,3 +124,9 @@ async def test_setting_up_this_device_moves_the_decisions_back_here_when_it_is_r
     ej = rig.g_engine.job
     assert await until(lambda: ej.state != "running", 30) and ej.state == "done"
     assert await until(lambda: rig.handles.settings()["location"] == "this", 5)
+
+
+async def test_the_status_says_who_would_answer_next_and_what_files_each_model_is(rig):
+    d = (await rig.client.get("/config/decisions/status")).json()
+    assert d["nextAnswer"] is None, "no key and nothing standing in"
+    assert all(m["files"] and m["files"][0]["name"] and m["files"][0]["size"] > 0 for m in d["models"])

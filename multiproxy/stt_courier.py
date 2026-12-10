@@ -20,6 +20,8 @@ from typing import Callable
 
 from aiohttp import web
 
+import courier_events
+import manual_start
 import stt_local
 from local_models import LocalModelError
 
@@ -66,6 +68,13 @@ class CourierStt:
         elif action == "restart":
             await s.stop()
             await s.settle()
+        elif action in ("by-hand", "by-itself"):        # the main device's "Start other devices' models myself": kept here for the next start of this Courier; nothing starts or stops now
+            cfg = s.load_cfg()
+            if action == "by-hand":
+                cfg[manual_start.OTHER_KEY] = True
+            else:
+                cfg.pop(manual_start.OTHER_KEY, None)
+            s.save_cfg(cfg)
         else:
             raise LocalModelError(400, "Unknown action")
         self.changed()
@@ -108,7 +117,10 @@ class CourierStt:
         return web.json_response(data)
 
     async def start(self) -> None:
-        """The model chosen here starts with the Courier."""
+        """The model chosen here starts with the Courier (not when the main device said its models are started by hand)."""
+        if (self.stt.load_cfg() or {}).get(manual_start.OTHER_KEY):
+            self.stt.log(f"Speech to text was not started by itself: {courier_events.SKIPPED['manual_start']}.")
+            return
         try:
             await self.stt.settle()
         except Exception as e:

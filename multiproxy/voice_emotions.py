@@ -18,15 +18,16 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 import voice_clips
 from courier_client import CourierTooOld
-from voice_engine import EMOTION_STRENGTH_DEFAULT, EMOTION_STRENGTH_MAX, VoiceEngine, VoiceEngineError, clean_strength
+from voice_engine import (DIRECTIONS, EMOTION_STRENGTH_DEFAULT, EMOTION_STRENGTH_MAX, LINE_MOODS, MOOD_WORDS_MAX, VoiceEngine, VoiceEngineError, clean_mood_words, clean_moods,
+                          clean_strength)
 
 REFERENCES = Path(__file__).resolve().parent / "voice-samples" / "references"
 EMOTIONS = (("Angry", "emotion:anger"), ("Amused", "emotion:amusement"), ("Afraid", "emotion:fear"), ("Sad", "emotion:sadness"), ("Whispering", "style:whispering"))   # the directions MultiProxy already sends (voice_engine.DIRECTIONS)
-NUMBERS = (1, 2, 3, 5, 7, 10)
+NUMBERS = (1, 2, 3, 4, 7, 10)          # 4 is EMOTION_STRENGTH_DEFAULT, so the untouched setting can be heard
 VOICES = ("man", "woman")
 TOTAL = len(EMOTIONS) * len(NUMBERS)
 DEFAULT_SENTENCE = "I never expected to find you here, not after everything that happened."
@@ -34,6 +35,9 @@ MIN_WORDS, MAX_WORDS = 10, 40
 SAMPLE_SEED = 2026            # the same seed for every sample, so the numbers are the only thing that differs between two of them
 FOLDER_NAME = "voice-emotion-samples"
 DEVICES_DIR = "devices"         # inside FOLDER_NAME: one sub-folder per device, so one device's set is never mixed with another's
+# "Hear it" on a mood row (5.1, design/mockup-moods-fold-and-more.html): one short line, in the first of the two made-up voices, at Everyone's strength; nothing is kept.
+MOOD_SAMPLE_SENTENCE = "I never expected to find you here, not after everything that happened."
+MOOD_SAMPLE_VOICE = "man"
 
 # The words, in one place (the director approved these on 2026-11-20; the page script gets them as data).
 WORDS = {
@@ -53,14 +57,52 @@ WORDS = {
     "start": "Start Breeze",
     "emotions": [e[0] for e in EMOTIONS],
     "numbers": [str(n) for n in NUMBERS],
-    "one": "1 (how it sounds now)",
+    "one": "1",
     "waiting": "waiting", "creating": "Creating", "play": "Play",
     "failed": "Couldn't make this one",
     "update": "Courier needs update · Update Courier on `{device}` to hear emotions.",
     "countDevice": "Creating samples on {device}: {n} of 30 ready",
     "average": "Average time",
     "close": "Close",
+    # Emotion strength per person and the player's own mood words (2026-12-05, design/mockup-quick-test-redesign-for-review.html, last section). Placeholders for a Gemini pass.
+    "everyone": "Everyone",
+    "peopleNote": "People with their own strength. Everyone else uses the number above. Set with **+ Add a person** or in Quick Test.",
+    "addPerson": "+ Add a person",
+    "name": "Name",
+    "reset": "Reset",
+    "cancel": "Cancel",
+    "moodsTitle": "How each mood sounds",
+    "resetAll": "Reset all",
+    "moodsNote": "SkyrimNet gives each line a mood; these are the words the voice gets for it. Type to change one, then press \u25b6 to hear it.",
+    # 5.1: the list folds, and each mood can be heard (placeholders for a Gemini pass)
+    "moodsCount": "{n} moods", "moodsChanged": "{n} moods · {c} changed",
+    "hearIt": "Hear it", "tryIt": "Try it in Quick Test", "playing": "Playing", "startToHear": "Start the voice to hear it",
+    "hearFailed": "Couldn't play · {why}",
+    "default": "Default",
 }
+
+# The moods in the order the Voice tab lists them: the 21 emotions, then whispering, shouting and singing, then the speeds and pitches (voice_engine.DIRECTIONS).
+MOOD_ORDER = ([k for k in DIRECTIONS if k.startswith("emotion:")] + ["style:whispering", "style:shouting", "style:singing"] + [k for k in DIRECTIONS if k.startswith("prosody:")])
+
+
+def mood_name(key: str) -> str:
+    """What the table calls a mood: "anger", "whispering", "speed very slow"."""
+    return key.split(":", 1)[1].replace("_", " ")
+
+
+def people_and_moods(engine: VoiceEngine, speakers_fn: Callable[[], object] = lambda: None) -> dict:
+    """GET /config/voice/emotion-people: Everyone's strength, the people with their own, every mood with its words, and the names heard recently (suggestions for a new person)."""
+    names: list = []
+    try:
+        sp = speakers_fn()
+        names = list(sp.recent_names()) if sp is not None else []
+    except Exception:
+        names = []
+    mine = engine.mood_words
+    return {"everyone": engine.emotion_strength,
+            "people": [{"name": n, "strength": v} for n, v in engine.emotion_people.items()],
+            "moods": [{"key": k, "name": mood_name(k), "words": mine.get(k) or DIRECTIONS[k], "builtIn": DIRECTIONS[k], "changed": k in mine} for k in MOOD_ORDER],
+            "recentNames": names}
 
 
 def word_count(text: str) -> int:
@@ -151,13 +193,35 @@ class Samples:
     def device_name(self) -> str:
         return ""
 
-    async def _make(self, tag: str, sentence: str, ref: bytes, words: str, number: int) -> bytes:
-        """One sample's sound, from this PC's own Breeze."""
-        res = await self.engine.speak_sample(f"<|{tag}|> {sentence}", ref, words, number, seed=SAMPLE_SEED)
+    async def _make(self, tag: str, sentence: str, ref: bytes, words: str, number: int, moods: Optional[dict] = None) -> bytes:
+        """One sample's sound, from this PC's own Breeze. `moods`: the mood words to say it with (Hear it on a mood row: what is typed, not yet saved); None: the saved ones."""
+        token = LINE_MOODS.set(moods) if moods is not None else None
+        try:
+            res = await self.engine.speak_sample(f"<|{tag}|> {sentence}", ref, words, number, seed=SAMPLE_SEED)
+        finally:
+            if token is not None:
+                LINE_MOODS.reset(token)
         wav = res.wav
         if not wav and res.path:
             wav = Path(res.path).read_bytes()
         return wav
+
+    async def hear_mood(self, key: str, words) -> bytes:
+        """Hear it (5.1): one short line said with `words` for the mood `key` (what is typed on the Voice tab, before it saves; empty means the built-in words), on this
+        player's own Breeze at Everyone's strength. The sound comes back whole and nothing is kept: no file, no Speeds row. Raises ValueError for an unknown mood and
+        VoiceEngineError when Breeze isn't running."""
+        if key not in DIRECTIONS:
+            raise ValueError("Unknown mood · That mood isn't one MultiProxy knows.")
+        if not self.breeze_ready():
+            raise VoiceEngineError(503, WORDS["notRunning"])
+        moods = dict(self.engine.mood_words)
+        mine = clean_mood_words(words)
+        if mine and mine != DIRECTIONS[key]:
+            moods[key] = mine
+        else:
+            moods.pop(key, None)
+        ref, ref_words = reference_for(MOOD_SAMPLE_VOICE)
+        return await self._make(key, MOOD_SAMPLE_SENTENCE, ref, ref_words, self.engine.emotion_strength, moods=clean_moods(moods))
 
     def state(self) -> dict:
         return {"pc": self.pc, "device": self.device_name(), "updateNeeded": bool(self.update_needed), "strength": self.engine.emotion_strength, "sentence": self.saved_sentence(), "defaultSentence": DEFAULT_SENTENCE, "minWords": MIN_WORDS, "maxWords": MAX_WORDS,
@@ -267,13 +331,15 @@ class DeviceSamples(Samples):
         v = i.get("voice") or {}
         return bool(i.get("reachable")) and v.get("model") == "breeze" and v.get("state") == "ready"
 
-    async def _make(self, tag: str, sentence: str, ref: bytes, words: str, number: int) -> bytes:
+    async def _make(self, tag: str, sentence: str, ref: bytes, words: str, number: int, moods: Optional[dict] = None) -> bytes:
         body = {"text": sentence, "tag": tag, "strength": number, "seed": SAMPLE_SEED, "ref_b64": base64.b64encode(ref).decode("ascii"), "words": words}
+        if moods is not None:
+            body["moods"] = moods          # (a Courier that reads `moods` on a sample uses them; today's sample route doesn't yet, and says the line with that device's own words)
         wav, _headers = await self.remote.sample(self.pc, body)
         return wav
 
 
-def setup(app: FastAPI, engine: VoiceEngine, settings_dir: Callable[[], str], remote=None) -> Samples:
+def setup(app: FastAPI, engine: VoiceEngine, settings_dir: Callable[[], str], remote=None, speakers_fn: Callable[[], object] = lambda: None) -> Samples:
     samples = Samples(engine, lambda: Path(settings_dir()) / FOLDER_NAME)
     shutil.rmtree(Path(settings_dir()) / FOLDER_NAME / DEVICES_DIR, ignore_errors=True)          # a device's samples from an earlier run are stale too
     devices: dict = {}
@@ -305,6 +371,65 @@ def setup(app: FastAPI, engine: VoiceEngine, settings_dir: Callable[[], str], re
             data = {}
         n = engine.set_emotion_strength((data or {}).get("strength") if isinstance(data, dict) else None)
         return {"strength": n}
+
+    async def body_of(request: Request) -> dict:
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
+        return data if isinstance(data, dict) else {}
+
+    @app.get("/config/voice/emotion-people")
+    async def voice_emotion_people():
+        return people_and_moods(engine, speakers_fn)
+
+    @app.post("/config/voice/emotion-people")
+    async def voice_emotion_person(request: Request):
+        """{"name", "strength": 1 to 10}: that person's own emotion strength (names match whatever their case; the first spelling is kept). {"name", "strength": null}: theirs is
+        removed and they use Everyone's again. Answers with the whole list (GET's shape)."""
+        data = await body_of(request)
+        try:
+            engine.set_person_strength(data.get("name"), data.get("strength"))
+        except ValueError as e:
+            return JSONResponse({"detail": str(e)}, status_code=400)
+        return people_and_moods(engine, speakers_fn)
+
+    @app.post("/config/voice/mood-words")
+    async def voice_mood_words(request: Request):
+        """{"key": a DIRECTIONS key, "words"}: the player's own words for one mood. Empty, null or the built-in words put the built-in words back (Reset)."""
+        data = await body_of(request)
+        try:
+            engine.set_mood_words(str(data.get("key") or ""), data.get("words"))
+        except ValueError as e:
+            return JSONResponse({"detail": str(e)}, status_code=400)
+        return people_and_moods(engine, speakers_fn)
+
+    @app.post("/config/voice/mood-words/reset-all")
+    async def voice_mood_words_reset_all():
+        engine.reset_moods()
+        return people_and_moods(engine, speakers_fn)
+
+    @app.post("/config/voice/mood-sample")
+    async def voice_mood_sample(request: Request):
+        """Hear it on a mood row (5.1): {"key", "words", "pc"} -> the sound of one short line said with those words (audio/wav). Nothing is saved."""
+        data = await body_of(request)
+        target = pick(str(data.get("pc") or "this"))
+        if target is None:
+            return no_device()
+        try:
+            wav = await target.hear_mood(str(data.get("key") or ""), data.get("words"))
+        except ValueError as e:
+            return JSONResponse({"detail": str(e)}, status_code=400)
+        except CourierTooOld:
+            return JSONResponse({"detail": WORDS["update"].replace("{device}", target.device_name())}, status_code=409)
+        except VoiceEngineError as e:
+            return JSONResponse({"detail": e.message}, status_code=e.status)
+        except Exception as e:
+            engine.log(f"A mood sample wasn't made: {e.__class__.__name__}")
+            return JSONResponse({"detail": "Couldn't make it · The voice couldn't say the sample line."}, status_code=502)
+        if not wav:
+            return JSONResponse({"detail": "Couldn't make it · The voice couldn't say the sample line."}, status_code=502)
+        return Response(content=wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     @app.get("/config/voice/emotion-samples")
     async def voice_emotion_state(pc: str = "this"):
@@ -358,7 +483,7 @@ def setup(app: FastAPI, engine: VoiceEngine, settings_dir: Callable[[], str], re
     return samples
 
 
-PANE_HTML = """<div id="heModal" class="op-modal" style="display:none" onclick="if (event.target === this) heClose()"></div>"""
+PANE_HTML = """<div id="heModal" class="op-modal" data-stay style="display:none" onclick="if (event.target === this && !heData) heClose()"></div>"""
 
 CSS = r"""
   /* Hear emotions (2026-11-20) -- he-* classes */
@@ -401,6 +526,31 @@ CSS = r"""
   .he-strength .he-prev { margin-left:auto; padding:5px 14px; font-size:0.85rem; background:transparent; color:var(--accent-text); border:1px solid var(--accent); border-radius:6px; cursor:pointer }
   .he-strength .he-prev:hover { background:color-mix(in srgb, var(--accent) 14%, transparent) }
   .he-strength .he-prev:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  /* Emotion strength per person and the player's own mood words (2026-12-05) */
+  .he-tab { width:100%; border-collapse:collapse; font-size:0.88rem; margin-top:10px }
+  .he-tab td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:middle }
+  .he-tab td.he-n { color:var(--muted); white-space:nowrap; width:150px; overflow:hidden; text-overflow:ellipsis; max-width:150px }
+  .he-tab td.he-r { width:80px; text-align:right; white-space:nowrap }
+  .he-sl { display:flex; align-items:center; gap:10px }
+  .he-sl input[type=range] { flex:1; max-width:260px; accent-color:var(--accent) }
+  .he-val { min-width:1.5em; text-align:right; font-weight:600 }
+  .he-lnk { color:var(--accent-text); font-size:0.85rem; cursor:pointer }
+  .he-def { color:var(--muted); font-size:0.85rem }
+  .he-tab input.he-in { width:100%; box-sizing:border-box; font-family:Consolas, monospace; font-size:0.88rem }
+  .he-tab input.he-in.he-ch { border-color:var(--accent) }
+  .he-moodhd { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px }
+  .he-moods { border-top:1px solid var(--line); padding-top:16px; margin-top:18px }
+  .he-who { min-width:120px }
+  /* 5.1: the moods list folds; each row's ▶ and → (the small icon buttons); the right cell has a fixed width, so Playing or a warning never moves the row */
+  .he-fold { display:inline-flex; align-items:baseline; gap:8px; background:transparent; border:0; padding:2px 0; color:inherit; font:inherit; cursor:pointer }
+  .he-fold:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px }
+  .he-arrow { color:var(--muted); width:0.9em }
+  .he-count { color:var(--muted); font-size:0.85rem }
+  .he-mtab td.he-ico { width:64px; white-space:nowrap; text-align:right }
+  .he-mtab td.he-ico .key-ico + .key-ico { margin-left:4px }
+  .he-mtab td.he-mr { width:8.5rem; max-width:8.5rem; overflow:hidden; text-overflow:ellipsis }
+  .he-mtab .he-herr { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left }
+  .key-ico:disabled { opacity:0.45; cursor:default; color:var(--muted); border-color:var(--line) }
 """
 
 JS = r"""// ---------------- Hear emotions (Breeze emotion strength) ----------------
@@ -411,11 +561,170 @@ function heWarnText() {
 }
 function heStrengthBlock(k, i) {
   if (!i || i.activeModel !== 'breeze' || !i.installed || typeof vcOv === 'undefined' || !vcOv) return '';
-  const cur = vcOv.emotionStrength || 1, W = HE_WORDS;
-  let h = '<div class="vc-sub vc-takes"><div class="vc-lab">' + esc(W.setting) + '</div><div class="vc-inline he-strength"><span class="he-cap">' + esc(W.low) + '</span><div class="he-pick" role="radiogroup" aria-label="' + esc(W.setting) + '">';
+  const cur = vcOv.emotionStrength || HE_DEFAULT, W = HE_WORDS;
+  let h = '<div class="vc-sub vc-takes"><div class="vc-lab">' + esc(W.setting) + '</div><div class="vc-inline he-strength"><span class="he-who">' + esc(W.everyone) + '</span><span class="he-cap">' + esc(W.low) + '</span><div class="he-pick" role="radiogroup" aria-label="' + esc(W.setting) + '">';
   for (let n = 1; n <= 10; n++) h += '<button role="radio" aria-checked="' + (n === cur) + '" class="' + (n === cur ? 'on' : '') + '" onclick="heSetStrength(' + n + ')">' + n + '</button>';
-  h += '</div><span class="he-cap">' + esc(W.high) + '</span>' + (k === 'this' || i.online !== false && i.state !== 'unreachable' ? '<button class="ghost he-prev" onclick="heOpen(\'' + jsq(k) + '\')">&#9654; ' + esc(W.open) + '</button>' : '') + '</div><p class="lm-muted" style="margin:8px 0 0">' + esc(W.hint) + '</p></div>';
+  h += '</div><span class="he-cap">' + esc(W.high) + '</span>' + (k === 'this' || i.online !== false && i.state !== 'unreachable' ? '<button class="ghost he-prev" onclick="heOpen(\'' + jsq(k) + '\')">&#9654; ' + esc(W.open) + '</button>' : '') + '</div><p class="lm-muted" style="margin:8px 0 0">' + esc(W.hint) + '</p>' +
+    hePeopleBlock() + heMoodsBlock(k, i) + '</div>';
   return h;
+}
+// ---- Emotion strength per person, and the words each mood becomes (2026-12-05) ----
+// The lists come with the Voice tab's data (vcOv.emotionPeople, vcOv.moodWords, vcOv.recentNames); every change is saved at once (no Save button, no note).
+let heAdding = false, heMoodTimers = {};
+function heBold(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
+function heSlider(v, attrs) { return '<div class="he-sl"><input type="range" min="1" max="' + HE_MAX + '" step="1" value="' + v + '" ' + attrs + ' oninput="this.nextElementSibling.textContent = this.value"><span class="he-val">' + v + '</span></div>'; }
+function hePeopleBlock() {
+  const W = HE_WORDS, ppl = (vcOv && vcOv.emotionPeople) || [];
+  let h = '';
+  if (ppl.length || heAdding) {
+    h += '<table class="he-tab"><tbody>' + ppl.map((p, n) => '<tr><td class="he-n" title="' + esc(p.name) + '">' + esc(p.name) + '</td><td>' + heSlider(p.strength, 'aria-label="' + esc(W.setting + ' · ' + p.name) + '" onchange="hePersonAt(' + n + ', this.value)"') +
+      '</td><td class="he-r"><a class="he-lnk" onclick="hePersonAt(' + n + ', null)">' + esc(W.reset) + '</a></td></tr>').join('');
+    if (heAdding) h += '<tr><td class="he-n"><input type="text" id="heAddName" list="heNames" placeholder="' + esc(W.name) + '" maxlength="80" onkeydown="if (event.key === \'Enter\') heAddSave()"><datalist id="heNames">' +
+      ((vcOv && vcOv.recentNames) || []).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist></td><td>' + heSlider((vcOv && vcOv.emotionStrength) || HE_DEFAULT, 'id="heAddStrength" aria-label="' + esc(W.setting) + '" onchange="heAddSave()"') +
+      '</td><td class="he-r"><a class="he-lnk" onclick="heAddCancel()">' + esc(W.cancel) + '</a></td></tr>';
+    h += '</tbody></table>';
+  }
+  h += '<p class="lm-muted" style="margin:6px 0 0">' + heBold(W.peopleNote) + '</p><div style="margin-top:8px"><button class="ghost" onclick="heAddOpen()"' + (heAdding ? ' disabled' : '') + '>' + esc(W.addPerson) + '</button></div>';
+  return h;
+}
+// How each mood sounds (5.1, design/mockup-moods-fold-and-more.html): folded by default with its count (the shared fold rule: the person's own click wins); opened, Reset all at the
+// right of the heading, the line, then the rows. Each row: the words, ▶ Hear it (one short line said with what is typed, on this card's Breeze; ■ stops it), → Try it in Quick Test,
+// then Default / Reset, or "Playing" while its sample is made and played, or the amber reason it failed (the same cell, so nothing moves).
+const HE_MOODS_FOLD = 'voice-moods';
+let heHear = { n: -1, ctl: null, audio: null, url: '' }, heHearErr = {}, heMoodPc = 'this', heMoodCan = false;
+function heMoodsCount() {
+  const mine = (vcOv && vcOv.moodWords) || {}, c = HE_MOODS.filter(m => mine[m.key]).length, W = HE_WORDS;
+  return (c ? W.moodsChanged.replace('{c}', c) : W.moodsCount).replace('{n}', HE_MOODS.length);
+}
+function heMoodsOpen() { return typeof mpFoldOpen === 'function' ? mpFoldOpen(HE_MOODS_FOLD, false) : false; }          // (the shared fold rule, steps_ui.py)
+function heMoodsToggle() { if (typeof mpFoldSet === 'function') mpFoldSet(HE_MOODS_FOLD, !heMoodsOpen()); heRedraw(); }
+function heMoodsBlock(k, i) {
+  const W = HE_WORDS, mine = (vcOv && vcOv.moodWords) || {}, open = heMoodsOpen();
+  heMoodPc = k || 'this';
+  heMoodCan = !!(i && i.activeModel === 'breeze' && i.state === 'ready' && i.online !== false);
+  let h = '<div class="he-moods"><div class="he-moodhd"><button type="button" class="he-fold" aria-expanded="' + open + '" onclick="heMoodsToggle()"><span class="he-arrow">' + (open ? '&#9662;' : '&#9656;') + '</span>' +
+    '<span class="vc-lab" style="margin:0">' + esc(W.moodsTitle) + '</span><span class="he-count" id="heMoodsCount">' + esc(heMoodsCount()) + '</span></button>' +
+    (open ? '<button class="ghost" onclick="heMoodsResetAll()">' + esc(W.resetAll) + '</button>' : '') + '</div>';
+  if (!open) return h + '</div>';
+  h += '<p class="lm-muted" style="margin:0 0 8px">' + esc(W.moodsNote) + '</p><table class="he-tab he-mtab"><tbody>';
+  HE_MOODS.forEach((m, n) => {
+    const ch = !!mine[m.key];
+    h += '<tr><td class="he-n">' + esc(m.name) + '</td><td><input type="text" class="he-in' + (ch ? ' he-ch' : '') + '" id="heMood' + n + '" maxlength="' + HE_MOOD_MAX + '" aria-label="' + esc(m.name) + '" value="' + esc(mine[m.key] || m.words) +
+      '" oninput="heMoodTyped(' + n + ')" onblur="heMoodSave(' + n + ', true)"></td><td class="he-ico">' + heHearBtn(n) +
+      '<button type="button" class="key-ico" title="' + esc(W.tryIt) + '" aria-label="' + esc(W.tryIt) + '" onclick="heTryMood(' + n + ')">&#8594;</button></td><td class="he-r he-mr" id="heMoodR' + n + '">' + heMoodRight(n, ch) + '</td></tr>';
+  });
+  return h + '</tbody></table></div>';
+}
+function heHearBtn(n) {
+  const W = HE_WORDS, on = heHear.n === n, t = heMoodCan ? W.hearIt : W.startToHear;
+  return '<button type="button" class="key-ico he-hear" id="heMoodP' + n + '" title="' + esc(t) + '" aria-label="' + esc(on ? W.playing : W.hearIt) + '"' + (heMoodCan || on ? '' : ' disabled') + ' onclick="heHearMood(' + n + ')">' + (on ? '&#9632;' : '&#9654;') + '</button>';
+}
+function heMoodRight(n, ch) {
+  if (heHear.n === n) return '<span class="he-def">' + esc(HE_WORDS.playing) + '</span>';
+  if (heHearErr[n]) return mpWarn(heHearErr[n], { tag: 'span', cls: 'he-herr' });
+  return ch ? '<a class="he-lnk" onclick="heMoodReset(' + n + ')">' + esc(HE_WORDS.reset) + '</a>' : '<span class="he-def">' + esc(HE_WORDS.default) + '</span>';
+}
+function heMoodChanged(n) { const el = document.getElementById('heMood' + n), m = HE_MOODS[n], v = el ? el.value.trim().replace(/\s+/g, ' ') : ''; return !!v && !!m && v !== m.words; }
+function heHearShow(n) {
+  const b = document.getElementById('heMoodP' + n); if (b) b.outerHTML = heHearBtn(n);
+  const r = document.getElementById('heMoodR' + n); if (r) r.innerHTML = heMoodRight(n, heMoodChanged(n));
+}
+function heHearStop() {
+  const was = heHear.n;
+  if (heHear.ctl) { try { heHear.ctl.abort(); } catch (e) {} }
+  if (heHear.audio) { try { heHear.audio.pause(); } catch (e) {} }
+  if (heHear.url) { try { URL.revokeObjectURL(heHear.url); } catch (e) {} }
+  heHear = { n: -1, ctl: null, audio: null, url: '' };
+  if (was >= 0) heHearShow(was);
+}
+// ▶: one short line with this row's words as typed (even before they save). One at a time: pressing another stops the first; pressing ■ stops this one.
+async function heHearMood(n) {
+  if (heHear.n === n) { heHearStop(); return; }
+  heHearStop();
+  const el = document.getElementById('heMood' + n), m = HE_MOODS[n];
+  if (!m || !heMoodCan) return;
+  const ctl = new AbortController(), me = { n: n, ctl: ctl, audio: null, url: '' };
+  heHear = me; delete heHearErr[n]; heHearShow(n);
+  let why = '';
+  try {
+    const r = await fetch('/config/voice/mood-sample', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+                                                         body: JSON.stringify({ key: m.key, words: el ? el.value : '', pc: heMoodPc }) });
+    if (!r.ok) { let d = {}; try { d = await r.json(); } catch (e) {} why = String(d.detail || ('Something went wrong (' + r.status + ')')); }
+    else {
+      const blob = await r.blob();
+      if (heHear !== me) return;
+      me.url = URL.createObjectURL(blob); me.audio = new Audio(me.url);
+      const done = () => { if (heHear === me) heHearStop(); };
+      me.audio.onended = done; me.audio.onerror = done;
+      const p = me.audio.play(); if (p && p.catch) p.catch(done);
+      return;
+    }
+  } catch (e) {
+    if (heHear !== me) return;          // (stopped, or another one pressed)
+    why = String((e && e.message) || '');
+  }
+  if (heHear !== me) return;
+  heHearErr[n] = HE_WORDS.hearFailed.replace('{why}', why.indexOf(' · ') > 0 ? why.split(' · ').slice(1).join(' · ').replace(/[.\s]+$/, '') : why.replace(/[.\s]+$/, ''));
+  heHear = { n: -1, ctl: null, audio: null, url: '' };
+  heHearShow(n);
+}
+// →: Quick Test, Try a provider, with this mood turned on in the voice box (picked once a reply is there).
+function heTryMood(n) {
+  const m = HE_MOODS[n];
+  if (!m) return;
+  heHearStop();
+  showMainTab('quick');
+  if (typeof qsShow === 'function') qsShow('provider');
+  if (typeof qtWantMood === 'function') qtWantMood(m.key);
+}
+function heTook(j) {
+  if (!j || !vcOv) return;
+  vcOv.emotionPeople = j.people || [];
+  vcOv.moodWords = {}; (j.moods || []).forEach(m => { if (m.changed) vcOv.moodWords[m.key] = m.words; });
+  if (j.recentNames) vcOv.recentNames = j.recentNames;
+}
+function heRedraw() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); vcRender(); }
+async function hePersonAt(n, v) {
+  const p = ((vcOv && vcOv.emotionPeople) || [])[n];
+  if (!p) return;
+  try { heTook(await lmPost('/config/voice/emotion-people', { name: p.name, strength: v === null ? null : Number(v) })); } catch (e) {}
+  heRedraw();
+}
+function heAddOpen() { heAdding = true; heRedraw(); const el = document.getElementById('heAddName'); if (el) el.focus(); }
+function heAddCancel() { heAdding = false; heRedraw(); }
+async function heAddSave() {
+  const el = document.getElementById('heAddName'), sl = document.getElementById('heAddStrength'), name = el ? el.value.trim() : '';
+  if (!name) return;
+  try { heTook(await lmPost('/config/voice/emotion-people', { name: name, strength: Number(sl ? sl.value : HE_DEFAULT) })); heAdding = false; } catch (e) {}
+  heRedraw();
+}
+function heMoodShow(n) {
+  const el = document.getElementById('heMood' + n), m = HE_MOODS[n];
+  if (!el || !m) return;
+  const v = el.value.trim().replace(/\s+/g, ' '), ch = !!v && v !== m.words;
+  el.classList.toggle('he-ch', ch);
+  const r = document.getElementById('heMoodR' + n); if (r) r.innerHTML = heMoodRight(n, ch);
+}
+function heMoodTyped(n) { if (heHearErr[n]) { delete heHearErr[n]; } heMoodShow(n); clearTimeout(heMoodTimers[n]); heMoodTimers[n] = setTimeout(() => heMoodSave(n, false), 700); }
+async function heMoodSave(n, left) {
+  clearTimeout(heMoodTimers[n]);
+  const el = document.getElementById('heMood' + n), m = HE_MOODS[n];
+  if (!el || !m) return;
+  const v = el.value.trim().replace(/\s+/g, ' ');
+  if (left && !v) { el.value = m.words; heMoodShow(n); }          // an empty entry is not allowed: the built-in words come back
+  if ((v || m.words) === (((vcOv && vcOv.moodWords) || {})[m.key] || m.words)) return;          // nothing new to save
+  try { heTook(await lmPost('/config/voice/mood-words', { key: m.key, words: v })); } catch (e) {}
+  const c = document.getElementById('heMoodsCount'); if (c) c.textContent = heMoodsCount();
+}
+async function heMoodReset(n) {
+  const m = HE_MOODS[n];
+  if (!m) return;
+  try { heTook(await lmPost('/config/voice/mood-words', { key: m.key, words: null })); } catch (e) {}
+  heRedraw();
+}
+async function heMoodsResetAll() {
+  try { heTook(await lmPost('/config/voice/mood-words/reset-all')); } catch (e) {}
+  heRedraw();
 }
 async function heSetStrength(n) {
   if (vcOv) vcOv.emotionStrength = n;
@@ -502,15 +811,17 @@ async function heMake() {
 }
 async function heStart() {
   heStarting = true; heErr = ''; heDraw();
-  try { await (hePc === 'this' ? lmPost('/config/voice/start') : lmPost('/config/voice/pc/start', { id: hePc })); } catch (e) { heErr = e.message || ''; }
+  try { await (hePc === 'this' ? lmPost('/config/voice/start') : lmPost('/config/voice/pc/start', { id: hePc, wait: true })); } catch (e) { heErr = e.message || ''; }
   heStarting = false;
   await heRefresh();
 }
 document.addEventListener('keydown', e => {
   const m = document.getElementById('heModal');
   if (!m || m.style.display === 'none') return;
-  if (e.key === 'Escape') { e.preventDefault(); heClose(); }
+  if (e.key === 'Escape' && !heData) { e.preventDefault(); heClose(); }          // (only while nothing has been drawn yet, so a failed first read is never stuck)
 });
 """
 
-JS = ("const HE_WORDS = " + json.dumps({**WORDS, "minWords": MIN_WORDS, "maxWords": MAX_WORDS}) + ";\nconst HE_NUMBERS = " + json.dumps(list(NUMBERS)) + ";\n" + JS)
+JS = ("const HE_WORDS = " + json.dumps({**WORDS, "minWords": MIN_WORDS, "maxWords": MAX_WORDS}) + ";\nconst HE_NUMBERS = " + json.dumps(list(NUMBERS)) + ";\n" +
+      "const HE_MOODS = " + json.dumps([{"key": k, "name": mood_name(k), "words": DIRECTIONS[k]} for k in MOOD_ORDER]) + ";\nconst HE_MAX = " + str(EMOTION_STRENGTH_MAX) + ";\nconst HE_DEFAULT = " + str(EMOTION_STRENGTH_DEFAULT) + ";\n" +
+      "const HE_MOOD_MAX = " + str(MOOD_WORDS_MAX) + ";\n" + JS)

@@ -33,6 +33,7 @@ LOCAL_MODELS_CSS = r"""
   .lm-engine-note { color:var(--warn-text); font-size:0.78rem; margin-top:6px; line-height:1.4 }
   .lm-adv { margin:10px 0 4px } .lm-adv summary { cursor:pointer; color:var(--accent-text); font-size:0.85rem }
   .lm-err { color:var(--err); font-size:0.78rem; margin-top:6px; line-height:1.4 }
+  .lm-err.lm-top { margin:0 0 10px; min-height:1.5em }          /* the top line keeps its space, empty or not, so nothing moves (DESIGN.md) */
   .lm-folder { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0 0 6px }
   .lm-statusline { display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; margin:0 0 6px }
   .lm-statusline .lm-warn { font-size:0.8rem }
@@ -99,9 +100,23 @@ LOCAL_MODELS_CSS = r"""
   .lc-l1 { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
   .lc-nm { font-weight:600 }
   .lc-l2 { display:flex; align-items:center; gap:4px 14px; flex-wrap:wrap; margin-top:3px }
+  .lc-warnslot { min-height:1.45em; margin-top:2px }          /* the row's warning space, kept when empty: "Running out of room" or "Large SkyrimNet prompt" never moves the rows below */
+  .lc-warnslot .mp-wl { margin:0; font-size:0.84rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   .lc-l2 .lm-speed { margin:0; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap }
   .lc-rt { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-variant-numeric:tabular-nums }
   .lc-size { color:var(--muted); font-size:0.88rem; white-space:nowrap }
+  /* The Local device tab's two tabs (design/mockup-local-device-page.html, round 3): the Graphics memory card and the tabs stay under the page's pinned top; one attribute on the pane says which half shows. */
+  .ld-pin { position:sticky; top:var(--pin-h, 0px); z-index:30; background:var(--bg); padding-top:10px }
+  .ld-pin .sk-card { margin:0 }
+  .nv-tabs.ld-tabs button:hover { background:none; color:var(--text) }
+  #paneLocal[data-ld="run"] .ld-get, #paneLocal[data-ld="get"] .ld-run { display:none }
+  /* Your local models: the warning space sits inside the row's bottom edge, and the buttons right of each cog have fixed widths so every cog is in one column */
+  #lmYours .lc-row { position:relative; padding:19px 16px }
+  #lmYours .lc-warnslot { position:absolute; left:16px; right:16px; bottom:0; margin:0; min-height:0 }
+  #lmYours .lc-cog, #lmYours .lc-act, #lmYours .lc-rm { display:inline-flex; justify-content:center; flex:none }
+  #lmYours .lc-cog { width:2.6rem } #lmYours .lc-act { width:7rem } #lmYours .lc-rm { width:5.5rem }
+  #lmYours .lc-act button, #lmYours .lc-rm button { width:100% }
+  .lc-tbl tr.ov-group td { background:color-mix(in srgb, var(--text) 4%, var(--panel)); color:var(--soft); font-size:0.76rem; letter-spacing:0.04em; text-transform:uppercase; padding:7px 14px }
   .lc-del { color:var(--muted) }
   .lc-del:hover, .lc-del:focus-visible { color:var(--err); border-color:color-mix(in srgb, var(--err) 50%, var(--line)); background:color-mix(in srgb, var(--err) 8%, transparent) }
   .lc-foot { padding:11px 16px; background:var(--panel2, var(--bg)); border-top:1px solid var(--line); color:var(--muted); font-size:0.82rem }
@@ -119,21 +134,24 @@ LOCAL_MODELS_CSS = r"""
   .lc-fold > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
   .lc-fold > :not(summary) { padding-bottom:12px }
   .lc-eng-ok { display:inline-flex; align-items:center; gap:7px; font-size:0.85rem; white-space:nowrap }
-  .lc-eng-ok i { width:9px; height:9px; border-radius:50%; background:var(--ok); display:inline-block }
+  .lc-eng-ok i { width:9px; height:9px; border-radius:50%; background:var(--muted); display:inline-block }          /* grey: installed is not running */
   .lc-card-body-gpu { margin:8px 0 }
   @media (max-width:700px) { .lm-row { grid-template-columns:1fr } .lm-row > div:last-child { justify-self:start; text-align:left } .lm-bar { margin-left:0 } }
 """
 
 LOCAL_MODELS_CARD_HTML = """
-  <div class="sk-card" id="memCard" style="display:none"></div>
+  <div id="ldTop"></div>
+  <div class="ld-pin" id="ldPin">
+    <div class="sk-card" id="memCard" style="display:none"></div>
+    <div class="nv-tabs ld-tabs" role="tablist"><button type="button" role="tab" id="ldTabRun" class="on" aria-selected="true" onclick="ldPick('run')">Run &amp; performance</button><button type="button" role="tab" id="ldTabGet" aria-selected="false" onclick="ldPick('get')">Get models</button></div>
+  </div>
   <div id="localCard">
-    <p class="lm-hint">Run AI models on your own graphics card. Free, private, and no internet needed once they're downloaded. <span class="hp-how"><a onclick="openHelp('local')">How do I set this up?</a></span></p>
+    <p class="lm-hint ld-get">Run AI models on your own graphics card. Free, private, and no internet needed once they're downloaded. <span class="hp-how"><a onclick="openHelp('local')">How do I set this up?</a></span></p>
     <div id="lmMain"><div class="lm-muted">Looking at this device…</div></div>
   </div>
 """
 
 LOCAL_MODELS_JS = models_off.js_words("LM_OFF") + r"""// ---------------- Local models card ----------------
-if (typeof jumpRegister === 'function') jumpRegister('lmJump', 'paneLocal', () => jumpIds(['memCard', 'lmYours', 'lmPick', 'lmEngine', 'lsDeviceCard']), { chips: true });          // small pill chips with the cards' own names
 // Built to design/dashboard-local-models-mockup.html. Polls /config/local-models while anything is
 // downloading or loading, and re-fetches after every action so what's on screen is always what the
 // proxy really has.
@@ -219,11 +237,55 @@ async function lmPost(url, body) {
   return data;
 }
 
-function lmOpened() { lmEngUpdateAsked = false; lmRefresh(); }         // the Local models tab was opened
+var ldFrom = '';                    // the tab that was showing before this one (showMainTab sets it)
+function lmOpened() {               // the Local models tab was opened
+  lmEngUpdateAsked = false;
+  const from = ldFrom;
+  if (from !== 'local' && from !== 'help') ldDecide = true;          // (coming back from Help keeps the tab it was on)
+  let kept = null; try { kept = window.sessionStorage.getItem(LD_RELOAD); window.sessionStorage.removeItem(LD_RELOAD); } catch (e) {}          // a page that reloaded itself goes back to where it was
+  if (kept) ldShow(kept); else ldDefault();
+  lmRefresh(); if (typeof fmemOpened === 'function') fmemOpened();
+}
+// ---------------- Run & performance | Get models ----------------
+// Opening the tab picks one (Get models when no local model is installed); after that only the person, or a link to a section, changes it.
+const LD_RELOAD = 'mpReloadLd';
+const LD_PART = { lmPick: 'get', lmEngine: 'get', localCard: 'get', lmYours: 'run', lsDeviceCard: 'run', fmemCard: 'run' };          // which tab each section is on
+let ldTab = 'run', ldDecide = true;
+function ldShow(tab) {
+  ldTab = tab === 'get' ? 'get' : 'run'; ldDecide = false;
+  const pane = document.getElementById('paneLocal');
+  if (pane && pane.setAttribute) pane.setAttribute('data-ld', ldTab);
+  for (const [id, key] of [['ldTabRun', 'run'], ['ldTabGet', 'get']]) {
+    const b = document.getElementById(id);
+    if (b && b.classList) { b.classList.toggle('on', key === ldTab); b.setAttribute('aria-selected', key === ldTab ? 'true' : 'false'); }
+  }
+}
+function ldDefault() { if (ldDecide && lmState && lmState.installed) ldShow(lmState.installed.length ? 'run' : 'get'); }
+// A click on a tab: the new half starts at its top, right under the pinned part.
+function ldPick(tab) {
+  ldShow(tab);
+  try {
+    const top = document.getElementById('ldTop'), pin = typeof mpPinH === 'function' ? mpPinH() : 0;
+    if (top && top.getBoundingClientRect().top < pin) window.scrollTo(0, top.getBoundingClientRect().top + (window.pageYOffset || 0) - pin);
+  } catch (e) {}
+}
+// A link from somewhere else to a section: the right tab first, then the section just under the pinned part.
+function ldGoto(id) {
+  ldShow(LD_PART[id] || ldTab);
+  setTimeout(() => {
+    try {
+      const el = document.getElementById(id) || document.getElementById('localCard'), pin = document.getElementById('ldPin');
+      if (!el || !el.getBoundingClientRect) return;
+      const over = (typeof mpPinH === 'function' ? mpPinH() : 0) + (pin ? pin.offsetHeight : 0) + 8;
+      window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + (window.pageYOffset || 0) - over), behavior: 'smooth' });
+    } catch (e) {}
+  }, 80);
+}
 async function lmRefresh() {
   try {
     lmState = await (await fetch('/config/local-models')).json();
-  } catch (e) { lmSchedule(); return; }
+  } catch (e) { if (mpIsGone(e && e.message)) mpGoneSeen(); lmSchedule(); return; }          // (the box over the page says so: steps_ui mpGoneShow)
+  if (lmTopMsg() === MP_GONE) lmClearError();             // (an older page's own line, if any, goes too)
   try {
     const sp = await (await fetch('/config/local-models/speeds')).json();
     lmSpeeds = {};
@@ -242,6 +304,7 @@ function lmSpeedLine(id) {
   const m = lmSpeeds[id];
   if (!m) return '';
   const was = m.previous ? ' (was ' + Math.round(m.previous.tokensPerSecond) + ' before the last change)' : '';
+  if (m.state !== 'ok' && m.state !== 'not_reported' && !was) return '';          // nothing recorded yet: no line at all
   if (m.state === 'ok') {
     return '<div class="lm-speed"><span class="lm-pill"><b>' + Math.round(m.tokensPerSecond) + '</b> tokens/s · last ' + m.requests + ' request' + (m.requests === 1 ? '' : 's') + '</span>' + esc(was) + '</div>';
   }
@@ -262,12 +325,7 @@ function lmSchedule() {
 
 async function lmProviderPillRefresh() {
   try {
-    const fresh = await (await fetch('/config/local-models/provider')).json();
-    const i = PROVIDERS.findIndex(p => p.id === 'local');
-    if (i < 0) return;
-    const changed = JSON.stringify(PROVIDERS[i]) !== JSON.stringify(fresh);
-    PROVIDERS[i] = fresh;
-    if (changed) renderChips();
+    providerEntryUpdate('local', await (await fetch('/config/local-models/provider')).json());   // (chips and Quick Test's lists follow)
   } catch (e) {}
 }
 
@@ -279,10 +337,19 @@ async function lmAct(fn) {
   if (err) lmShowError(err);
   lmProviderPillRefresh();
 }
-function lmShowError(msg) {                       // (a warning line: "Lead-in · details", drawn by steps_ui.py's mpWarn; the words are kept for the next redraw)
+// The line at the top of the page (a warning line: "Lead-in · details", drawn by steps_ui.py's mpWarn; the words are kept for the next redraw). Its space is always reserved, so
+// nothing below moves when it comes or goes (DESIGN.md). A request that never reached MultiProxy says so (steps_ui MP_GONE); an empty message is never drawn.
+function lmShowError(msg) {
   const box = document.getElementById('lmTopError');
-  if (box) { box.innerHTML = LM_STATUS_WORDS.indexOf(msg) >= 0 ? '<span class="lm-muted">' + esc(msg) + '</span>' : mpWarn(msg, { err: true }); box.dataset.msg = msg; box.style.display = 'block'; }
+  if (!box) return;
+  msg = String(msg == null ? '' : msg).trim();
+  if (mpIsGone(msg) || msg === MP_GONE) { mpGoneSeen(); return; }          // a request that never reached MultiProxy: the one box over the page says so, not a second one here
+  if (!msg) { lmClearError(); return; }
+  box.innerHTML = LM_STATUS_WORDS.indexOf(msg) >= 0 ? '<span class="lm-muted">' + esc(msg) + '</span>' : mpWarn(msg, { err: true });
+  box.dataset.msg = msg;
 }
+function lmClearError() { const box = document.getElementById('lmTopError'); if (box) { box.innerHTML = ''; box.dataset.msg = ''; } }
+function lmTopMsg() { const box = document.getElementById('lmTopError'); return (box && box.dataset.msg) || ''; }
 // Answers that are a plain status, not an error (Gemini, 2026-12-04): shown muted, without the red line. The words come from the server as they are here.
 const LM_STATUS_WORDS = ["There's no downloaded engine on this PC.", 'There are no paused downloads here.', 'You already have the newest version.'];
 
@@ -336,7 +403,37 @@ function lmCancel(key) { lmAct(() => lmPost('/config/local-models/cancel', { key
 function lmPause(key) { lmAct(() => lmPost('/config/local-models/pause', { key })); }
 function lmResume(key) { lmAct(() => lmPost('/config/local-models/resume', { key })); }
 function lmStop(id) { lmAct(() => lmPost('/config/local-models/stop', { id })); }
-function lmStart(id) { lmAct(() => lmPost('/config/local-models/start', { id })); }
+function lmStart(id) { lmAct(() => lmPost('/config/local-models/start', { id })).then(() => { if (typeof mpBeat === 'function') mpBeat(); }); }          // (a Start that cannot fit: the pop-up at once)
+// Too many models, or a Start refused for lack of room (gpu_guard.OverloadWatch): one pop-up, on whatever tab is showing. It comes with the page's check-in (/alive, steps_ui mpBeat) until OK is pressed once.
+const LM_OVERLOAD_WORDS = { title: 'Too many models loaded', text: 'MultiProxy stopped your local models to keep your PC from locking up. Start them again one at a time.', ok: 'OK' };
+// `refused`: a person's Start that did not fit, so nothing was stopped. (A device that does not say which gets the words above.)
+const LM_NO_ROOM_WORDS = { title: 'Not enough room', text: "There isn't enough free memory to load this model. Shut down another one, then press **Start**.", ok: 'OK' };
+let lmOverloadOpen = false;
+function lmOverload(n) {
+  if (!n || lmOverloadOpen) return;
+  lmOverloadOpen = true;
+  const words = n.refused ? LM_NO_ROOM_WORDS : LM_OVERLOAD_WORDS;
+  const wrap = document.createElement('div');
+  wrap.className = 'op-modal';
+  wrap.innerHTML = '<div class="vc-dialog" role="alertdialog" aria-modal="true" tabindex="-1"><h3 id="lmOverTitle"></h3><p id="lmOverText"></p><ul id="lmOverList" style="margin:0;max-height:40vh;overflow:auto"></ul>' +
+    '<div class="vc-ft"><button class="primary" id="lmOverOk"></button></div></div>';
+  wrap.querySelector('#lmOverTitle').textContent = words.title;
+  wrap.querySelector('#lmOverText').innerHTML = words.text.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');          // (our own words, never a model's name)
+  const list = wrap.querySelector('#lmOverList');
+  for (const name of n.models || []) { const li = document.createElement('li'); li.textContent = name; list.appendChild(li); }
+  wrap.querySelector('#lmOverOk').textContent = words.ok;
+  const prevFocus = document.activeElement;
+  const done = async () => {
+    document.removeEventListener('keydown', onKey, true); wrap.remove(); if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (e) {}
+    try { await lmPost('/config/overload/seen', { marks: n.marks }); } catch (e) {}
+    lmOverloadOpen = false;
+  };
+  const onKey = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); done(); } };
+  document.addEventListener('keydown', onKey, true);
+  wrap.querySelector('#lmOverOk').onclick = done;
+  document.body.appendChild(wrap);
+  wrap.querySelector('#lmOverOk').focus();
+}
 // Every button of the screens below goes through here: sc is 'this' (this PC) or a paired PC's id (other_pcs_ui.py's opLmDo sends it to that PC's Courier).
 function lmDo(sc, verb, a, b, c, d) {
   if (sc && sc !== 'this') return opLmDo(sc, verb, a, b, c, d);
@@ -444,7 +541,7 @@ async function lmCheckEngineUpdate() {
     if (changed) lmRender();
   } catch (e) {}
 }
-function lmUpdateEngine() { lmAct(async () => { await lmPost('/config/local-models/engine/update'); lmEngUpdate = null; }); }
+function lmUpdateEngine() { return lmAct(async () => { await lmPost('/config/local-models/engine/update'); lmEngUpdate = null; }); }
 function lmBuildNumber(tag) { const m = /(\d+)/.exec(String(tag == null ? '' : tag)); return m ? parseInt(m[1], 10) : 0; }
 function lmUseEngine(kind) { lmAct(async () => { await lmPost('/config/local-models/engine/download', { kind }); }); }
 function lmEngineUpdateInline(s) {
@@ -460,11 +557,11 @@ function lmEngineUpdateInline(s) {
     const how = upd.how || 'button', line = how === 'plain' ? mpWarn('Update Courier first · Newer engine `' + upd.build + '` is available. Update Courier on that device first.', { tag: 'span', cls: 'lm-warn' })
       : '<span class="lm-muted">' + esc('Engine update available · Newer engine ' + upd.build + ' is available.') + '</span>';          // (an update on offer is a plain status, Gemini 2026-12-04)
     if (how === 'plain') return '<div class="lm-statusline">' + line + '</div>' + fail;
-    const btn = how === 'courierFirst' ? '<button class="primary" style="margin-left:auto" onclick="ucStart(\'' + jsq(s.scope) + '\')">Update the Courier first</button>'
-      : '<button class="primary" style="margin-left:auto" onclick="lmDo(\'' + jsq(s.scope) + '\', \'updateEngine\')">Update engine</button>';
+    const btn = how === 'courierFirst' ? '<button class="outline" style="margin-left:auto" onclick="ucStart(\'' + jsq(s.scope) + '\')">Update the Courier first</button>'
+      : '<button class="outline" style="margin-left:auto" onclick="lmDo(\'' + jsq(s.scope) + '\', \'updateEngine\')">Update engine</button>';
     return '<div class="lm-statusline">' + line + btn + '</div>' + fail;
   }
-  return '<div class="lm-statusline">' + '<span class="lm-muted">' + esc('Engine update available · A newer llama.cpp version is available (' + upd.build + ', ' + lmFmt(upd.sizeBytes) + ').') + '</span>' + '<button class="primary" style="margin-left:auto" onclick="lmDo(\'' + jsq(s.scope || 'this') + '\', \'updateEngine\')">Update llama.cpp</button></div>';
+  return '<div class="lm-statusline">' + '<span class="lm-muted">' + esc('Engine update available · A newer llama.cpp version is available (' + upd.build + ', ' + lmFmt(upd.sizeBytes) + ').') + '</span>' + '<button class="outline" style="margin-left:auto" onclick="lmDo(\'' + jsq(s.scope || 'this') + '\', \'updateEngine\')">Update llama.cpp</button></div>';
 }
 function lmInstalledEngineExtras(eng, sc) {
   let h = '';
@@ -474,7 +571,7 @@ function lmInstalledEngineExtras(eng, sc) {
   const onFast = eng.options.some(x => x.kind === eng.kind && x.advanced);
   const others = eng.options.filter(o => o.kind !== eng.kind && (o.advanced || (onFast && o.kind === 'vulkan')));
   if (others.length) {
-    h += '<details class="lm-adv"><summary>Advanced: switch version</summary>' + others.map(o =>
+    h += '<details class="lm-adv"' + mpFoldAttrs('lm-switch:' + sc) + '><summary>Advanced: switch version</summary>' + others.map(o =>
       '<div class="lm-muted" style="margin:8px 0"><b>' + esc(o.label) + '</b> (' + lmFmt(o.sizeBytes) + '). ' + esc(o.blurb) + ' <button class="ghost" onclick="lmDo(\'' + jsq(sc) + '\', \'useEngine\', \'' + jsq(o.kind) + '\')">Use this one</button></div>').join('') + '</details>';
   }
   return h;
@@ -497,6 +594,14 @@ function lmFitWords(fit, m, modelServer) {
   return modelServer ? 'Too big for this device' + why : 'Too big alongside Skyrim. Fine on a spare PC' + why + '.';
 }
 // The graphics memory guard's line under a model it stopped (gpu_guard.WORDS), with the Help link.
+// "Running out of room" (2026-12-05): the model's biggest prompt so far (or one refused for room) over 85% of the room one request gets (the server works it out:
+// local_engine_settings.room_warning). One line in the row's own warning space, which every row keeps (.lc-warnslot), so nothing moves when it comes or goes;
+// with no room warning the slot holds the Speeds tab's "Large SkyrimNet prompt" line instead (prompt_size_ui.py), never both.
+const LM_CTX_WORDS = "Running out of room · SkyrimNet sent {n} tokens; each request has room for {m}. Try **Suggested for this device**.";
+function lmCtxWarn(m) {
+  const r = m && m.room;
+  return r ? mpWarn(LM_CTX_WORDS.replace('{n}', Number(r.peak).toLocaleString('en-US')).replace('{m}', Number(r.room).toLocaleString('en-US')), { cls: 'lc-roomwarn' }) : '';
+}
 function lmGuardLine(m) {
   return m.guardNote ? mpWarn(m.guardNote + (m.guardWait ? ' ' + m.guardWait : ''), { cls: 'lm-engine-note', after: '<span class="hp-how"><a onclick="openHelp(\'memory-guard\')">Help</a></span>' }) : '';
 }
@@ -512,8 +617,9 @@ function lmIcons(m, modelServer, st) {
 function lmPills(m, modelServer, st) {
   let h = m.vision ? '<span class="sk-tag" title="Sees pictures">Vision</span>' : '';
   if (st && st.modelsOff && (!st.scope || st.scope === 'this')) return h;
-  if (m.fit === 'tight') h += '<span class="sk-tag lc-warn" title="' + esc(lmFitWords('tight', m, modelServer)) + '">Tight fit</span>';
-  if (m.fit === 'too_big') h += '<span class="sk-tag lc-warn" title="' + esc(lmFitWords('too_big', m, modelServer)) + '">Too big</span>';
+  const game = modelServer ? '' : ' with Skyrim';          // (a model server runs no game: the short words)
+  if (m.fit === 'tight') h += '<span class="sk-tag lc-warn" title="' + esc(lmFitWords('tight', m, modelServer)) + '">Tight fit' + game + '</span>';
+  if (m.fit === 'too_big') h += '<span class="sk-tag lc-warn" title="' + esc(lmFitWords('too_big', m, modelServer)) + '">Too big' + game + '</span>';
   return h;
 }
 function lmLegend(modelServer, st) {
@@ -555,7 +661,7 @@ function lmDlBlock(d, key, sc) {
     '<div class="lm-muted" style="margin-top:4px"><button class="ghost" onclick="lmDo(\'' + c + '\', \'pause\', \'' + k + '\')">Pause</button> <button class="ghost" onclick="lmDo(\'' + c + '\', \'cancel\', \'' + k + '\')">Cancel</button></div>';
 }
 
-const LM_TABLE_WORDS = { model: 'Model', size: 'Size', status: 'Status', downloaded: 'Downloaded', updateAvail: 'Update available' };
+const LM_TABLE_WORDS = { model: 'Model', size: 'Size', status: 'Status', downloaded: 'Downloaded', updateAvail: 'Update available', toGet: 'Available to download', gotIt: 'Already downloaded' };
 // One model on "Pick a model": always two lines. Line 1 the name, the eye and the fit dot; line 2 the description. Then Size, Status (a dot and a word; the bar of a running
 // download sits under it) and two fixed button slots, so no state makes the row taller.
 function lmModelRow(m, s, asTr) {
@@ -686,25 +792,23 @@ function lmDeviceHtml(s, x) {
            '<button class="copy" onclick="copyModel(this, \'' + jsq(m.modelName) + '\')">Copy</button></div>' +
            engineLine + (remote ? '' : lmSpeedLine(m.id) + (typeof lsModelTag === 'function' ? lsModelTag(m.id) : '')) +
            (m.message ? mpWarn(m.message, { err: true, cls: 'lm-err' }) : '') +
-           (m.engineNote ? mpWarn(m.engineNote, { cls: 'lm-engine-note' }) : '') +
+           '<div class="lc-warnslot">' + (m.engineNote ? mpWarn(m.engineNote, { cls: 'lm-engine-note' }) : '') + '</div>' +
            lmGuardLine(m) + '</div>' +
            '<div class="lm-muted">' + esc(m.sizeText) + '</div>' +
            '<div>' + lmStatus(st[0], st[1]) + '</div>' +
            '<div>' + btn + rm + '</div></div>';
     }
-    if (!remote) h += '<p class="lm-muted">Models start when MultiProxy starts, and stop when it closes.</p>';
+    if (!remote) h += '<p class="lm-muted">A model you start comes back when MultiProxy starts. One you shut down stays off.</p>';
   }
   return h;
 }
 // ---------------- this device as separate cards (design/mockup-local-device-page.html) ----------------
-let lmEngOpen, lmPickFoldOpen = false;          // what the player did with the engine card's fold and the "How do I set this up?" fold (undefined: the default for the state)
 function lmFoldList(items) { return typeof mpList === 'function' ? mpList(items) : '<ol>' + items.map(i => '<li>' + i + '</li>').join('') + '</ol>'; }
 function lmThisDevice(s, x) {
   let h = (s.modelsOff ? '<div class="lm-muted" id="lmOffLine" style="margin:0 0 10px">' + esc(s.runsOn ? LM_OFF.runsOn.replace('{pc}', s.runsOn) : LM_OFF.off) + '</div>' : '');
   if (!s.folder) h += '<div class="lm-statusline">' + mpWarn('Models folder needed · Choose where to keep your models.', { tag: 'span', cls: 'lm-warn' }) + '<button onclick="lmAct(lmChooseFolder)">Choose a folder</button></div>';
   if (s.readFailed) h += '<div class="lm-statusline">' + mpWarn(s.readFailed, { tag: 'span', cls: 'lm-warn' }) + '</div>';
-  if (s.installed.length) h += lmYoursCard(s);
-  return h + lmPickCard(s, x) + lmEngineCard(s);
+  return h + '<div class="ld-run">' + (s.installed.length ? lmYoursCard(s) : '') + '</div><div class="ld-get">' + lmPickCard(s, x) + lmEngineCard(s) + '</div>';
 }
 function lmYoursCard(s) {
   const caps = s.caps || {}, eng = s.engine;
@@ -715,21 +819,24 @@ function lmYoursCard(s) {
     const id = jsq(m.id);
     const ed = m.engineDl || ((m.engineWait && eng.download && eng.download.state === 'running') ? eng.download : null);
     const btn = (m.state === 'running' || m.state === 'starting')
-      ? (caps.unload === false ? '' : '<button onclick="lmDo(\'this\', \'stop\', \'' + id + '\')">' + (m.engineWait ? 'Cancel' : 'Shut down') + '</button>')
+      ? (caps.unload === false ? '' : '<button class="ghost" onclick="lmDo(\'this\', \'stop\', \'' + id + '\')">' + (m.engineWait ? 'Cancel' : 'Shut down') + '</button>')
       : (caps.load === false ? '' : '<button' + (s.modelsOff ? ' disabled title="' + esc(LM_OFF.hover) + '"' : '') + ' onclick="lmDo(\'this\', \'start\', \'' + id + '\')">' + (m.state === 'failed' ? 'Try again' : 'Start') + '</button>');
     const rm = caps.delete === false ? '' : '<button class="ghost lc-del" onclick="lmDo(\'this\', \'remove\', \'' + id + '\', \'' + jsq(m.name) + '\', ' + (m.custom ? 'true' : 'false') + ', \'' + jsq(m.sizeText) + '\')">Remove</button>';
     const engineLine = m.engineWait ? '<div class="lm-muted">Downloading the engine software (first time only)…' +
       (ed && ed.total ? ' ' + (ed.done / 1e9).toFixed(1) + ' of ' + lmFmt(ed.total) : '') + '</div>' +
       (ed && ed.total ? '<div class="lm-bar"><i style="width:' + Math.min(100, Math.round(ed.done * 100 / ed.total)) + '%"></i></div>' : '') : '';
     const chip = typeof mpChip === 'function' ? mpChip(null, m.modelName) : '<code>' + esc(m.modelName) + '</code>';
-    h += '<div class="lc-row"><div class="lc-main"><div class="lc-l1"><span class="lc-nm">' + esc(m.name) + '</span>' + lmPills({ vision: m.vision }, s.modelServer, s) + chip + '</div>' +
-         '<div class="lc-l2">' + lmSpeedLine(m.id) + (typeof lsModelTag === 'function' ? lsModelTag(m.id) : '') + '</div>' + engineLine +
+    const speed = lmSpeedLine(m.id);
+    h += '<div class="lc-row"><div class="lc-main"><div class="lc-l1"><span class="lc-nm">' + esc(m.name) + '</span>' + lmPills({ vision: m.vision }, s.modelServer, s) + chip +
+         (typeof lsModelTag === 'function' ? lsModelTag(m.id) : '') + '</div>' + (speed ? '<div class="lc-l2">' + speed + '</div>' : '') +
+         '<div class="lc-warnslot">' + (lmCtxWarn(m) || (m.engineNote ? mpWarn(m.engineNote, { cls: 'lm-engine-note' }) : '') ||          // one line: running out of room, then the engine, then a large prompt
+           (!m.room && typeof pszLocalWarn === 'function' ? pszLocalWarn(m.id) : '')) + '</div>' + engineLine +
          (m.message ? mpWarn(m.message, { err: true, cls: 'lm-err' }) : '') +
-         (m.engineNote ? mpWarn(m.engineNote, { cls: 'lm-engine-note' }) : '') +
          lmGuardLine(m) + '</div>' +
-         '<div class="lc-rt"><span class="lc-size">' + esc(m.sizeText) + '</span>' + lmStatus(st[0], st[1]) + btn + rm + '</div></div>';
+         '<div class="lc-rt"><span class="lc-size">' + esc(m.sizeText) + '</span>' + lmStatus(st[0], st[1]) + '<span class="lc-cog">' + (typeof lsCog === 'function' ? lsCog(m.id) : '') + '</span>' +
+         '<span class="lc-act">' + btn + '</span><span class="lc-rm">' + rm + '</span></div></div>';
   }
-  return h + '<div class="lc-foot">Models start when MultiProxy starts, and stop when it closes.</div></div>';
+  return h + '<div class="lc-foot">A model you start comes back when MultiProxy starts. One you shut down stays off.</div></div>';
 }
 function lmPickCard(s, x) {
   let h = '<div class="sk-card" id="lmPick"><div class="sk-ch"><h3 class="sk-ct">Pick a model</h3><span class="sk-count">' + s.catalog.length + '</span><span class="lc-grow"></span>' +
@@ -740,12 +847,15 @@ function lmPickCard(s, x) {
     : 'These models work great with SkyrimNet. We check your graphics card to see which ones fit alongside the game.') + '</p></div>';
   if (x.addOpen) h += '<div class="lc-body">' + x.addForm + '</div>';
   h += '<div class="sk-scroll"><table class="sk-table lc-tbl"><tr><th>' + LM_TABLE_WORDS.model + '</th><th class="num">' + LM_TABLE_WORDS.size + '</th><th>' + LM_TABLE_WORDS.status + '</th></tr>';
-  for (const m of s.catalog) h += lmModelRow(m, s, true);
+  const have = m => !!(m.installed || m.kept || m.update);          // its files are on this PC
+  for (const [head, list] of [[LM_TABLE_WORDS.toGet, s.catalog.filter(m => !have(m))], [LM_TABLE_WORDS.gotIt, s.catalog.filter(have)]]) {
+    if (list.length) h += '<tr class="ov-group"><td colspan="3">' + head + '</td></tr>' + list.map(m => lmModelRow(m, s, true)).join('');
+  }
   h += '</table></div>';
-  h += '<details class="lc-fold"' + (lmPickFoldOpen ? ' open' : '') + ' ontoggle="lmPickFoldOpen = this.open"><summary>How do I set this up?</summary>' + lmFoldList([
-    'Pick a model from the list that fits (no yellow dot).',
+  h += '<details class="lc-fold"' + mpFoldAttrs('lm-setup') + '><summary>How do I set this up?</summary>' + lmFoldList([
+    'Pick a model without a "Too big" label.',
     'Press Download and wait for the bar to fill.',
-    'Go to "Your local models" above and press Start.',
+    'Open Run & performance and press Start.',
     'If you already have a model file, press Add your own model, Browse… to find it, then press Add.']) + '</details></div>';
   return h;
 }
@@ -773,19 +883,18 @@ function lmEngineCard(s) {
       for (const o of eng.options.filter(o => !o.advanced)) body += lmEngineOption(o);
       body += lmSkipOption();
       const fast = eng.options.filter(o => o.advanced);
-      if (fast.length) body += '<details class="lm-adv"' + (fast.some(o => o.kind === lmPickedEngine) ? ' open' : '') + '><summary>Advanced: a faster version for your card</summary>' + fast.map(lmEngineOption).join('') + '</details>';
+      if (fast.length) body += '<details class="lm-adv"' + mpFoldAttrs('lm-faster', fast.some(o => o.kind === lmPickedEngine) ? true : null) + '><summary>Advanced: a faster version for your card</summary>' + fast.map(lmEngineOption).join('') + '</details>';
       if (dl && dl.state === 'error') body += mpWarn(dl.error, { err: true, cls: 'lm-err' });
       body += (lmRoom && lmRoom.key === 'engine') ? lmRoomLine('engine') : '<div class="lm-actions">' + (lmSkipPicked ? '<button onclick="lmSetSkip(true)">' + esc(LM_SKIP_WORDS.button) + '</button>' : '<button onclick="lmDownloadEngine()">Download</button>') + '</div>';
     }
   } else {
     const label = (eng.options.find(o => o.kind === eng.kind) || {}).label || eng.label || eng.kind;
     const dlRunning = eng.download && (eng.download.state === 'running' || eng.download.state === 'paused');
-    head = '<span class="lc-eng-ok"><i></i>Ready' + (label ? ' · ' + esc(label) : '') + '</span>';
+    head = '<span class="lc-eng-ok"><i></i>Installed' + (label ? ' · ' + esc(label) : '') + '</span>';
     body += lmEngineUpdateInline(s) + lmInstalledEngineExtras(eng, sc) + ((eng.removable && !dlRunning) ? '<div class="lm-actions" style="text-align:left"><button class="ghost" onclick="lmAskUninstallEngine()">Uninstall</button></div>' + lmEngUnLine(eng) : '');
   }
-  const open = lmEngOpen !== undefined ? lmEngOpen : !eng.installed;
   return '<div class="sk-card" id="lmEngine"><div class="sk-ch"><h3 class="sk-ct">Local engine (llama.cpp)</h3><span class="lc-grow"></span>' + head + '</div>' +
-    '<details class="lc-fold"' + (open ? ' open' : '') + ' ontoggle="lmEngOpen = this.open"><summary>First time: set up local models</summary><div>' + body + '</div></details></div>';
+    '<details class="lc-fold"' + mpFoldAttrs('lm-engine', !eng.installed) + '><summary>' + (eng.installed ? 'Manage engine' : 'First time: set up local models') + '</summary><div>' + body + '</div></details></div>';
 }
 function lmAddFormHtml() {
   return '<div class="lm-form"><label>Model file</label><div class="lm-line"><input type="text" id="lmAddPath" placeholder="Full path to the file" value="' + esc(lmAddForm.path) + '"><button class="ghost" onclick="lmBrowse(\'path\')">Browse…</button></div>' +
@@ -796,6 +905,7 @@ function lmRender() {
   const box = document.getElementById('lmMain');
   const s = lmState;
   if (!s) return;
+  if (typeof fmemDraw === 'function') fmemDraw();          // Free memory while you play: the last card, in its own box (free_memory_ui.py)
   // Don't rebuild the page under someone who is typing in the Add form.
   const ae = document.activeElement;
   if (ae && (ae.id === 'lmAddPath' || ae.id === 'lmAddMm')) return;
@@ -804,11 +914,11 @@ function lmRender() {
     box.innerHTML = '<div class="lm-muted">Local models don\'t run on Mac yet. Use a cloud provider instead.</div>';
     return;
   }
-  const keepError = document.getElementById('lmTopError');
-  const errText = keepError && keepError.style.display !== 'none' ? (keepError.dataset.msg || keepError.textContent) : '';
+  const errText = lmTopMsg();
   s.scope = 'this';
-  box.innerHTML = '<div id="lmTopError" class="lm-err" style="display:none;margin:0 0 10px"></div>' + lmDeviceHtml(s, { addOpen: lmAddOpen, addForm: lmAddFormHtml() });
+  box.innerHTML = '<div id="lmTopError" class="lm-err lm-top" role="status"></div>' + lmDeviceHtml(s, { addOpen: lmAddOpen, addForm: lmAddFormHtml() });
   if (errText) lmShowError(errText);
+  ldDefault();
 }
 // ---------------- Graphics memory card (Revisions 5 and 6) ----------------
 // Polls every few seconds ONLY while the Local models tab is showing. `memPick` is which device's card is on
@@ -816,7 +926,8 @@ function lmRender() {
 let memPick = 'this';
 let memTimer = null;
 let memPrograms = null, memProgramsAt = 0, memProgramsBusy = false, memTipOpen = '';       // the last per-program reading (this PC only) and which tap tip is open
-const MEM_COLORS = { skyrim: '#8b6fd6', other: '#6b7280' };
+const MEM_COLORS = { skyrim: '#8b6fd6', other: 'var(--muted)' };
+const memOtherTips = {};          // another device's bar (Other devices tab): device -> { tips, open }, so a tap shows under its own bar
 const MEM_MODEL_COLORS = ['var(--accent)', '#4aa3a2', '#c26d9a', '#7f9f4a', '#5b8bd6'];
 
 function memTabOpen() {
@@ -851,10 +962,10 @@ async function memProgramsMaybe() {
   memProgramsBusy = false;
 }
 // The hover (and tap) text of a bar segment. Everything else lists the programs, biggest first, top five and "N more"; nothing is drawn when there is no reading.
-function memTipText(g, d, showSkyrim) {
+function memTipText(g, d, showSkyrim, pc) {
   if (g.key === 'skyrim') return 'Skyrim ' + memGb(g.mb) + ' now' + (d.peakMb ? ', highest ' + memGb(d.peakMb) : '');
   if (g.key === 'free') return 'Free: what is left for models.';
-  if (g.key === 'other' && memPick === 'this' && memPrograms) {
+  if (g.key === 'other' && !pc && memPick === 'this' && memPrograms) {          // (the program list is this PC's: never under another device's bar)
     const list = memPrograms.filter(p => !(showSkyrim && p.name === 'Skyrim'));
     if (list.length) {
       const top = list.slice(0, 5), rest = list.slice(5);
@@ -863,10 +974,13 @@ function memTipText(g, d, showSkyrim) {
   }
   return g.label + ' ' + memGb(g.mb);
 }
-function memTip(i) {
-  const el = document.getElementById('memTip'); if (!el) return;
-  const t = (window.memTips || [])[i];
-  if (memTipOpen === String(i) || !t) { memTipOpen = ''; el.textContent = ''; } else { memTipOpen = String(i); el.textContent = t; }       // a tap opens the same text (no hover on a touch screen); another tap closes it
+function memTip(i, pc) {
+  const el = document.getElementById(pc ? 'memTip:' + pc : 'memTip'); if (!el) return;
+  const other = pc ? memOtherTips[pc] || { tips: [], open: '' } : null;
+  const t = (other ? other.tips : window.memTips || [])[i];
+  const close = (other ? other.open : memTipOpen) === String(i) || !t;       // a tap opens the same text (no hover on a touch screen); another tap closes it
+  if (other) other.open = close ? '' : String(i); else memTipOpen = close ? '' : String(i);
+  el.textContent = close ? '' : t;
 }
 function memPickChanged(v) {
   memPick = v;
@@ -881,7 +995,7 @@ async function memReset() {
   lmRefresh();
 }
 
-function memBar(d, showSkyrim) {
+function memBar(d, showSkyrim, pc) {          // pc: another device's id (Other devices tab); none: the Local device card
   const total = d.totalMb || 1;
   const segs = [];
   let mi = 0;
@@ -890,13 +1004,15 @@ function memBar(d, showSkyrim) {
     segs.push({ key: g.key === 'skyrim' ? 'skyrim' : 'model', label: g.label, mb: g.mb, color: g.key === 'skyrim' ? MEM_COLORS.skyrim : MEM_MODEL_COLORS[mi++ % MEM_MODEL_COLORS.length] });
   }
   segs.push({ key: 'other', label: 'Everything else', mb: d.otherMb, color: MEM_COLORS.other });
-  const tips = segs.map(g => memTipText(g, d, showSkyrim)).concat([memTipText({ key: 'free' }, d, showSkyrim)]);
-  window.memTips = tips;
-  const bar = segs.map((g, i) => '<i style="width:' + Math.min(100, g.mb * 100 / total).toFixed(1) + '%;background:' + g.color + '" title="' + esc(tips[i]) + '" onclick="memTip(' + i + ')"></i>').join('') +
-    '<i style="flex:1" title="' + esc(tips[segs.length]) + '" onclick="memTip(' + segs.length + ')"></i>';          // (the empty end of the bar is Free)
-  const key = segs.map((g, i) => '<span style="--c:' + g.color + '" title="' + esc(tips[i]) + '" onclick="memTip(' + i + ')">' + esc(g.label) + ' <b>' + memGb(g.mb) + '</b></span>').join('') +
-    '<span style="--c:transparent" title="' + esc(tips[segs.length]) + '" onclick="memTip(' + segs.length + ')">Free <b>' + memGb(d.freeMb) + '</b></span>';
-  return '<div class="mem-bar">' + bar + '</div><div class="mem-key">' + key + '</div><div class="mem-tip" id="memTip"></div>';
+  const tips = segs.map(g => memTipText(g, d, showSkyrim, pc)).concat([memTipText({ key: 'free' }, d, showSkyrim, pc)]);
+  let open = '';          // another device's open tip is drawn again, so a refresh moves nothing under it
+  if (pc) { const o = memOtherTips[pc] = { tips: tips, open: (memOtherTips[pc] || {}).open || '' }; open = o.open === '' ? '' : tips[o.open] || ''; } else window.memTips = tips;
+  const tap = i => 'onclick="memTip(' + i + (pc ? ', \'' + jsq(pc) + '\'' : '') + ')"';
+  const bar = segs.map((g, i) => '<i style="width:' + Math.min(100, g.mb * 100 / total).toFixed(1) + '%;background:' + g.color + '" title="' + esc(tips[i]) + '" ' + tap(i) + '></i>').join('') +
+    '<i style="flex:1" title="' + esc(tips[segs.length]) + '" ' + tap(segs.length) + '></i>';          // (the empty end of the bar is Free)
+  const key = segs.map((g, i) => '<span style="--c:' + g.color + '" title="' + esc(tips[i]) + '" ' + tap(i) + '>' + esc(g.label) + ' <b>' + memGb(g.mb) + '</b></span>').join('') +
+    '<span style="--c:transparent" title="' + esc(tips[segs.length]) + '" ' + tap(segs.length) + '>Free <b>' + memGb(d.freeMb) + '</b></span>';
+  return '<div class="mem-bar">' + bar + '</div><div class="mem-key">' + key + '</div><div class="mem-tip" id="' + (pc ? 'memTip:' + esc(pc) : 'memTip') + '">' + esc(open) + '</div>';
 }
 
 function memRender(d) {

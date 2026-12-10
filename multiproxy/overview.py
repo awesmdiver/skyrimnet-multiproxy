@@ -327,6 +327,62 @@ def _model_note(name: str, line: str) -> str:
     return warn_line("Model not working", f"`{name}` isn't working right now.")
 
 
+def machine_thing(tid: str, name: str, state: str = "", why: str = "", level: str = "ok", running: bool = False, action: Optional[dict] = None, key: str = "", row_state: str = "") -> dict:
+    """One line of a machine's Running here list: "`name` · `state`" with `why`, a short muted line under it. `level` is its dot; only a `running` line is counted on the icon.
+    `action` (a Start) is the very call the row of the same thing makes, with that row's `key` and `row_state` so a press shows and fails the same way."""
+    return {"id": tid, "name": name, "state": state, "why": why, "level": level, "running": running, "action": action, "key": key, "rowState": row_state}
+
+
+def _models_thing(n: int) -> dict:
+    return machine_thing("models", f"{n} model{'s' if n != 1 else ''}", running=True)
+
+
+def _program_things(p: dict) -> list:
+    """A device's programs for its Running here list: the running ones as one line ("LM Studio + Claude"), each installed one that is not running on a grey line of its own.
+    MultiProxy's own llama.cpp only runs while it holds a model, so it is named only while it runs and nothing else does. A device with no Courier has no per-program report:
+    the app that answers is its line."""
+    if p.get("kind") != "courier":
+        return [machine_thing("programs", p["program"], running=True)] if p.get("program") else []
+    engines = p.get("engines") or []
+    up = [e for e in engines if e.get("running") and e["id"] != "llamacpp"] or [e for e in engines if e.get("running")]
+    out = [machine_thing("programs", " + ".join(e["name"] for e in up), running=True)] if up else []
+    return out + [machine_thing(f"program:{e['id']}", e["name"], "off", level="off") for e in engines if not e.get("running") and e["id"] != "llamacpp"]
+
+
+def _put_thing(things: list, new: dict) -> list:
+    """A warning takes the place of the line about the same thing (a program's line is matched by its name too), else it is added at the end."""
+    for i, t in enumerate(things):
+        if t["id"] == new["id"] or (new["id"].startswith("program:") and t["id"].startswith("program:") and t["name"] == new["name"]):
+            if t.get("action") and not new.get("action"):
+                new = {**new, "action": t["action"], "key": t["key"], "rowState": t["rowState"]}
+            return things[:i] + [new] + things[i + 1:]
+    return things + [new]
+
+
+def cover_words(routes: list, is_down) -> str:
+    """The short fact under a failing thing's line: who covers its jobs, or which have no backup ("Sonnet covering Dialogue"). Empty when no job uses it."""
+    covers: dict = {}
+    alone = []
+    for r in routes:
+        ais = r.get("ais") or []
+        if any(is_down(a) for a in ais):
+            nxt = next((a for a in ais if not is_down(a)), None)
+            if nxt is None:
+                alone.append(r["job"])
+            else:
+                covers.setdefault(nxt["name"], []).append(r["job"])
+    parts = [f"{name} covering {_join(jobs)}" for name, jobs in covers.items()]
+    if alone:
+        parts.append(f"No backup for {_join(alone)}")
+    return ". ".join(parts)
+
+
+def _model_thing(key: str, name: str, word: str, level: str, routes: list, action: Optional[dict]) -> dict:
+    """A failing model's line."""
+    return machine_thing(key, name, word.lower(), cover_words(routes, lambda a, k=key: a.get("key") == k), level="bad" if uncovered(routes, lambda a, k=key: a.get("key") == k) else level,
+                         running=word == "Failing often", action=action if action and action["kind"] == "start" else None, key=key, row_state="stopped")
+
+
 # A provider status that is plain news, not a problem: shown with a grey dot, never amber (Gemini, 2026-12-04: "Downloaded, not running" is a status).
 PLAIN_STATUS = {"Downloaded, not running"}
 
@@ -344,7 +400,7 @@ def _pc_uncovered(p: dict, routes: list, decisions: Optional[dict], voice: Optio
     """Does anything an offline device hosts have no cover? A routed job with no other AI, the voice service (never has a backup), the decision model with no stand-in."""
     if uncovered(routes, lambda a, pid=p["id"]: a.get("pc") == pid):
         return True
-    if voice and voice.get("pc") == p["id"] and (voice.get("installed") or voice.get("state") == "unreachable"):
+    if voice and voice.get("pc") == p["id"] and (voice.get("installed") or voice.get("state") == "unreachable") and not voice.get("fallback"):
         return True
     return bool(decisions and decisions.get("pc") == p["id"] and decisions.get("installed") and not decisions.get("fallback"))
 
@@ -355,6 +411,9 @@ def pc_in_use(pc_id: str, in_use_keys: Optional[set], decisions_pc: Optional[str
         return True
     return ("decisions" in in_use_keys and decisions_pc == pc_id) or ("voice" in in_use_keys and voice_pc == pc_id)
 
+
+RUNNING_STATES = ("ready", "too_slow", "starting", "getting_ready")          # a voice or decision model that is holding memory right now
+CLOUD_VOICE_WHERE = "Inworld (cloud)"
 
 SKYRIMNET_TALKING_S = 2 * 60          # a request from SkyrimNet this recently: connected
 SKYRIMNET_GAME_RUNNING_S = 10 * 60    # the mod says Skyrim is running: a quiet moment or a loading screen this long still counts as connected
@@ -377,9 +436,30 @@ def skyrimnet_status(seen_at: Optional[float], game_running: bool, now: float) -
     return {"connected": False, "line": "last seen " + ago}
 
 
+def update_entry(what: str, version: str, tab: dict) -> dict:
+    """One update waiting, for a Machines row: what it is ("llama.cpp"), the version on offer, and where its own Update button lives (overview_ui.py ovUpdates draws the words)."""
+    return {"what": str(what), "version": str(version or ""), "tab": dict(tab)}
+
+
+def tool_updates(pc_id: str, report: Optional[dict]) -> list:
+    """Claude and Copilot on another device with a newer version waiting, as that device's Courier reports them (the Other devices tab's Update button)."""
+    out = []
+    for key, name in (("claude", "Claude"), ("copilot", "Copilot")):
+        s = (report or {}).get(key)
+        if isinstance(s, dict) and s.get("updateAvailable") and s.get("latestVersion"):
+            out.append(update_entry(name, s["latestVersion"], {"to": "other", "openPc": pc_id}))
+    return out
+
+
+def holds_models(kind: Optional[str], program: Optional[str]) -> bool:
+    """Whether another device's "running" for a model means it is loaded in that device's memory. Claude and Copilot there are programs that answer when asked: every model they
+    offer says "running" and none is loaded. An AI server added by address ("openai") only lists names, and MultiProxy marks them all "running" (other_pcs), so nothing is known."""
+    return kind != "openai" and program not in ("claude", "copilot")
+
+
 def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_models: list, local_speeds: dict, pcs: list, providers: list, health: dict,
           uses: dict, routes: list, decisions: Optional[dict], voice: Optional[dict], setup: dict, skyrimnet: Optional[dict] = None, models_off: bool = False, skyrim_folder_lost: bool = False, backup_line: str = "", move_line: str = "",
-          jobs: Optional[list] = None, gpu: Optional[dict] = None, set_me_up: Optional[dict] = None, record: Optional[dict] = None, window: str = "hour", now: Optional[float] = None, tokens: Optional[dict] = None, skyrimnet_voice: Optional[dict] = None, skyrimnet_decisions: Optional[dict] = None, in_use_keys: Optional[set] = None, note_seen: Optional[dict] = None, voice_match: Optional[dict] = None, characters: Optional[dict] = None) -> dict:
+          jobs: Optional[list] = None, gpu: Optional[dict] = None, set_me_up: Optional[dict] = None, record: Optional[dict] = None, window: str = "hour", now: Optional[float] = None, tokens: Optional[dict] = None, skyrimnet_voice: Optional[dict] = None, skyrimnet_decisions: Optional[dict] = None, in_use_keys: Optional[set] = None, note_seen: Optional[dict] = None, voice_match: Optional[dict] = None, characters: Optional[dict] = None, plan: Optional[list] = None, fixed: Optional[list] = None, waiting: Optional[list] = None) -> dict:
     """The whole page. See the module comment. Inputs (all plain data):
       this_pc        {"name", "host", "gpu" (name or None), "usedMb", "totalMb", and for the CPU, Memory and GPU temp columns "cpuPct", "ramUsedMb", "ramTotalMb", "temps"
                      ([{"name", "c"}], one per card that gives its temperature); a figure that can't be read is left out, never guessed}
@@ -388,16 +468,32 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
       providers      [{"id", "name", "short" (the name the saved replies use), "state" (ok|warn|off), "status", "cloud" (bool)}]     health {short: {"level"}}
       uses           {row key: ["Dialogue", "Memories backup"]}      routes  [{"job", "ais": [{"key", "pc", "name"}]}]
       decisions      {"state", "label", "pc", "installed", "fallback"} or None        voice {"state", "label", "pc", "installed"} or None
+                     Each may carry "also": [{"pc" ("" is this device), "state", "label", "model", "take", "backup" (its number on Routing, or None)}], every OTHER device it is
+                     running on. A voice may carry "cloud": the first place is the cloud voice, which runs on no device of ours.
       setup          {"done": bool, "left": ["Add a provider", ...]}
       skyrimnet      {"connected": bool} or None when it was not measured (the row is then left out)
       jobs           [{"key", "job" (its name), "ais": [{"key", "pc", "name"}, ...]}] every job in the Routing tab's order, its steps in route order (expanded and shared exactly as that tab shows them)
       in_use_keys    the row keys something can send work to now (a task's first choice or backup, Everything else, SkyrimNet's Decisions or Voice), or None when it can't be told
       note_seen      {(host, note): first seen}, kept by the caller between polls: a device's warning shows once it has held NOTE_HOLD_SECONDS (None: every warning at once)
+      plan           [{"task", "how" (order|turns|fastest), "ais": [{"key", "pc", "name", "model"}]}] who answers each task, Everything else and Decisions included: what the page lists
+                     and its Backups table (None: taken from `jobs`)
+      fixed          [(provider, model or "", time)] a Test that worked or a changed key: earlier failures are over (overview_v2.recovered)
       gpu            {device name ("This device" or a nickname): {"cards": real cards, "choices": {"local:<id>" | "decisions" | "voice": card id or None (Automatic)}}}"""
     track = bool(tracking and figures is not None)
     rows_pcs, rows_online, rows_idle, rows_unused, attention, machines = [], [], [], [], [], []
     matchers: dict = {}                                   # row key -> the test that says which saved replies (provider, model) are that row's: the new Overview counts them over its window
     now = time.time() if now is None else now
+    # (a route names this device's model by its model name; its row goes by its id)
+    local_ids = {"local:" + str(m.get("modelName") or m["id"]).removeprefix("local/"): f"local:{m['id']}" for m in local_models}
+    plan = [{"task": t.get("task") or t.get("job"), "how": t.get("how") or "order", "ais": [{**a, "key": local_ids.get(a["key"], a["key"])} for a in t.get("ais") or [] if not a.get("elsewhere")]}
+            for t in (plan if plan is not None else jobs or [])]
+    planned = {a["key"] for t in plan for a in t["ais"]}
+    record_entries = ((record or {}).get("entries") or []) if tracking else []
+
+    def over(match) -> bool:
+        """Something newer than the last failure worked (a reply, a Test, a changed key)."""
+        reply, request = overview_v2.last_times(record_entries, match)
+        return overview_v2.recovered(reply, request, overview_v2.fixed_at(fixed, match))
 
     def does_of(key: str) -> str:
         jobs = uses.get(key) or []
@@ -414,15 +510,17 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
         """Nothing can send this row work (any of its keys): it is grey and raises no warning. Never True when what is in use can't be told."""
         return in_use_keys is not None and not any(k in in_use_keys for k in keys)
 
+    things: dict = {}                                     # "this" or a device's id -> the lines of its Running here list, each with its real state
     # (what an offline device's colour and sentence may speak of: only the services in use)
     used_voice = None if idle("voice") else voice
     used_decisions = None if idle("decisions") else decisions
 
-    def add_attention(level: str, name: str, line: str, tab: dict, action: Optional[dict] = None, host: Optional[str] = None, note: Optional[str] = None, quiet: bool = False) -> None:
-        """`host` ("this" or a device's id) says the line is about a service on that machine: the Machines table shows it under that machine's status (`note`, the sentence to show; `quiet`:
-        the machine is offline, its row already says so) and the page does not list it again. Lines with no host stay in the list of other things that need a look."""
+    def add_attention(level: str, name: str, line: str, tab: dict, action: Optional[dict] = None, host: Optional[str] = None, note: Optional[str] = None, quiet: bool = False, thing: Optional[dict] = None) -> None:
+        """`host` ("this" or a device's id) says the line is about a service on that machine: that machine's Running here list shows it (`note`, the full sentence, which is also what the
+        hold is counted on; `thing`, the short line of the list: `machine_thing`; `quiet`: the machine is offline, its row already says so) and the page does not list it again. Lines
+        with no host stay in the list of other things that need a look."""
         attention.append({"level": level, "name": name, "line": line, "tab": tab, **({"action": action, "key": "local:" + action["body"].get("id", "")} if action else {}),
-                          **({"host": host, "note": None if quiet else (note if note is not None else line)} if host else {})})
+                          **({"host": host, "note": None if quiet else (note if note is not None else line)} if host else {}), **({"thing": thing} if thing else {})})
 
     # ---- this device ----
     runs = ["MultiProxy"]
@@ -430,17 +528,14 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
     if models_off:                                        # the Settings switch: this PC runs no models (muted words, never amber or red)
         runs.append("Models off here")
     elif running:
-        runs.append(f"{len(running)} model{'s' if len(running) != 1 else ''}")
-    if decisions and decisions.get("installed") and (decisions.get("pc") or "") in ("", this_pc["name"]):
-        runs.append("decision engine")
-    if voice and voice.get("installed") and (voice.get("pc") or "") in ("", this_pc["name"]):
-        runs.append("voice")
+        things["this"] = [_models_thing(len(running))]
     old_driver = this_pc.get("driverNotice")
     this_memory = _memory(this_pc.get("usedMb"), this_pc.get("totalMb"))
     if old_driver and not this_memory and this_pc.get("cardMb"):          # the card was read, only its live use wasn't: show its size, so the person sees it was found
         this_memory = f"{this_pc['cardMb'] / 1024:.0f} GB"
     machines.append({"name": "This device", "sub": this_pc.get("host") or "", "level": "ok", "word": "Online", "gpu": this_pc.get("gpu"),
-                     "memory": this_memory, "memPct": _mem_pct(this_pc.get("usedMb"), this_pc.get("totalMb")), "runs": ", ".join(runs), "runsList": list(runs), "tab": {"to": "local"}, "checkedAt": now,
+                     "memory": this_memory, "memPct": _mem_pct(this_pc.get("usedMb"), this_pc.get("totalMb")), "runs": None, "tab": {"to": "local"}, "checkedAt": now,
+                     "updates": list(this_pc.get("updates") or []),          # (an update waiting is not a fault: shown on the row, the dot stays as it is)
                      **machine_figures(this_pc)})
     if old_driver:
         attention.append({"level": "warn", "name": "NVIDIA driver too old", "line": old_driver["sentence"], "steps": old_driver["steps"], "link": old_driver["link"], "tab": {"to": "local"}})
@@ -452,7 +547,7 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
     pc_names = {p["id"]: p.get("name") or p["id"] for p in pcs}
     for p in pcs:
         online = p["online"]
-        ready = [m for m in p["models"] if m["state"] == "running"]
+        ready = [m for m in p["models"] if m["state"] == "running" and (p.get("kind") == "openai" or holds_models(p.get("kind"), m.get("program")))]          # (an address-only server keeps its count)
         updating = online is False and bool(p.get("updating"))          # its Courier was told to update and is restarting: grey "Updating Courier", nothing needs a look
         pc_used = pc_in_use(p["id"], in_use_keys, decisions.get("pc") if decisions and decisions.get("installed") else None,
                             voice.get("pc") if voice and (voice.get("installed") or voice.get("state") == "unreachable") else None)
@@ -477,25 +572,22 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
             level, word = "warn", "Courier needs update"
         else:
             level, word = "ok", "Online"
-        pc_runs = []
         if online or updating:          # (while it restarts the last known list stays, greyed, instead of turning into a dash)
-            if p.get("program"):
-                pc_runs.append(p["program"])
-            if ready:
-                pc_runs.append(f"{len(ready)} model{'s' if len(ready) != 1 else ''}")
-            if decisions and decisions.get("installed") and decisions.get("pc") == p["id"]:
-                pc_runs.append("decision engine")
-            if voice and voice.get("installed") and voice.get("pc") == p["id"]:
-                pc_runs.append("voice")
+            things[p["id"]] = _program_things(p) + ([_models_thing(len(ready))] if ready else [])
         machines.append({"id": p["id"], "name": p.get("name") or p["id"], "sub": "", "level": level, "word": word, "gpu": p.get("gpu"),
                          "memory": _memory(p.get("usedMb"), p.get("totalMb")) if online else None, "memPct": _mem_pct(p.get("usedMb"), p.get("totalMb")) if online else None,
                          **machine_figures(p if online else {}),
-                         "runs": ", ".join(pc_runs) or None, "runsList": list(pc_runs), "tab": {"to": "other"}, "engineAt": p.get("engineAt") if online else None, "checkedAt": p.get("checkedAt"), **({"updating": True} if updating else {}), **({"inUpdate": True} if p.get("inUpdate") or updating else {}),
+                         "runs": None, "tab": {"to": "other"}, **({"courierOlder": True} if online and p.get("courierOlder") and not updating and not upd_note else {}), "engineAt": p.get("engineAt") if online else None,
+                         "updates": list(p.get("updates") or []) if online and not updating and not upd_note else [], "checkedAt": p.get("checkedAt"), **({"updating": True} if updating else {}), **({"inUpdate": True} if p.get("inUpdate") or updating else {}),
                          **({"updNote": upd_note} if upd_note else {})})
         if online is False and not updating and pc_used:
             add_attention(level, p.get("name") or p["id"], _hosted_line(p, routes, used_decisions, used_voice), {"to": "other"}, host=p["id"], quiet=True)
         elif p.get("problem"):
-            add_attention("warn", p.get("name") or p["id"], meanwhile(routes, lambda a, pid=p["id"]: a.get("pc") == pid, " until it is fixed", ""), {"to": "other"}, host=p["id"])
+            _line = meanwhile(routes, lambda a, pid=p["id"]: a.get("pc") == pid, " until it is fixed", "")
+            prog = p.get("problemProgram") or ""
+            add_attention("warn", p.get("name") or p["id"], _line, {"to": "other"}, host=p["id"], note=_line or warn_line("Program problem", str(p["problem"])),
+                          thing=machine_thing(f"program:{prog}" if prog else "problem", prog or "A program", "problem",
+                                              cover_words(routes, lambda a, pid=p["id"]: a.get("pc") == pid) or "See Other devices", level="warn"))
         for m in p["models"]:
             key = f"pc:{p['id']}/{m['id']}"
             name_match = lambda prov, model, full=f"{p['id']}/{m['id']}": model == full
@@ -518,7 +610,7 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
                 bad_state = m["state"] == "error"
                 lv, wd, state = ("warn", "Not working", "stopped") if bad_state else ("off", "Stopped", "stopped")      # a crashed model on an online device needs a look (amber); a plain stop is on purpose (grey)
                 action = _action("start", "/config/other-pcs/courier/action", {"id": p["id"], "program": m.get("program"), "action": "load", "model": m["id"]}) if courier else None
-            if lv in ("ok",) and track and _failing_often(figures, name_match):
+            if lv in ("ok",) and track and _failing_often(figures, name_match) and not over(name_match):
                 lv, wd = "warn", "Failing often"
             n_req = _row_n(figures, name_match) if track else 0
             loaded = (m["state"] in ("running", "starting")) and m.get("program") not in (None, "claude", "copilot")      # loaded in Ollama / LM Studio / llama.cpp right now (Claude and Copilot are always 'ready': they only count when used)
@@ -529,13 +621,14 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
                 lv = "off"
             if in_use and ((state == "stopped" and lv in ("bad", "warn")) or (lv == "warn" and wd == "Failing often")):
                 _line = meanwhile(routes, lambda a, k=key: a.get("key") == k, " until it works again", "")
-                add_attention(lv, m.get("name") or m["id"], _line, {"to": "other"}, host=p["id"], note=_model_note(m.get("name") or m["id"], _line))
+                add_attention(lv, m.get("name") or m["id"], _line, {"to": "other"}, host=p["id"], note=_model_note(m.get("name") or m["id"], _line),
+                              thing=_model_thing(key, m.get("name") or m["id"], wd, lv, routes, action))
             matchers[key] = name_match
             (rows_pcs if in_use else rows_unused).append({"key": key, "name": m.get("name") or m["id"], "does": does_of(key), "where": p.get("name") or p["id"], "level": lv, "word": wd,
                              "speed": speed_text(None, _typical(figures, name_match)) if track and online else None,
                              "requests": _num(_row_n(figures, name_match)) if track else None, "avg": _avg_text(figures, name_match) if track else None, "failed": _failed_n(figures, name_match) if track else None, "tab": {"to": "other"}, "state": state, "action": action, "test": test,
                              "inUse": _in_use(figures, name_match) if track else False, "engine": m.get("program") not in ("claude", "copilot"),
-                             "program": m.get("program"), "parent": f"engine:{p['id']}/{m['program']}" if m.get("program") else None, "unused": idle(key)})
+                             "program": m.get("program"), "holds": holds_models(p.get("kind"), m.get("program")), "parent": f"engine:{p['id']}/{m['program']}" if m.get("program") else None, "unused": idle(key)})
 
         # the programs that device runs: one row each (Ollama, LM Studio, Claude ...), so the table names what the card says it runs. Requests and time add up the program's own models.
         listed = {f"pc:{p['id']}/{m['id']}" for m in p["models"]}
@@ -567,11 +660,21 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
                     action = _action("start", url, {**call, "action": "start"})
                 elif state == "running" and can.get("stop"):
                     action = _action("stop", url, {**call, "action": "stop"}, (url, {**call, "action": "start"}))
+            if action and action["kind"] == "start":
+                for t in things.get(p["id"]) or []:
+                    if t["id"] == f"program:{e['id']}":
+                        t.update({"action": action, "key": f"engine:{p['id']}/{e['id']}", "rowState": state})
             matchers[f"engine:{p['id']}/{e['id']}"] = match
             rows_pcs.append({"key": f"engine:{p['id']}/{e['id']}", "name": ENGINE_NAMES.get(e["id"]) or e.get("name") or "", "does": "", "where": p.get("name") or p["id"], "level": lv, "word": wd,
                              "speed": None, "requests": _num(_row_n(figures, match)) if track else None, "avg": _avg_text(figures, match) if track else None,
                              "failed": _failed_n(figures, match) if track else None, "tab": {"to": "other"}, "state": state, "action": action, "test": None,
                              "inUse": _in_use(figures, match) if track else False, "unused": engine_idle})
+
+    # ---- the voice, speech to text or decision model waiting for graphics memory (gpu_guard.waiting_services) ----
+    for w in waiting or []:
+        import gpu_guard
+        add_attention("warn", "Graphics memory", gpu_guard.plain(w["line"]), {"to": "local" if w["key"] == "decisions" else "voice"})
+        attention[-1]["help"] = "memory-guard"
 
     # ---- models on this device ----
     for m in local_models:
@@ -586,14 +689,14 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
         state = "running" if m["state"] == "running" else "starting" if m["state"] == "starting" else "stopped"
         test = {"model": m.get("modelName") or f"local/{m['id']}"} if state == "running" else None
         action = (_action("stop", "/config/local-models/stop", {"id": m["id"]}, ("/config/local-models/start", {"id": m["id"]})) if state == "running" else _action("start", "/config/local-models/start", {"id": m["id"]}) if state == "stopped" else None)
-        if lv == "ok" and track and _failing_often(figures, match):
+        if lv == "ok" and track and _failing_often(figures, match) and not over(match):
             lv, wd = "warn", "Failing often"
         if model_idle:
             lv = "off"
         in_use = bool(uses.get(key)) or (track and _row_n(figures, match) > 0)
         if in_use and lv in ("bad", "warn"):
             _line = meanwhile(routes, lambda a, k=key: a.get("key") == k, " until it works again", "")
-            add_attention(lv, m["name"], _line, {"to": "local"}, host="this", note=_model_note(m["name"], _line))
+            add_attention(lv, m["name"], _line, {"to": "local"}, host="this", note=_model_note(m["name"], _line), thing=_model_thing(key, m["name"], wd, lv, routes, action))
         sp = local_speeds.get(m["id"]) or {}
         tps = sp.get("tokensPerSecond") if sp.get("state") == "ok" and m["state"] == "running" else None
         matchers[key] = match
@@ -602,9 +705,39 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
                          "requests": _num(_row_n(figures, match)) if track else None, "avg": _avg_text(figures, match) if track else None, "failed": _failed_n(figures, match) if track else None, "tab": {"to": "local"}, "tps": tps, "state": state, "action": action, "test": test,
                          "inUse": _in_use(figures, match) if track else False, "unused": model_idle})
 
+    def also_running(key: str, svc: dict, title: str, tab: dict) -> None:
+        """The decision model or the voice running on a device that is not its first place (a backup, or nothing sends it work): a row and a Running here line of its own,
+        each with its Shut down. Green only for a backup that is in use; otherwise grey. Never a warning: the first place's row says what is wrong."""
+        for a in svc.get("also") or []:
+            pid, st = a.get("pc") or "", a.get("state") or ""
+            stopped = st in ("stopped", "died", "error") and bool(a.get("backup"))          # a configured backup that is off: still listed, with Start
+            if (st not in RUNNING_STATES and not stopped) or pid in offline_pcs or pid in checking_pcs or (pid and pid not in pc_names):
+                continue
+            n = a.get("backup")
+            host, up = pid or "this", st in ("ready", "too_slow")
+            used = bool(n) and not idle(key)
+            call = {"pc": host} if key == "decisions" else ({"id": pid} if pid else {})
+            url = "/config/decisions/%s" if key == "decisions" else ("/config/voice/pc/%s" if pid else "/config/voice/%s")
+            action = _action("stop", url % "stop", call, (url % "start", call)) if up else (_action("start", url % "start", call) if stopped else None)
+            word = "Stopped" if stopped else ((a.get("label") or "Running") if up else "Starting…")
+            own = None
+            if key == "voice" and (skyrimnet_voice or {}).get("use") == "own":
+                own = skyrimnet_voice_use.own_voice_words(skyrimnet_voice.get("engine"))
+            elif key == "decisions" and (skyrimnet_decisions or {}).get("use") == "own":
+                own = skyrimnet_voice_use.own_decisions_words(skyrimnet_decisions.get("provider"))
+            rid = f"{key}:{host}"
+            rows_pcs.append({"key": rid, "name": voice_title(a) if key == "voice" else title, "does": f"Backup {n}" if n else "Not in use", "where": pc_names.get(pid, pid) or "This device",
+                             "level": "ok" if up and used and not own else "off", "word": own or word, "speed": None, "requests": None, "avg": None, "failed": None, "line": None, "details": None,
+                             "tab": {"to": "decisions", "row": host} if key == "decisions" else tab, "state": "running" if up else ("stopped" if stopped else "starting"), "action": action, "test": None,
+                             "inUse": False, "own": own, "unused": not used, "model": set_up_model_name(key, a)})
+            things.setdefault(host, []).append(machine_thing(key, "Voice" if key == "voice" else "Decision model", "" if up else ("off" if stopped else "starting"), running=up, level="ok" if up and used else "off",
+                                                             action=action if stopped else None, key=rid, row_state="running" if up else ("stopped" if stopped else "starting")))
+
     # ---- the decision model and voice ----
     for key, svc, title, does, tab in (("decisions", decisions, "Quick decisions", "Quick decisions", {"to": "decisions", "row": (decisions or {}).get("pc") or "this"}),
                                         ("voice", voice, "Voice", "Voices", {"to": "voice"})):
+        if svc:
+            also_running(key, svc, title, tab)
         if key == "decisions" and svc and svc.get("cloudOnly"):
             rows_pcs.append({"key": key, "name": title, "does": does, "where": pc_names.get(svc.get("pc") or "", svc.get("pc")) or "This device", "level": "off", "word": "Not used",
                              "speed": None, "requests": None, "avg": None, "failed": None, "line": None, "details": None, "tab": tab, "state": "other", "action": None, "test": None, "inUse": False})
@@ -612,7 +745,7 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
         if not svc or not (svc.get("installed") or svc.get("state") == "unreachable"):
             continue
         st = svc.get("state") or ""
-        cover_lv = "bad" if key == "voice" or not svc.get("fallback") else "warn"          # (only for a device that is offline) voice never has a backup; the decision model is covered by its stand-in
+        cover_lv = "warn" if svc.get("fallback") else "bad"          # (only for a device that is offline) covered by a voice backup, or the decision model's stand-in
         pc_id = svc.get("pc") or ""
         can = bool(svc.get("installed"))
         url = "/config/decisions/%s" if key == "decisions" else ("/config/voice/pc/%s" if pc_id else "/config/voice/%s")
@@ -632,11 +765,16 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
             lv, wd, state = "off", "Starting…" if st != "installing" else (svc.get("label") or "Installing"), "starting"
         else:
             lv, wd = "off", svc.get("label") or "Stopped"
+        if key == "voice" and svc.get("backups") and st in ("died", "error", "stopped", "unreachable"):          # with voice backups: amber while one covers it, red when nothing does
+            lv = "warn" if svc.get("fallback") else "bad"
         if pc_id in updating_pcs:
             lv, wd, state, action = "off", UPDATING_WORD, "offline", None          # (the device's own word, the same as its Machines row)
         elif pc_id in checking_pcs:
             lv, wd, state, action = "off", "Checking", "other", None
         where = pc_names.get(svc.get("pc") or "", svc.get("pc")) or "This device"           # (the id is only the key: the page shows the name)
+        cloud = key == "voice" and bool(svc.get("cloud"))
+        if cloud:                                      # the cloud voice runs on no device: nothing here to shut down (this device's own voice, if it runs, has its own row)
+            where, action = CLOUD_VOICE_WHERE, None
         own_voice = None
         if key == "voice" and (skyrimnet_voice or {}).get("use") == "own" and st in ("ready", "too_slow", "starting", "getting_ready"):          # SkyrimNet speaks with its own engine: the row says so (grey), our voice is only available
             own_voice = skyrimnet_voice_use.own_voice_words(skyrimnet_voice.get("engine"))
@@ -660,18 +798,33 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
                          "avg": _service_avg(key, figures, match) if track else None,
                          "failed": _service_failed(key, figures, match) if track else None,
                          "line": None, "details": _decision_cells(figures) if track and key == "decisions" else details, "tab": tab, "state": state, "action": action, "test": None,
-                         "inUse": (own_voice is None) if key == "voice" else (_in_use(figures, match) if track and own_voice is None else False), "own": own_voice, "unused": idle(key)})       # (voice leaves no per-service trace: the question is always asked)
+                         "inUse": (own_voice is None) if key == "voice" else (_in_use(figures, match) if track and own_voice is None else False), "own": own_voice, "unused": idle(key),
+                         "model": set_up_model_name(key, svc)})       # (voice leaves no per-service trace: the question is always asked)
+        host = "this" if pc_id in ("", this_pc["name"]) else pc_id
+        label = "Voice" if key == "voice" else "Decision model"
+        if svc.get("installed") and not cloud and pc_id not in offline_pcs - updating_pcs and pc_id not in checking_pcs:
+            up = st in ("ready", "too_slow") and pc_id not in updating_pcs
+            word = "" if up or pc_id in updating_pcs else "starting" if state == "starting" else "off" if st == "stopped" else "not working"
+            things.setdefault(host, []).append(machine_thing(key, label, word, running=up, level="ok" if up and not idle(key) else "off",
+                                                             action=action if action and action["kind"] == "start" else None, key=key, row_state=state))
         if lv in ("bad", "warn") and svc.get("pc") not in offline_pcs:          # (on an offline device the device's own line already names it)
-            add_attention(lv, title, _service_line(key, svc) if not (key == "decisions" and svc.get("localFirst") and st in ("stopped", "died", "error")) else _local_off_line(svc), tab, host=svc.get("pc") or "this")
+            fb = svc.get("fallback")
+            word = "off" if st == "stopped" else "not working" if st in ("died", "error", "unreachable") else wd.lower()
+            why = f"Routed to {fb}" if fb else "Not being answered" if key == "decisions" else "No voices"
+            add_attention(lv, title, _service_line(key, svc) if not (key == "decisions" and svc.get("localFirst") and st in ("stopped", "died", "error")) else _local_off_line(svc), tab, host=host,
+                          thing=machine_thing(key, label, word, why, level="bad" if not fb else lv, running=state == "running",
+                                              action=action if action and action["kind"] == "start" else None, key=key, row_state=state))
 
     # ---- providers ----
     for p in providers:
         key = f"provider:{p['short']}"
-        used = bool(uses.get(key))
+        used = bool(uses.get(key)) or key in planned
         n_req = _row_n(figures, lambda prov, model, s=p["short"]: prov == s) if track else 0
         if p["state"] == "off" and not used and not n_req:
             continue                                   # never set up and nothing points at it: not worth a row
         h = (health.get(p["short"]) or {}).get("level") if track else None
+        if h == "bad" and over(lambda prov, model, s=p["short"]: prov == s):
+            h = None                                      # the hour's errors are still counted, but it works again
         if p["state"] == "ok":
             ago = ((figures or {}).get("lastReplyAgo") or {}).get(p["short"]) if track else None
             lv, wd = ("warn", "Errors") if h == "bad" else ("warn", "Slow") if h == "warn" else ("ok", "In use" if ago is not None and ago <= IN_USE_SECONDS else "Ready")
@@ -695,6 +848,36 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
             rows_online.append(row)                    # in a route, the decision backup, asked in the last hour, or not healthy: a problem is never hidden
         else:
             rows_idle.append(row)                      # ready but not used yet: one closed section
+
+    # ---- something a task is set to use that no list above names (a model its program no longer lists, a device or a model that was removed): it stays on the page ----
+    have = {r["key"] for r in rows_pcs + rows_online + rows_idle + rows_unused}
+    pc_by_id = {p["id"]: p for p in pcs}
+    for t in plan:
+        for a in t["ais"]:
+            key = a["key"]
+            kind, _, rest = key.partition(":")
+            if key in have or kind not in ("pc", "local"):
+                continue
+            have.add(key)
+            if kind == "pc":
+                pid, _, model = rest.partition("/")
+                p = pc_by_id.get(pid)
+                where, tab = (p.get("name") or pid) if p else pid, {"to": "other"}
+                if p and p["online"] is None:
+                    lv, wd, state = "off", "Checking", "other"
+                elif p and p["online"]:
+                    lv, wd, state = "off", "Not listed", "other"
+                elif pid in updating_pcs:
+                    lv, wd, state = "off", UPDATING_WORD, "offline"
+                else:
+                    lv, wd, state = ("bad" if uncovered(routes, lambda x, k=key: x.get("key") == k) else "warn"), "Not ready", "offline"
+                matchers[key] = lambda prov, model_, full=rest: model_ == full
+            else:
+                model, where, tab = rest, "This device", {"to": "local"}
+                lv, wd, state = ("bad" if uncovered(routes, lambda x, k=key: x.get("key") == k) else "warn"), "Not installed", "stopped"
+                matchers[key] = lambda prov, model_, m_=rest: prov == "Local" and model_ == m_
+            rows_pcs.append({"key": key, "name": model, "does": does_of(key), "where": where, "level": lv, "word": wd, "speed": None, "requests": None, "avg": None, "failed": None,
+                             "tab": tab, "state": state, "action": None, "test": None, "inUse": False, "unused": False})
 
     # ---- a model its own engine says is failing (couldn't load, answered with nothing...): one line with the reason; a route with nothing behind it says so ----
     for r in routes:
@@ -750,7 +933,6 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
                 r["does"] = _what_it_is(r) if not uses.get(r.get("key")) else ""
     groups = [g for g in ({"title": "On your devices", "rows": rows_pcs}, {"title": "Online providers", "rows": rows_online}) if g["rows"]]
     job_card, card_lines = _job_card(jobs or [], all_rows, figures if track else None, decisions, voice, pc_names, providers, gpu or {})
-    mcols = {"gpu": any(m.get("gpu") for m in machines), "memory": any(m.get("memory") for m in machines), "runs": any(m.get("runs") for m in machines)}
 
     # ---- the tiles: only what can really be measured ----
     tiles = []
@@ -787,28 +969,43 @@ def build(*, tracking: bool, figures: Optional[dict], this_pc: dict, local_model
     for m in machines:
         m["checked"] = overview_v2._ago_text(now, m.get("checkedAt"))
     current = set()
-    for m in machines:                                   # a service that is failing on an ONLINE machine: its sentence sits on that machine's line, and the dot is amber
+    for m in machines:                                   # something failing on an ONLINE machine: its line in that machine's Running here list says so, and the dot is amber "Needs a look"
         host = m.get("id") or "this"
-        notes = [a["note"] for a in attention if a.get("host") == host and a.get("note")]
-        if notes and m.get("word") not in ("Offline", "Not ready") and not m.get("inUpdate"):          # while its Courier updates, everything the update stops is expected to be off: no note, no amber dot
-            notes = list(dict.fromkeys(notes))
-            if note_seen is not None:                    # a note shows once it has held for NOTE_HOLD_SECONDS: a device starting, reconnecting or just back from a Courier update fixes itself without a blink
+        mine = sorted(things.get(host) or [], key=lambda t: {"voice": 1, "decisions": 2}.get(t["id"], 0))          # programs and models, then the voice, then the decision model
+        if m.get("updating"):                            # the last known list, greyed
+            mine = [{**t, "level": "off", "action": None} for t in mine]
+        warned = [a for a in attention if a.get("host") == host and a.get("note")]
+        if warned and m.get("word") not in ("Offline", "Not ready") and not m.get("inUpdate"):          # while its Courier updates, everything the update stops is expected to be off: no warning, no amber dot
+            notes = list(dict.fromkeys(a["note"] for a in warned))
+            if note_seen is not None:                    # a warning shows once it has held for NOTE_HOLD_SECONDS: a device starting, reconnecting or just back from a Courier update fixes itself without a blink
                 current.update((host, n) for n in notes)
                 notes = [n for n in notes if now - note_seen.setdefault((host, n), now) >= NOTE_HOLD_SECONDS]
             if notes:
                 m["notes"] = notes
+                for a in warned:
+                    if a["note"] in notes and a.get("thing"):
+                        mine = _put_thing(mine, a["thing"])
                 if m["level"] == "ok":
                     m["level"] = "warn"
+                    if m["word"] == "Online":
+                        m["word"] = "Needs a look"
+        if m.get("courierOlder"):                        # the device itself: its Courier is behind (the page says how to update it)
+            mine = [machine_thing("courier", "Courier", "needs update", level="warn")] + mine
+        m["things"] = mine
+        names = [t["name"] for t in mine if t["running"]]
+        base = ["MultiProxy"] + (["Models off here"] if models_off else []) if host == "this" else []
+        m["runs"] = ", ".join(base + names) or None
     if note_seen is not None:                            # a note that went away starts its wait again when it comes back
         for k in [k for k in note_seen if k not in current]:
             del note_seen[k]
-    v2 = overview_v2.build_v2(tokens=tokens, characters=characters, record=record if track else None, window=window, rows=all_rows, matchers=matchers, routes=routes, job_card=job_card, machines=machines, now=now)
+    mcols = {"gpu": any(m.get("gpu") for m in machines), "memory": any(m.get("memory") for m in machines), "runs": any(m.get("runs") for m in machines)}
+    v2 = overview_v2.build_v2(tokens=tokens, characters=characters, record=record if track else None, window=window, rows=all_rows, matchers=matchers, routes=routes, job_card=job_card, machines=machines, now=now, plan=plan, fixed=fixed)
     return {"v2": v2, "tracking": track, "tiles": tiles, "quick": quick, "machines": machines, "mcols": mcols, "groups": groups, "jobCard": job_card, "cardLines": card_lines, "cols": cols, "attention": attention, "voiceMatch": _voice_match(voice_match), "setup": setup_box, "setMeUp": set_me_up or {"show": False}, "skyrimnet": ({"connected": bool(skyrimnet.get("connected")), "line": str(skyrimnet.get("line") or ""), "preset": preset_flag.WORDS["overview"] if skyrimnet.get("preset") else ""} if isinstance(skyrimnet, dict) else None),
             "idle": {"title": f"Not in use ({len(rows_idle)} model{'s' if len(rows_idle) != 1 else ''} on {len({r['where'] for r in rows_idle})} device{'s' if len({r['where'] for r in rows_idle}) != 1 else ''})", "rows": rows_idle} if rows_idle else None}
 
 
 def _voice_match(voice_match: Optional[dict]) -> Optional[dict]:
-    """The Overview's line when SkyrimNet does not send its speech the way the Voice tab's "How SkyrimNet talks to MultiProxy" says (voice_streaming.MISMATCH_WORDS), in the
+    """The Overview's line when SkyrimNet does not send its speech the way the Voice tab's Standard | Streaming switch says (voice_streaming.MISMATCH_WORDS), in the
     SkyrimNet row (overview_ui.py ovSkyrimNet; 2026-12-04, its own reserved line was a blank gap), opening the Voice tab. None when that choice can't be made here (no Breeze);
     an empty line while they match or it is not known."""
     if not isinstance(voice_match, dict) or not voice_match.get("watch"):
@@ -842,6 +1039,21 @@ def voice_title(voice: Optional[dict]) -> str:
         return "Voice"
     take = vm.take((voice or {}).get("take")) if vm.takes else None
     return f"Voice ({vm.label}, {take.label})" if take is not None else f"Voice ({vm.label})"
+
+
+def set_up_model_name(key: str, svc: Optional[dict]) -> Optional[str]:
+    """The model set up for the voice or the decision model on that device, by its own tab's name for it ("Breeze", "Kev-4B"): the Name those rows show on the Overview, running
+    or not, as a chat row shows its model. None unless MultiProxy knows it: the cloud voice, or no model or one it has no name for (the row then keeps its service's name)."""
+    if not svc or svc.get("cloud"):
+        return None
+    if key == "voice":
+        import voice_engine as engine
+        models = engine.VOICE_MODELS
+    else:
+        import decision_engine as engine
+        models = engine.MODELS
+    spec = models.get(str(svc.get("model") or ""))
+    return spec.label if spec is not None else None
 
 
 def _job_card(jobs: list, all_rows: list, figures: Optional[dict], decisions: Optional[dict], voice: Optional[dict], pc_names: dict, providers: list, gpu: dict) -> tuple:
@@ -892,7 +1104,7 @@ def _job_card(jobs: list, all_rows: list, figures: Optional[dict], decisions: Op
                       "requestsHover": da["hover"] if da else None, "tab": {"to": "decisions", "row": decisions.get("pc") or "this"}})
     if voice and voice.get("installed"):
         vs = step(1, {"key": "voice", "name": voice_title(voice), "pc": voice.get("pc") or None})
-        vs["where"] = pc_names.get(voice.get("pc") or "", voice.get("pc")) or "This device"
+        vs["where"] = CLOUD_VOICE_WHERE if voice.get("cloud") else pc_names.get(voice.get("pc") or "", voice.get("pc")) or "This device"
         v = (figures or {}).get("voice")
         extra.append({"key": "voice", "job": "Voice", "steps": [vs], "requests": _num(v["n"]) if v and v.get("n") else None, "avg": _secs(v["avg"]) if v and v.get("avg") is not None else None,
                       "tab": {"to": "voice"}})
@@ -903,7 +1115,7 @@ def _job_card(jobs: list, all_rows: list, figures: Optional[dict], decisions: Op
 
     # ---- one line when a local first choice and the voice (or the decision model) run on the same device and the same card ----
     lines = []
-    if voice and voice.get("installed"):
+    if voice and voice.get("installed") and not voice.get("cloud"):
         dev = pc_names.get(voice.get("pc") or "", voice.get("pc")) or "This device"
         info = gpu.get(dev) or {}
 
@@ -961,12 +1173,12 @@ def _name_the_row(r: dict) -> None:
 
 
 def _what_it_is(r: dict) -> str:
-    """The words for a row's empty 'What it does' cell, only when true: a program on a device is an Engine; a model or provider no job uses is not used by SkyrimNet. Anything else stays empty."""
+    """The words for a row's empty 'What it does' cell, only when true: a program on a device is an Engine; a model or provider no job uses is not in use. Anything else stays empty."""
     kind = str(r.get("key") or "").partition(":")[0]
     if kind == "engine":
         return "Engine"
     if kind in ("local", "pc", "provider"):
-        return "Not used by SkyrimNet"
+        return "Not in use"
     return ""
 
 
@@ -1005,6 +1217,8 @@ def _local_off_line(svc: dict) -> str:
 
 def _service_line(key: str, svc: dict) -> str:
     if key == "voice":
+        if svc.get("fallback"):
+            return warn_line("Backup covering voice", f"`{svc['fallback']}` is speaking until it comes back.")
         return warn_line("Voice not answering", "The voice service isn't answering right now.")
     fb = svc.get("fallback")
     return warn_line("Backup covering decisions", f"`{fb}` is answering decisions until it comes back.") if fb else warn_line("Decisions not answering", "Quick decisions aren't answering right now.")

@@ -340,7 +340,7 @@ class TestTheOrder:
         assert proxy_module.decision_handles.order("x", False, False) == ["google", "standin"]
 
     def test_the_drag_order_saves_and_loads(self, proxy_module, test_client, monkeypatch):
-        order = ["google", "local", "typesafe", "inworld", "perplexity", "nano", "ollama"]
+        order = ["google", "local", "typesafe", "inworld", "perplexity", "nano", "ollama", "qwen"]
         r = test_client.post("/config/decisions/settings", json={"decisionOrder": order})
         assert r.status_code == 200 and r.json()["settings"]["decision_order"] == order
         assert test_client.get("/config/decisions/status").json()["settings"]["decision_order"] == order

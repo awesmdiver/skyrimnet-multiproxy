@@ -32,6 +32,7 @@ from typing import Any, Callable, Optional
 
 import aiohttp
 
+import courier_loglines
 import courier_models
 import local_models
 from other_pcs import CAP_ENGINE_EXACT_UPDATE
@@ -181,6 +182,14 @@ class Adapter:
             c.value, c.error = value, None
             c.at = time.monotonic() if gen == self._gen else None
             return value
+
+    def _say_download_end(self, d) -> None:
+        """How a download in this program ended, for this device's log (a cancelled one never gets here)."""
+        name = courier_loglines._plain(d.model, 120)
+        if d.state == "error":
+            self.log.warning(f"Download failed: {name} ({self.name}): {courier_loglines.reason(d.error)}")
+        elif d.state == "done":
+            self.log.info(f"Download finished: {name} ({self.name})")
 
     def _bg(self, coro, label: str) -> asyncio.Task:
         task = asyncio.create_task(coro)
@@ -414,6 +423,7 @@ class OllamaAdapter(Adapter):
         d = Download(model)
         self.downloads[model] = d
         totals: dict[str, list[int]] = {}
+        self.log.info(f"Download started: {courier_loglines._plain(model, 120)} ({self.name})")
 
         async def pull():
             try:
@@ -444,6 +454,7 @@ class OllamaAdapter(Adapter):
                 d.state, d.error = "error", e.message
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
                 d.state, d.error = "error", f"Download failed · {e}"
+            self._say_download_end(d)
             self.changed()
         d.task = self._bg(pull(), f"downloading {model}")
         self.changed()
@@ -823,6 +834,8 @@ class LmStudioAdapter(Adapter):
                 d.done, d.total, d.progress_known = d.total or 1, d.total or 1, d.progress_known
             else:
                 d.state, d.error = "error", tail or f"Download didn't finish · LM Studio couldn't download `{model}`."
+            self._say_download_end(d)
+        self.log.info(f"Download started: {courier_loglines._plain(model, 120)} ({self.name})")
         d.task = self._bg(get(), f"downloading {model}")
         self.changed()
         return d
@@ -1021,7 +1034,7 @@ class LlamaCppAdapter(Adapter):
             out.append({"id": m.id, "name": m.name, "size_bytes": m.size, "loaded": st == "running", "state": state,
                         **({"engine_download": {"done": ej.done, "total": ej.total, "state": ej.state}} if wait else {}),
                         "vision": m.vision, "on_card_percent": on_card, "custom": m.custom,      # custom = a file the player pointed at: removing it only unlists it
-                        **({"engine_note": self.local.engine_notes[m.id]} if self.local.engine_notes.get(m.id) else {}),     # the faster engine wouldn't start: the works-on-anything one took over
+                        **({"engine_note": self.local.engine_note(m.id)} if self.local.engine_note(m.id) else {}),     # the faster engine wouldn't start, or a newer one wouldn't take the settings
                         **({"started": srv.started} if st == "running" and srv and srv.started else {}),      # what its last start really did (command, engine build, layers)
                         **({"error": msg} if msg else {})})
         return out
@@ -1052,7 +1065,7 @@ class LlamaCppAdapter(Adapter):
 
     async def load(self, model: str, wait: bool = False) -> None:
         m = self._need_known(model)
-        s = await self.local.start(m.id)                     # fetches the engine first when it isn't here yet
+        s = await self.local.start(m.id, by_player=True)     # fetches the engine first when it isn't here yet; the player's Start ends a Shut down they gave it
         if wait:
             await s.ready.wait()
         else:
@@ -1064,7 +1077,7 @@ class LlamaCppAdapter(Adapter):
         await s.ready.wait()
 
     async def unload(self, model: str) -> None:
-        await self.local.stop(self._need_known(model).id)
+        await self.local.stop(self._need_known(model).id, by_player=True)        # the player's Shut down: it stays off after a restart until they start it
         self.changed()
 
     async def cancel_download(self, model: str) -> None:

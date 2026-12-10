@@ -198,3 +198,65 @@ def test_the_card_is_on_the_quick_test_tab_with_its_words(test_client):
         assert needle in pane, needle
     assert "title: 'Check it like SkyrimNet'" in h and "if (which === 'quick') ckOpened();" in h
     assert "textContent" in h and "innerHTML = d." not in h
+
+
+# ---- 5.1: two panes, the top ten jobs, a dot or a warning sign (never both) -------------------------------------------------------------------------
+import os          # noqa: E402
+import subprocess          # noqa: E402
+import tempfile          # noqa: E402
+
+import skyrimnet_check_ui          # noqa: E402
+import steps_ui          # noqa: E402
+from tests.test_other_pcs_screen import NODE          # noqa: E402
+
+PAGE = r"""
+class El {
+  constructor(tag) { this.tag = tag; this.children = []; this.className = ''; this.hidden = false; this.disabled = false; this.value = ''; this._text = null; this.innerHTML = ''; }
+  appendChild(c) { this.children.push(c); return c; }
+  append(...cs) { cs.forEach(c => this.children.push(c)); }
+  replaceChildren() { this.children = []; }
+  replaceWith(n) { const p = this.parent; if (p) p.children[p.children.indexOf(this)] = n; }
+  remove() {}
+  set textContent(t) { this._text = t; }
+  get textContent() { return this._text !== null ? this._text : this.children.map(c => typeof c === 'string' ? c : c.textContent).join(''); }
+  get html() { return this.innerHTML || (this._text !== null ? this._text : '') + this.children.map(c => typeof c === 'string' ? c : '<' + c.className + '>' + c.html).join(''); }
+}
+const els = {};
+global.document = { createElement: t => new El(t) };
+const $ = id => els[id] || (els[id] = new El('x'));
+"""
+
+
+def _node(tail):
+    src = PAGE + steps_ui.JS + "\n" + skyrimnet_check_ui.JS + "\n" + tail
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(src)
+    try:
+        out = subprocess.run([NODE, f.name], capture_output=True, timeout=30)
+    finally:
+        os.unlink(f.name)
+    assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
+    return json.loads(out.stdout.decode("utf-8"))
+
+
+def test_the_own_play_table_shows_the_top_ten():
+    assert "const CK_OWN_TOP = 10;" in skyrimnet_check_ui.JS
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_a_warning_row_has_the_amber_dot_and_no_warning_sign_in_both_tables():
+    got = _node("const r = ckLine('A busy room (6 at once)', 'amber', 'Slow when busy', 'slowest 9.8 s'); const f = ckLine('One at a time', 'green', 'Fine', '5 answers');"
+                "console.log(JSON.stringify([r.html, f.html]));")
+    assert "<dot warn>" in got[0] and "Slow when busy" in got[0] and "⚠️" not in got[0]
+    assert "<dot ok>" in got[1] and "⚠️" not in got[1]
+    src = skyrimnet_check_ui.JS
+    assert "'⚠️ No answer'" not in src and "ckEl('span', 'dot warn'), ckEl('span', 'ck-warn', 'No answer')" in src
+    assert "ckEl('span', 'ck-warn', '⚠️ ')" not in src and "ckEl('span', 'dot warn'), ckWords(ckEl('span', 'ck-warn'), 'Unexpected answer · ' + d.answer)" in src
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_the_check_stopped_line_has_no_dot_so_it_keeps_its_warning_sign():
+    got = _node("ckData = { slow: 20 }; $('ckModel').value = 'm'; ckOpened = async () => {};"
+                "global.location = { origin: '' }; global.fetch = async () => ({ ok: true, json: async () => ({ stopped: 'Key not accepted · Your key was not accepted.' }) });"
+                "ckRun().then(() => console.log(JSON.stringify({ stopped: $('ckStopped').innerHTML, shown: !$('ckStopped').hidden })));")
+    assert got["shown"] and "⚠️" in got["stopped"] and "Key not accepted" in got["stopped"] and "dot" not in got["stopped"]

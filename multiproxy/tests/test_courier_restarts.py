@@ -105,6 +105,31 @@ async def test_services_running_before_an_update_start_again_after_it_and_the_li
     assert "The voice on MSI is ready again after the Courier update (" in text and "The decision model on MSI is ready again after the Courier update (" in text
 
 
+async def test_with_start_myself_on_what_ran_still_comes_back_and_a_lost_start_is_sent_again(package):
+    r, dev, remotes, rs, s = rig(package)
+    rs.by_hand = lambda: True                                                 # "Start other devices' models myself"
+    dev.lose.add("voice")
+    seen = []
+    dev.on_apply = lambda: seen.append(crs.note_text(rs.line("MSI")))
+    s.start("MSI")
+    await asyncio.wait_for(s.jobs["MSI"].task, 10)
+    assert seen == ["voice and decisions restart after"]
+    await settled(rs)
+    assert sorted(dev.started) == ["decisions", "voice", "voice"] and dev.state == {"voice": "ready", "decisions": "ready"}
+
+
+async def test_what_the_person_stops_while_it_comes_back_stays_stopped(package):
+    r, dev, remotes, rs, s = rig(package)
+    dev.lose.add("voice")                                                     # (not running yet when the person presses Stop)
+    s.start("MSI")
+    await asyncio.wait_for(s.jobs["MSI"].task, 10)
+    await asyncio.sleep(0.03)
+    crs.note_stopped(remotes, "MSI", "voice")
+    await settled(rs)
+    await asyncio.sleep(0.2)                                                  # (past the time a lost start would be sent again)
+    assert dev.started.count("voice") <= 1 and dev.state.get("voice") is None and dev.state["decisions"] == "ready"
+
+
 async def test_a_start_asked_for_during_the_update_is_held_and_not_lost(package, caplog):
     caplog.set_level(logging.INFO, logger="test-courier-restarts")
     r, dev, remotes, rs, s = rig(package, running=())                  # nothing ran before: the device came online mid-update and asked for its voice

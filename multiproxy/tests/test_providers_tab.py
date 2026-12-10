@@ -107,7 +107,7 @@ const document = { getElementById: id => (id === 'stConnTemplate' ? tpl : null) 
 const esc = s => String(s);
 """ + "const SN_STEPS = ['one <b>AI &gt; Providers</b>', 'two <b>AI &gt; Models</b>'];\n"
     # (the steps sit in the "Manual SkyrimNet provider setup" fold since #711: drawn with the fold helpers, open while the mod is not detected)
-    fn = settings_ui.JS[settings_ui.JS.index("function stFoldToggle("):settings_ui.JS.index("function stNote(key)")]
+    fn = settings_ui.JS[settings_ui.JS.index("function stFold("):settings_ui.JS.index("function stNote(key)")]
     src = harness + fn + "console.log(JSON.stringify(stConnHtml(false)));\n"
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(src)

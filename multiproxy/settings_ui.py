@@ -7,26 +7,31 @@ The "I make QOL mods to make things easier." section (moved here from the Help t
 """
 import json
 
+import modpacer_link_ui
 import skyrimnet_finder
 import tab_desc_ui
 
-# The new-version notice (2026-11-21): a plain link just left of the cog, drawn only while a newer version is known (settings_ui.JS: tuSet).
-COG_HTML = """<a class="tab-update" id="tabUpdate" hidden target="_blank" rel="noopener noreferrer"></a><div class="tab-cog" id="tabCog" onclick="openSettings()" title="Settings" role="button" aria-label="Settings">&#9881;</div>"""
+# The new-version notice (2026-11-21): a plain link, drawn only while a newer version is known (settings_ui.JS: tuSet). It sits at the right end of the tagline, above the cog,
+# out of the page's flow: it takes no room from the tabs and nothing moves when it comes or goes (2026-12-08).
+UPDATE_HTML = """<a class="tab-update" id="tabUpdate" hidden target="_blank" rel="noopener noreferrer"></a>"""
+COG_HTML = """<div class="tab-cog" id="tabCog" onclick="openSettings()" title="Settings" role="button" aria-label="Settings">&#9881;</div>"""
 
 CSS = r"""
   /* Settings page (2026-10-01) -- st-* classes */
   .tabs { align-items:flex-end; container-type:inline-size }
   /* A tab name is always one line (2026-11-28). When the tabs do not fit, first the gaps and padding tighten; if that is still not enough the row scrolls sideways inside itself (the active tab
-     kept in view); the new-version link and the cog stay at the right, outside the scrolling row. */
+     kept in view); the cog stays at the right, outside the scrolling row. The row's scrollbar is the sign that there are more tabs, so it is never hidden. */
   .tab-row { display:flex; align-items:flex-end; gap:4px; flex:1 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; scrollbar-color:var(--line2) transparent }
   .tab-row .tab { white-space:nowrap; flex:none }
   @container (max-width:1240px) { .tab-row { gap:2px } .tab-row .tab { padding-left:9px; padding-right:9px } }
   @container (max-width:1060px) { .tab-row { gap:0 } .tab-row .tab { padding-left:6px; padding-right:6px; font-size:0.84rem } }
   .tab-cog { margin-left:auto; padding:6px 12px; font-size:1.15rem; color:var(--muted); border-bottom:2px solid transparent; cursor:pointer; line-height:1.2 }
-  .tab-update { margin-left:auto; padding:6px 10px; font-size:0.85rem; color:var(--accent-text); white-space:nowrap; flex:none; text-decoration:none; cursor:pointer; line-height:1.2 }
+  /* The new-version link (both kinds): on the tagline's own line, so the tab line is the same with or without it. */
+  .subtitle { container-type:inline-size }
+  .tab-update { position:absolute; right:0; bottom:14px; font-size:0.85rem; color:var(--accent-text); white-space:nowrap; text-decoration:none; cursor:pointer; scroll-margin-top:calc(0px - var(--pin-h, 0px)) }
   .tab-update:hover { text-decoration:underline }
   .tab-update[hidden] { display:none }
-  .tab-update:not([hidden]) + .tab-cog { margin-left:0 }
+  @container (max-width:650px) { .tab-update:not([hidden]) { position:static; display:block } }          /* too narrow to share the line: under the tagline, not over it */
   .tab-cog:hover { color:var(--text) }
   .tab-cog.active { color:var(--accent-text); border-color:var(--accent) }
   .st h2 { font-size:1.15rem; margin:0 0 4px }
@@ -34,6 +39,9 @@ CSS = r"""
   .st-toggle { display:flex; gap:12px; align-items:flex-start; margin:12px 0; font-size:0.88rem }
   .st-toggle.off-disabled { opacity:0.75 }
   .st-toggle .lm-muted { max-width:none }
+  .st-swap { display:grid; grid-template-columns:minmax(0,1fr) } .st-swap > * { grid-area:1/1 }
+  .st-swap.st-said > span { visibility:hidden }          /* (not `warn`: the page's own .warn fills a box with the warning colour, which hid the words) */
+  .st-swap > .mp-wl { height:0; overflow:visible; line-height:inherit }
   .st-field { margin:10px 0 }
   .st-field label { display:block; font-size:0.78rem; color:var(--muted); margin-bottom:3px }
   .st-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; max-width:640px }
@@ -66,7 +74,7 @@ CSS = r"""
   .st-share-line .mp-lines li { list-style-position:inside }          /* (a line cut short would clip a bullet drawn outside it) */
   /* Seven sections (2026-11-22, design/mockup-settings-sections.html option A): a section list on the left, one card per section with a title band. Three shades: the page, the card, the band. */
   .st-wrap { display:grid; grid-template-columns:190px minmax(0,1fr); gap:22px; align-items:start; margin-top:14px }
-  .st-nav { position:sticky; top:12px; display:flex; flex-direction:column; gap:2px; padding:4px 0 }
+  .st-nav { position:sticky; top:calc(var(--pin-h, 0px) + 12px); max-height:calc(100vh - var(--pin-h, 0px) - 24px); overflow-y:auto; display:flex; flex-direction:column; gap:2px; padding:4px 0 }
   .st-nav button { background:none; border:0; border-left:3px solid transparent; border-radius:0 6px 6px 0; text-align:left; padding:8px 12px; font:inherit; font-size:0.9rem; color:var(--muted); cursor:pointer }
   .st-nav button:hover { color:var(--text); background:var(--panel) }
   .st-nav button.on { color:var(--text); font-weight:600; border-left-color:var(--accent); background:var(--panel) }
@@ -92,6 +100,9 @@ CSS = r"""
   .st-fold > summary:hover { color:var(--text) }
   .st-fold > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
   .st-fold > .mp-card { margin-top:10px }
+  /* Beta testing: the opted-out note is always laid out and only hidden, so its space is the same at every width and nothing under it moves */
+  .st-beta-row { font-size:0.88rem }
+  .st-beta-note.off { visibility:hidden }
   .st-modrow { display:flex; justify-content:space-between; align-items:center; gap:10px 14px; flex-wrap:wrap }
   .st-body { padding:4px 18px 16px }
   .st h3.st-sec { scroll-margin-top:16px }
@@ -101,9 +112,10 @@ CSS = r"""
   .st-gpu h2 { margin:0 0 6px; text-transform:uppercase; letter-spacing:0.05em; font-size:0.76rem; color:var(--accent-text) }
   @media (max-width: 820px) {
     .st-wrap { grid-template-columns:minmax(0,1fr); gap:12px }
-    .st-nav { top:0; z-index:5; flex-direction:row; overflow-x:auto; background:var(--bg); padding:6px 0; border-bottom:1px solid var(--line) }
+    .st-nav { top:var(--pin-h, 0px); max-height:none; z-index:5; flex-direction:row; overflow-x:auto; background:var(--bg); padding:6px 0; border-bottom:1px solid var(--line) }
     .st-nav button { white-space:nowrap; border-left:0; border-bottom:2px solid transparent; border-radius:0 }
     .st-nav button.on { border-bottom-color:var(--accent) }
+    .st-card, .st h3.st-sec { scroll-margin-top:56px }          /* a section lands under this row of names too */
   }
   @media (max-width: 420px) { .st-nav { display:none } }
 """
@@ -134,6 +146,7 @@ const ST_SECTIONS = [
   ['pc', 'This PC and network', 'Models folder, the port, other networks', ['models', 'connection']],
   ['look', 'Appearance', 'Page width and the ModPacer link', ['appearance']],
   ['data', 'Backup and history', 'Save and load your setup, stored history', ['share', 'history']],
+  ['beta', 'Beta testing', 'Try early builds and share feedback', ['beta']],
   ['help', 'Help and logs', 'Logs, troubleshooting, version and credits', ['logs', 'troubleshooting', 'guides', 'about']],
 ];
 let stSpyOn = false;
@@ -154,7 +167,7 @@ function stNavSpy() {
     const nav = document.getElementById('stNav');
     if (!nav || nav.offsetParent === null) return;
     let cur = ST_SECTIONS[0][0];
-    for (const sec of ST_SECTIONS) { const el = document.getElementById('stS-' + sec[0]); if (el && el.getBoundingClientRect().top <= 120) cur = sec[0]; }
+    for (const sec of ST_SECTIONS) { const el = document.getElementById('stS-' + sec[0]); if (el && el.getBoundingClientRect().top <= 120 + (typeof mpPinH === 'function' ? mpPinH() : 0)) cur = sec[0]; }
     const de = document.documentElement;
     if ((window.innerHeight || 0) + (window.pageYOffset || 0) >= (de.scrollHeight || Infinity) - 2) cur = ST_SECTIONS[ST_SECTIONS.length - 1][0];
     stNavLight(cur);
@@ -167,6 +180,8 @@ function openSettings(section) {
 }
 const ST_QS = { title: 'Quick Switch', hint: 'On: The Quick Switch tab shows the card where you choose a model for every task. <br>Off: The tab asks you to turn it on. Nothing in SkyrimNet or in your saved choices changes.', setUp: 'Set up Quick Switch...', restore: 'Restore setup...' };
 const ST_DASHES = { title: 'Replace long dashes in NPC lines', tip: "Skyrim's subtitle font cannot draw them, so they would show as an empty square." };
+// 5.1, placeholder words for a Gemini pass: off by default; dialogue only (stray_letters.py)
+const ST_STRAY = { title: 'Drop stray foreign letters', hint: 'Removes Chinese, Japanese, or Korean characters slipped into English replies.' };
 const ST_UNREACHABLE = "MultiProxy not answering · Check that MultiProxy is still running.";
 // The one way every Settings call goes out. An unreachable server (the browser's own "Failed to fetch") becomes a plain line; a real error
 // from the server keeps the server's own plain message.
@@ -199,8 +214,8 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tabsStart); else tabsStart();
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', tabsKeepActive);
 }
-// The new-version link beside the cog: shown only while the check holds a newer version; nothing otherwise. It asks the server on load, when a tab is opened (at most once a minute) and when the page comes back to the front.
-const TU_WORDS = { text: v => 'New version ' + v, hover: "A new version of MultiProxy is available. See what's new." };
+// The new-version link above the cog: shown only while the check holds a newer version; nothing otherwise. It asks the server on load, when a tab is opened (at most once a minute) and when the page comes back to the front.
+const TU_WORDS = { text: v => 'New version ' + v, hover: "A new version of MultiProxy is available. See what's new.", test: v => 'Test build ' + v + ' is ready' };          // test: an approved beta tester's newer test build
 let tuAt = 0;
 // A link is written only for an address that starts with https:// (never javascript: or anything else); any other address is shown as plain text.
 function stHttps(u) { return /^https:[/][/]/.test(String(u || '')); }
@@ -212,8 +227,8 @@ function tuSet(u) {
   const ok = !!u && u.state === 'available' && u.latest && /^https:\/\//.test(String(u.url || ''));
   a.hidden = !ok;
   if (!ok) return;
-  a.textContent = TU_WORDS.text(u.latest);
-  a.title = TU_WORDS.hover;
+  a.textContent = u.testBuild ? TU_WORDS.test(u.latest) : TU_WORDS.text(u.latest);
+  a.title = u.testBuild ? TU_WORDS.test(u.latest) : TU_WORDS.hover;
   a.href = u.url;
 }
 async function tuRefresh(force) {
@@ -237,10 +252,8 @@ async function stLoad() {
 // The address, the Name to use and the two numbered SkyrimNet steps. The markup is the page's own <template id="stConnTemplate"> (made by the server, which knows the port and
 // whether the mod and MultiProxy versions match); the steps are the walk-through's (SN_STEPS, get_started_ui.py), worded once.
 // A fold (a <details>) that is open on its own while `auto` is true and folds when it turns false; once the person clicks it, their choice wins (the shared fold rule, mpFoldOpen).
-function stFoldToggle(el, key, auto) { if (el.open !== !!auto || mpFoldUser[key] !== undefined) mpFoldUser[key] = el.open; }
 function stFold(key, auto, id, summary, inner) {
-  const open = mpFoldOpen(key, auto);
-  return '<details class="st-fold" id="' + id + '"' + (open ? ' open' : '') + ' ontoggle="stFoldToggle(this, \'' + key + '\', ' + (auto ? 'true' : 'false') + ')"><summary>' + summary + '</summary>' + inner + '</details>';
+  return '<details class="st-fold" id="' + id + '"' + mpFoldAttrs(key, !!auto) + '><summary>' + summary + '</summary>' + inner + '</details>';
 }
 // The addresses, the Name to use and the two numbered SkyrimNet steps. The markup is the page's own <template id="stConnTemplate"> (made by the server, which knows the port and
 // whether the mod and MultiProxy versions match); the steps are the walk-through's (SN_STEPS, get_started_ui.py), worded once. The two folds (the task names, the manual set-up)
@@ -263,11 +276,18 @@ const ST_TAGS = {
   'Skyrim mod required · Install the Skyrim mod above to use this.': 'Needs the Skyrim mod',
   'Skyrim mod required · Needs the Skyrim mod (above).': 'Needs the Skyrim mod',
 };
-function stToggle(key, on, title, hint, disabled, disabledLine, tip) {
+// Start with Windows says that it couldn't be changed in the place of its hint (the hint keeps its room, unseen), so nothing below the row moves.
+// Switched off in Windows itself needs no line: a saved on is switched on in Windows again before the switch is drawn (director, 2026-12-07).
+function stWinLine(s, hint) {
+  const m = stMsg.startWithWindows;
+  const warn = m && !m.ok ? mpWarn(m.text, { err: true }) : '';
+  return '<div class="st-swap' + (warn ? ' st-said' : '') + '"><span>' + hint + '</span>' + warn + '</div>';
+}
+function stToggle(key, on, title, hint, disabled, disabledLine, tip, noNote) {
   const tag = disabled && disabledLine ? '<span class="st-tag" title="' + esc(disabledLine) + '">' + esc(ST_TAGS[disabledLine] || disabledLine) + '</span>' : '';
   return '<div class="st-toggle' + (disabled ? ' off-disabled' : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><button class="op-sw' + (on ? ' on' : '') + '" aria-label="' + esc(title) + '"' +
     (disabled ? ' disabled style="cursor:not-allowed"' : ' onclick="stSetToggle(\'' + key + '\', ' + (!on) + ')"') + '></button><div><b>' + esc(title) + '</b>' + tag +
-    (hint ? '<div class="lm-muted">' + hint + '</div>' : '') + stNote(key) + '</div></div>';
+    (hint ? '<div class="lm-muted">' + hint + '</div>' : '') + (noNote ? '' : stNote(key)) + '</div></div>';
 }
 function stRender() {
   const s = stState;
@@ -308,11 +328,13 @@ function stRender() {
   h += stToggle('startStopWithSkyrim', !!s.startStopWithSkyrim, 'Start and stop with Skyrim',
     'On: Opens and closes with the game. <br>Off: Stays running in the background so models load faster and other devices stay connected.',
     !s.skyrimToggleEnabled, 'Skyrim mod required · Install the Skyrim mod above to use this.');   // disabled with its own line when the mod isn't detected
-  if (s.startModelsMyselfWords)           // "Start local models myself": its words come from manual_start.WORDS (the line splits at "Off:" like the switches above)
-    h += stToggle('startModelsMyself', !!s.startModelsMyself, s.startModelsMyselfWords.title, esc(s.startModelsMyselfWords.hint).replace(' Off:', ' <br>Off:'));
+  if (s.startModelsMyselfWords)           // the two "Start ... models myself" switches: their words come from manual_start.WORDS
+    h += stToggle('startModelsMyself', !!s.startModelsMyself, s.startModelsMyselfWords.title, esc(s.startModelsMyselfWords.hint));
+  if (s.startOtherModelsMyselfWords && s.hasOtherDevices)          // only once another device is added
+    h += stToggle('startOtherModelsMyself', !!s.startOtherModelsMyself, s.startOtherModelsMyselfWords.title, esc(s.startOtherModelsMyselfWords.hint));
   if (s.windowsSupported !== false)       // not on Linux: the installer asks about starting at login and the systemd user service does it
-    h += stToggle('startWithWindows', !!s.startWithWindows, 'Start with Windows', 'Runs in the background until you need it.',
-      !s.windowsToggleEnabled, s.windowsToggleNote);
+    h += stToggle('startWithWindows', !!s.startWithWindows, 'Start with Windows', stWinLine(s, 'Runs in the background until you need it.'),
+      !s.windowsToggleEnabled, s.windowsToggleNote, '', true);
   if (s.graphicsGuardWords)       // the memory guard's switch and its words come from gpu_guard.WORDS
     h += s.graphicsGuardReadable === false
       ? stToggle('graphicsGuard', false, s.graphicsGuardWords.title, s.graphicsGuardWords.hint, true) + mpWarn(s.graphicsGuardWords.unreadable, { cls: 'lm-warn' })          // a card the guard can't read: not "On", and one plain line why
@@ -324,6 +346,7 @@ function stRender() {
   h += stToggle('fixNpcTags', !!o.fixNpcTags, 'Fix small mistakes in NPC names', 'Catches small spelling mistakes before SkyrimNet sees them.');
   h += stToggle('fixBrokenReplies', !!o.fixBrokenReplies, 'Repair or retry a broken reply', 'Some jobs, like memories, need an exact format. This fixes bad replies or asks the AI again.');
   h += stToggle('replaceFancyDashes', o.replaceFancyDashes !== false, ST_DASHES.title, '', false, '', ST_DASHES.tip);
+  h += stToggle('dropStrayLetters', !!o.dropStrayLetters, ST_STRAY.title, esc(ST_STRAY.hint));
   h += stToggle('fixHiggsVoiceTags', !!o.fixHiggsVoiceTags, 'My NPCs use the Higgs voice engine', 'Turn this on only if you use the Higgs voice engine.');
   sw('readyvoices');
   h += typeof rvSettingsHtml === 'function' ? rvSettingsHtml() : '';          // the three ranges of Ready voices (ready_voices_ui.py)
@@ -332,7 +355,7 @@ function stRender() {
   h += stToggle('openBrowserOnStart', !!o.openBrowserOnStart, 'Open the dashboard when MultiProxy starts', '');
   h += stToggle('speedTracking', !!o.speedTracking, 'Track how fast each AI is (the Speeds tab)', '');
   const lim = s.limits || { providers: [], queueSeconds: 10 };
-  h += '<details class="st-adv" id="st-advanced"' + (stAdvOpen ? ' open' : '') + ' ontoggle="stAdvOpen = this.open"><summary>Advanced: Requests at once</summary>' +
+  h += '<details class="st-adv" id="st-advanced"' + mpFoldAttrs('st-advanced') + '><summary>Advanced: Requests at once</summary>' +
     '<div class="lm-muted st-limhelp">' + mpLines(ST_LIMIT_HELP) + '</div>' +
     '<table class="st-limits"><tr><th>Service</th><th>Requests at once</th><th>Service</th><th>Requests at once</th></tr>';
   for (let i = 0; i < lim.providers.length; i += 2) {
@@ -396,11 +419,14 @@ function stRender() {
   h += shGuidesRow(!!s.getStarted);      // "Troubleshooting and setup guides": the setup wizard and "Show hidden guides (N of M)" (start_here_ui.py)
   sw('history');
   h += typeof hpHtml === 'function' ? hpHtml() : '';          // Stored history (history_purge_ui.py)
+  sw('beta');
+  h += stBetaHtml(s.tester);
   // ---- About ----
   const a = s.about || {};
   const u = a.update || {};
   let status;
-  if (u.state === 'available') status = '<span class="st-hint">· </span><b style="color:var(--accent-text)">New version available</b> <' + stOpen(u.url) + ' style="color:var(--accent-text)">' + esc(u.latest || 'See what\'s new') + ' ↗</' + stTag(u.url) + '>';
+  if (u.state === 'available' && u.testBuild) status = '<span class="st-hint">· </span><' + stOpen(u.url) + ' style="color:var(--accent-text)"><b>' + esc(TU_WORDS.test(u.latest)) + '</b> ↗</' + stTag(u.url) + '>';
+  else if (u.state === 'available') status ='<span class="st-hint">· </span><b style="color:var(--accent-text)">New version available</b> <' + stOpen(u.url) + ' style="color:var(--accent-text)">' + esc(u.latest || 'See what\'s new') + ' ↗</' + stTag(u.url) + '>';
   else if (u.state === 'current') status = '<span class="st-hint">· you\'re up to date</span>';
   else status = '';
   sw('about');
@@ -408,7 +434,7 @@ function stRender() {
   h += '<div class="st-about">SkyrimNet MultiProxy ' + esc(a.version || '') + (a.build ? ', built ' + esc(a.build) : '') + ' ' + status + ' <button class="ghost" style="margin-left:8px" onclick="stCheckNow(this)">Check now</button></div>' + stNote('about');
   const nt = (a.notices || []);
   if (nt.length) {
-    h += '<details class="st-notices" style="margin-top:10px"><summary>Credits and notices</summary>' + nt.map(n =>
+    h += '<details class="st-notices" style="margin-top:10px"' + mpFoldAttrs('st-notices') + '><summary>Credits and notices</summary>' + nt.map(n =>
       '<div class="st-hint" style="margin-top:8px"><b>' + esc(n.name) + '</b>' + (n.url ? ' <' + stOpen(n.url) + ' style="color:var(--accent-text)">' + esc(n.url.replace(/^https:\/\//, '')) + ' ↗</' + stTag(n.url) + '>' : '') +
       '<br>' + esc(n.text) + (n.notice ? '<br>' + esc(n.notice) : '') + '</div>').join('') + '</details>';
   }
@@ -429,6 +455,26 @@ function stRender() {
 function stPost(path, body) {
   return stFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 }
+// Beta testing (design/mockup-settings-beta-testing.html, Version 2). The two link words are the header's own.
+const ST_TP = __TESTER_WORDS__;
+const ST_BETA = {
+  title: 'Take part in beta testing',
+  hint: 'Shows the tester link in the header.',
+  status: 'Status', id: 'Tester ID', copy: 'Copy',
+  note: 'Tester link is hidden. Your ID stays saved here if you turn this back on\u2014ask the developer on GitHub to remove your name from the list.',
+  states: { none: ['idle', 'Not signed up'], pending: ['warn', 'Waiting for approval'], approved: ['on', 'Approved'], out: ['idle', 'Opted out'] },
+};
+function stBetaHtml(t) {
+  if (!t) return '';
+  const st = ST_BETA.states[t.state] || ST_BETA.states.none;
+  const join = t.state === 'none';
+  const link = stHttps(t.url) ? '<a class="gl-link"' + (join ? ' data-tp="join"' : '') + ' href="' + esc(t.url) + '" target="_blank" rel="noopener noreferrer">' + esc(join ? ST_TP.join : ST_TP.open) + '</a>' : '';
+  return '<span id="st-beta"></span>' + stToggle('betaTesting', !!t.on, ST_BETA.title, esc(ST_BETA.hint)) +
+    '<div class="st-field"><label>' + esc(ST_BETA.status) + '</label><div class="st-row st-beta-row"><span><span class="op-dot ' + st[0] + '"></span>' + esc(st[1]) + '</span>' + link + '</div>' +
+    '<div class="st-hint st-beta-note' + (t.state === 'out' ? '' : ' off') + '">' + esc(ST_BETA.note) + '</div></div>' +
+    '<div class="st-field"><label>' + esc(ST_BETA.id) + '</label><div class="st-row" style="max-width:420px"><input type="text" readonly aria-label="' + esc(ST_BETA.id) + '" value="' + esc(t.id) + '">' +
+    '<button class="ghost" onclick="stCopy(this, \'tester\')">' + esc(ST_BETA.copy) + '</button></div></div>';
+}
 const ST_LOG_FIELDS = 'Log what SkyrimNet sends';
 const ST_LOG_FIELDS_HINT = 'Writes the names and sizes of each voice and speech request to the log: never the words or the sound.';
 // "Off in 52 minutes", from the real time left (the server turns the switch off by itself after an hour).
@@ -444,7 +490,6 @@ function stWatchLogFields(lf) {
   stLogTimer = setTimeout(() => { stLogTimer = null; stLoad(); }, Math.min(30, Math.max(1, lf.secondsLeft)) * 1000);
   if (stLogTimer && stLogTimer.unref) stLogTimer.unref();
 }
-let stAdvOpen = false;
 let stLimitDraft = {};
 let stLimitErr = {};
 function stLimitBox(id, value, style) {
@@ -526,6 +571,8 @@ async function stSetToggle(key, on) {
   try { stState = Object.assign(stState, await stPost('/config/settings', Object.assign({ [key]: on }, extra))); }
   catch (e) { stMsg[key] = { text: e.message, ok: false }; }
   stRender();
+  if (key === 'betaTesting' && !stMsg[key] && typeof tpRefresh === 'function') tpRefresh();      // the header's tester link goes or comes back at once
+  if (key === 'betaTesting' && !stMsg[key]) tuSet((stState.about || {}).update);          // and so does a test build's notice
   if (key === 'speedTracking' && !stMsg[key]) location.reload();      // the Speeds tab is part of the page: it appears or goes on a reload
   if (key === 'quickSwitch' && !stMsg[key]) { if (typeof wcLoad === 'function') wcLoad(); stPresetNote(on ? 'quick' : 'classic'); }          // (wcLoad also shows or hides the Routing tab)
 }
@@ -580,7 +627,7 @@ async function stOpenFolder(what) {
   catch (e) { stMsg[what] = { text: e.message, ok: false }; stRender(); }
 }
 function stCopy(btn, what) {
-  const text = what === 'mod' ? ((stState.mod || {}).package || '') : '';
+  const text = what === 'mod' ? ((stState.mod || {}).package || '') : what === 'tester' ? ((stState.tester || {}).id || '') : '';
   try { navigator.clipboard.writeText(text); } catch (e) {}
   const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = o; }, 1200);
 }
@@ -703,4 +750,4 @@ setTimeout(stHash, 0);          // (after the whole page script has run: this fi
 tuRefresh(true);
 """
 
-JS = JS.replace("__SN_WORDS__", json.dumps(skyrimnet_finder.WORDS))
+JS = JS.replace("__SN_WORDS__", json.dumps(skyrimnet_finder.WORDS)).replace("__TESTER_WORDS__", json.dumps({k: modpacer_link_ui.TESTER_WORDS[k] for k in ("join", "open")}))

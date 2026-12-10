@@ -119,7 +119,7 @@ There are four main kinds, and you are completely free to mix and match them!
 | Kind | What it costs | Providers |
 | :--- | :--- | :--- |
 | **A subscription you already pay for** | Nothing extra | Claude, Codex (ChatGPT), Google Antigravity, Grok (SuperGrok) |
-| **Pay-as-you-go with a key** | A little per reply | GLM (z.ai), Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo Gateway, TypeSafe (Jev), Perplexity, Inworld |
+| **Pay-as-you-go with a key** | A little per reply | GLM (z.ai), Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo Gateway, TypeSafe (Jev), Perplexity, Inworld, Qwen Cloud |
 | **A small free allowance with a key** | Free, but small | Cloudflare Workers AI, Mistral, Groq |
 | **Your own hardware** | Free | Local device, Ollama, LM Studio, Other devices |
 
@@ -464,7 +464,7 @@ Type `mistral/MODEL`, like `mistral/mistral-small-2603`.
 **Settings and card reference:**
 | Setting | What it does |
 | :--- | :--- |
-| `multiproxy.ini` | You can change how many requests MultiProxy sends to Mistral at once (two by default). |
+| **Requests at once** | Change how many requests MultiProxy sends to Mistral at once (two by default) under **Advanced** in **Settings**. |
 
 ### Groq
 
@@ -504,6 +504,50 @@ Type `inworld/MODEL`, like `inworld/openai/gpt-5.4`.
 - It is pay as you go, charged by Inworld. Check your account for prices and any free credit.
 - The same key can answer decisions: in the Decisions page, pick **My Inworld key** in the list.
 
+### Breeze (In cloud)
+
+**Summary:** Breeze's online service makes new voices for your NPCs. It writes no dialogue and doesn't speak the lines.
+**You need:** A Breeze account with a key.
+
+**Set it up** (in the **Providers** tab):
+1. Open breezeblue.ai/app/developer/api-keys and make a key.
+2. Paste the key and press **Save**.
+3. Press **Check key** until the status says **Works**.
+
+**Make voices with it** (in the **Voice** tab):
+1. Go to **NPC voices**.
+2. Under **Make voices**, pick **In cloud**.
+3. Turn on **Automatic voices**, or write one NPC's voice yourself in **Custom voice**.
+
+**Use it in SkyrimNet:** Nothing to set there: MultiProxy gives each voice to SkyrimNet for you.
+
+**Good to know:**
+- Each voice uses credits from your Breeze account. Check Breeze's site for what your plan includes.
+- For an automatic voice, Breeze is sent a short description (from their profile and bio, or race and sex) and one short sample sentence.
+- For a custom voice, it is sent the details you wrote and a sample line.
+- Nothing is saved to your Breeze account.
+- Your own voice setup on the **Voice** tab still speaks the lines.
+- **Use in cloud if needed** lets Breeze step in when your own device can't make a voice.
+
+### Qwen Cloud
+
+**Summary:** Alibaba's Qwen models. It is pay as you go, charged by Alibaba.
+**You need:** A Qwen Cloud account with a key (an Alibaba Cloud Model Studio key works too).
+
+**Set it up** (in the **Providers** tab):
+1. Open home.qwencloud.com/api-keys and make a key.
+2. Paste it into the panel and press **Save**.
+3. MultiProxy finds your key's region and shows the models it can use.
+
+**Use it in SkyrimNet:** Pick this service in **Quick Switch**.
+
+**Manual setup without Quick Switch:**
+Type `qwen/MODEL`, like `qwen/qwen-plus`.
+
+**Good to know:**
+- It is pay as you go, charged by Alibaba. Check your account for prices and any free credit.
+- A key works only in the region it was made in. MultiProxy tries Singapore, then the US, then Beijing.
+
 ---
 
 ## YOUR OWN HARDWARE (FREE)
@@ -517,7 +561,7 @@ Type `inworld/MODEL`, like `inworld/openai/gpt-5.4`.
 1. **Set up local models.** MultiProxy looks at your graphics card and picks the best version of the **Model engine (llama.cpp)** for it (the open-source program that runs the models). Just press Download. When a newer version is out, a line says so, with an **Update llama.cpp** button.
 2. **Pick where models are saved.** These files are huge (up to 20 GB each!), so pick a hard drive with plenty of space.
 3. **Pick a model** and press Download. A yellow dot means the model is a tight squeeze or too big to run alongside Skyrim; hover your mouse over the dot to see why.
-4. That's it! Models wake up when MultiProxy starts and go to sleep when it closes.
+4. Press **Start**. A model you start comes back when MultiProxy starts. One you shut down stays off.
 
 **Use it in SkyrimNet:** Pick this service in **Quick Switch**.
 
@@ -529,6 +573,7 @@ Type `local/MODEL` as the model name, like `local/gemma-4-12b`. Each row has a h
 - **Downloads can be paused.** Every download shows a **Pause** button and tells you how much time is left once it works out the speed. A paused download keeps its progress, even if you close MultiProxy. Press **Resume** to carry on.
 - **A model too big for this device still downloads fine.** That's handy if you want to move it to a spare computer (see **Other devices**).
 - **Already have a model file?** Click **Add it here…** under the model list to use it exactly where it sits.
+- **Small model?** SkyrimNet's **Local Models prompts** plugin gives shorter prompts it handles better. [Get it on fateless.ai ›](https://fateless.ai/plugins/min/skyrimnet-prompts-local-models)
 
 **Settings and card reference:**
 | Setting | What it does |
@@ -611,6 +656,8 @@ Type `lmstudio/MODEL` as the model name, like `lmstudio/qwen/qwen3-4b`.
 Type `NICKNAME/MODEL` as the model name, like `laptop/gemma-4-12b`.
 
 **Good to know:**
+- **A new Courier may ask to update right away.** Press **Update Courier**.
+- **llama.cpp has its own updates,** separate from the Courier's. Press **Update llama.cpp** when you see it.
 - **Plug laptops in.** A laptop running on battery power is drastically slower. Always plug it into the wall!
 - **Closing a laptop's lid usually puts it to sleep,** which kills the AI. In Windows' power settings on the laptop, set "When I close the lid" to "Do nothing".
 - **Only your home network can connect,** and only with the pairing code. See [**Network and ports**](#help/network) for the details.
@@ -670,12 +717,13 @@ Type `NICKNAME/MODEL` as the model name, like `laptop/gemma-4-12b`.
 - **What you will see:** In the **Local device** tab, the model's row shows "Stopped <model>: Skyrim's graphics memory was nearly full." The same line appears in **Overview** with a **Start** button. Characters keep talking if their job has a backup in the **Routing** tab, like a cloud model. A job with no backup shows "<model> is stopped" until you start the model again.
 - **What to do next:** Close Skyrim, then press **Start** on the model (or let it start with MultiProxy). Don't press **Start** while the game is running and memory is tight: the guard just stops it again after 5 seconds.
 - **If it keeps stopping,** pick a smaller model or run the model on another PC. Notes on **Set me up** and the **Local device** tab explain which models leave room for the game. Start Skyrim before you click **Set me up**, so MultiProxy can measure how much memory the game actually uses.
+- **Too many models:** if loading local models would lock up your PC, MultiProxy stops them all, with or without Skyrim, and says so in a pop-up. Start them again one at a time.
 - **It isn't perfect.** It catches memory that fills up gradually. A sudden spike that fills the card in under 2 seconds can still get past the guard and crash the game.
 
 **Settings and card reference:**
 | Setting | What it does |
 | :--- | :--- |
-| Protect Skyrim's graphics memory | In the **Settings** page, under **Starting and stopping**. On by default. When switched off, MultiProxy never reads your graphics memory and never stops a model on its own. |
+| Protect Skyrim's graphics memory | In the **Settings** page, under **Starting and stopping**. On by default. When switched off, MultiProxy doesn't stop a model for Skyrim. Too many models still get stopped. |
 | What it stops | Local chat models on the graphics card running low on memory. If you have two cards, it only affects models on the full card. |
 | What it never touches | The quick-decisions model, the voice, Ollama, LM Studio, and models on another PC. |
 | When it watches | Only while Skyrim is running. It reads nothing when the game is closed. |
@@ -704,7 +752,7 @@ Open **How to connect SkyrimNet** at the top of **Where decisions run** on the D
 - **Run on is Automatic by default.** It uses your graphics card only when there is room to spare, and switches to ordinary memory so it never crowds your game. You can also pin it to your Graphics card or System memory.
 - **Who answers decisions:** A numbered list at the bottom of the tab. **Drag a row by its handle** to change the order. The first one ready answers.
 - **Cloud only:** Tick this if your PC lacks the graphics memory. No PC starts a local decision model, and all decisions go to your cloud key.
-- **Moving it later is easy.** Press **Set it up** on another device's row, pick the model and press **Install** (or **Use it** if it is already installed there). SkyrimNet's address stays exactly the same wherever the model runs, and nothing is uninstalled by moving.
+- **Moving it later is easy.** Press **Set it up** on another device's row (or **Use it**). SkyrimNet's address stays the same, and nothing is uninstalled.
 
 **Settings and card reference:**
 | Setting | What it does |
@@ -717,7 +765,7 @@ Open **How to connect SkyrimNet** at the top of **Where decisions run** on the D
 | Name warnings | If SkyrimNet's **Decisions** setting uses a different model name than the one MultiProxy expects, an amber line warns you, and its **Show the steps** link opens **How to connect SkyrimNet**. Only appears when decisions are set up on this PC. |
 | Still running, not in use | If a decision model is still running on a PC after you route decisions elsewhere, its row says this and gives you a **Shut down** button. Moving decisions or the voice to a new PC automatically stops the copy on the old PC. |
 | Model choice | Picked in the running device's own block. **Kev-4B** is the recommended one: accurate and quick. **Lev** is a little lighter than Kev-4B, and **d3-nano** a little lighter than Lev. **d1-3B** is much lighter than Kev-4B. **Laya (small)** is for devices with little graphics memory: it gets more questions wrong, most of all with long scenes, and it is English only. |
-| Set it up / Use it (on another device's row) | Press **Set it up** on that device's row, pick the model and press **Install**, or **Use it** if it is already installed there. SkyrimNet's address stays exactly the same wherever the model runs, and nothing is uninstalled by moving. |
+| Set it up / Use it (on another device's row) | Press **Set it up** on that device's row, or **Use it**. SkyrimNet's address stays the same, and nothing is uninstalled. |
 | Waiting limit (in the ⋯ menu) | The local model gets a set time to answer each decision. The usual is 0.8 seconds on a graphics card, or 6 seconds on system memory. A slower device might need more time. If it runs out, MultiProxy skips the local model and your next available provider answers instead. **Use the usual** puts it back. |
 | API Key box in SkyrimNet | Needs a word, but MultiProxy never checks it as a password. The address you paste is always this device; MultiProxy passes each question on to whichever device runs the model, so moving it never touches your SkyrimNet settings. |
 | Very large questions | A few very large questions (more than 255 options) can't be answered by the local model, so MultiProxy quietly passes those on to your next provider. |
@@ -785,12 +833,12 @@ Open **How to connect SkyrimNet** at the top of **Where decisions run** on the D
 
 ### Which voice?
 
-**Summary:** MultiProxy can run four different voices on your own hardware: **Higgs**, **Qwen3-TTS**, **Chatterbox** and **Breeze**. Not sure which one to pick? The **Which voice?** pop-up lets you hear them side by side.
+**Summary:** MultiProxy can run these voices on your own hardware: **Higgs**, **Qwen3-TTS**, **VoxCPM2**, **MOSS-TTS Nano**, **Chatterbox**, **Breeze** and **Fish Audio**. Not sure which one to pick? The **Which voice?** pop-up lets you hear them side by side.
 **You need:** Nothing extra: the sample clips are built right into MultiProxy.
 
 **Set it up** (in the **Voice** tab):
 1. Press **Which voice?** at the top right of the tab.
-2. Read the table: it shows what each voice needs and how it sounds. Every voice option, including all four of Breeze's sounds, has a **Man** and a **Woman** button. Press one to hear the same line in that voice.
+2. Read the table: it shows what each voice needs and how it sounds. Press **Man** or **Woman** to hear a sample.
 3. When you find your favorite, press **Use this voice**. MultiProxy sets it up for you, just like picking it from the main card.
 
 **Good to know:**
@@ -833,7 +881,7 @@ Open **How to connect SkyrimNet** at the top of **Where decisions run** on the D
 **You need:** An NVIDIA graphics card (RTX 20 series or newer) with about 5.5 GB of graphics memory to spare, about 6 GB of ordinary memory, and about 6.2 GB of disk space. That is a lot for a card that is already running Skyrim, so you can easily put it on another device instead.
 
 **Set it up** (in the **Voice** tab, in three steps: **Setup**, **Download**, **Install**):
-1. **Setup:** Choose a voice and which device will run it, tick the license box, and click **Next: Download**. You'll see options for this device or a remote device, and the free Boson AI license box to tick. (You are asked once: it covers every device you install Higgs on.)
+1. **Setup:** Open a device, choose a voice, tick the license box, and click **Next: Download**. You'll see options for this device or a remote device, and the free Boson AI license box to tick. (You are asked once: it covers every device you install Higgs on.)
 2. **Download:** Wait for the big voice file to save to your main device (you can leave this page). A progress bar tracks the local download and moves to the next step by itself.
 3. **Install:** Everything sets itself up and gives you an address to copy when ready. You'll see a message saying the device is set up to run Higgs, plus the address and a copy icon.
 4. **SkyrimNet:** When the voice is ready, its card shows the steps for SkyrimNet, written for the voice you chose. They end with **Save Changes** and **Test Voice**.
@@ -857,7 +905,7 @@ The address always points at this main device, even when the voice is running on
 | Your own voice clips | SkyrimNet sends Higgs a low-quality sample for each voice. (The first sample sent is kept and reused so the character's voice stays exactly the same.) For a much better result, give any voice a clear clip of your own: press **Add a clip…** in the **Voice** tab, or name a WAV file after the voice (like `femalenord.wav`) and drop it into the clips folder. A clear, clean recording of 8 to 15 seconds works best. |
 | Clip format | Only WAV files work as clips for now. |
 | Removing or replacing a clip | Removing your custom clip goes back to using SkyrimNet's original sample. A replaced or removed clip is always kept, never deleted. |
-| Move to another device (⋯ menu) | Takes Higgs, and all your custom voice clips, to another device. SkyrimNet's address stays exactly the same. |
+| Make primary (on a device's row) | That device speaks your NPC lines from now on, and your voice clips go with it. SkyrimNet's address stays the same. |
 | SkyrimNet's address | Always this device. MultiProxy passes each line to wherever Higgs is running, so you can move it later without touching your SkyrimNet settings. |
 | What it uses | About 5.5 GB of graphics memory (6.1 GB on the Vulkan build), 6 GB of ordinary memory and 6.2 GB of disk space. While it runs, the card's memory use shows in the **Voice** tab's technical details. |
 | If Higgs stops unexpectedly | Open **Log** in the **Voice** tab: the technical details show the exit code. A replaced clip is kept, and removing your clip goes back to SkyrimNet's. |
@@ -980,7 +1028,7 @@ The address always points at this main device, even when the voice is running on
 4. Repeat for each character in the group.
 
 **Good to know:**
-- **Who uses it:** The route's card shows it, like **Used by Serana, Lydia**. A green dot means a character uses it, grey means none do yet. A character you just set in SkyrimNet shows up after a short while, or as soon as you load a save.
+- **Who uses it:** The route's card shows it (e.g., **Used by Serana, Lydia**). A green dot means a character uses it. A character you just set in SkyrimNet shows up after a short while, or as soon as you load a save.
 - **Typos:** A name SkyrimNet asks for that you haven't made shows up under **Custom** with an amber dot and **no models yet**, and answers like **Dialogue**. If you see one you didn't mean to make, check the spelling in SkyrimNet.
 - **Names:** Lowercase letters, numbers and dashes. Typing `job/` in front is fine; MultiProxy drops it.
 - **Start with** copies the models once. Changing **Dialogue** later doesn't change your route.

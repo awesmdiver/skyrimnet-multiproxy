@@ -244,9 +244,9 @@ await vcLoad(); await dcLoad(); await settle();
 console.log(JSON.stringify({ vc: el('vcBody').innerHTML, dc: el('dcBody').innerHTML, failures }));
 })();
 """)
-    assert "Couldn't read Higgs voice's state. Check that MultiProxy is still running." in out["vc"]
+    assert "Can't reach voice status" not in out["vc"] and "Higgs" not in out["vc"]          # (2026-12-05: MultiProxy not running is the one line under the tabs, not the Voice tab's own: tests/test_every_tab_server_gone.py)
     assert "Couldn't read the local decision model's state. Check that MultiProxy is still running." in out["dc"]
-    assert [f[0] for f in out["failures"]] == ["voice", "decisions"] and out["failures"][0][1] == "Failed to fetch"
+    assert [f[0] for f in out["failures"]] == ["decisions"] and out["failures"][0][1] == "Failed to fetch"          # (the Voice tab no longer counts MultiProxy being closed as its own failure)
 
 
 @needs_node

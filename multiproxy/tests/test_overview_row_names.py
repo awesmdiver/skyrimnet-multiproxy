@@ -45,4 +45,4 @@ def test_no_row_of_the_normal_page_has_an_empty_name_and_engines_say_what_they_a
 
 def test_a_row_a_job_uses_never_gets_the_not_used_words():
     assert overview._what_it_is({"key": "decisions"}) == ""
-    assert overview._what_it_is({"key": "provider:X"}) == "Not used by SkyrimNet"
+    assert overview._what_it_is({"key": "provider:X"}) == "Not in use"

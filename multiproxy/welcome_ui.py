@@ -114,7 +114,7 @@ const WC_WORDS = {
   step: (n, t) => 'Welcome · step ' + n + ' of ' + t,
   welcomeTitle: 'Welcome to the new MultiProxy with Quick Switch', whatsNew: 'What\u2019s new',
   highlights: [['Clearer Overview', 'See your running models, your total tokens, and any problem spots all in one tidy place.'], ['New Speeds page', 'Track which models are actually answering right now and see what each task uses.'],
-               ['Manual starts', 'Turn on Start local models myself so local models never wake up on their own and slow your PC.']],
+               ['Manual starts', 'Turn on Start this PC\'s models myself to stop local models waking up and slowing your PC.']],
   introTitle: 'Introducing Quick Switch', introLine: 'Stop pasting model names into every SkyrimNet task. Connect SkyrimNet once, and manage everything from one place:',
   points: [['Simple dropdowns', 'Pick a model for each task without copy-pasting.'], ['Bulk edits & Undo', 'Update several tasks at once, and step back if you change your mind.'],
            ['One-click presets', 'Save entire setups (like \u201cEvening play\u201d) and swap between them instantly.']],
@@ -406,7 +406,7 @@ function wcProblem() {
   const s = wc.setup;
   if (wc.busy && !s) return '<h3 id="wcTitle">' + esc(WC_WORDS.reading) + '</h3>';
   if (s.status === 'several') {
-    return wcStepsLine() + wcHeadHtml(WC_WORDS.severalText) + wcCard('<table class="wc-table">' + s.candidates.map(c => '<tr><td>' + esc(c.folder) + '</td><td class="wc-r"><button type="button" class="wc-sbtn" onclick="wcUseFolder(' + "'" + esc(c.folder).replace(/\\/g, '\\\\') + "'" + ')">' + esc(WC_WORDS.useThis) + '</button></td></tr>').join('') + '</table>') +
+    return wcStepsLine() + wcHeadHtml(WC_WORDS.severalText) + wcCard('<table class="wc-table">' + s.candidates.map(c => '<tr><td>' + esc(c.folder) + '</td><td class="wc-r"><button type="button" class="wc-sbtn" data-f="' + esc(c.folder) + '" onclick="wcUseFolder(this.dataset.f)">' + esc(WC_WORDS.useThis) + '</button></td></tr>').join('') + '</table>') +
       '<div class="wc-ft"><div><button class="ghost" onclick="wcClose()">' + esc(WC_WORDS.notNow) + '</button></div></div>';
   }
   if (s.status === 'unreadable') return wcStepsLine() + wcHeadHtml(WC_WORDS.unreadable) + '<div class="wc-ft"><div><button class="ghost" onclick="wcGo(1)">' + esc(WC_WORDS.back) + '</button></div><div><button class="ghost" onclick="wcClose()">' + esc(WC_WORDS.close) + '</button></div></div>';

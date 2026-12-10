@@ -26,9 +26,11 @@ from contextlib import closing
 from pathlib import Path
 from typing import Callable, Optional
 
+import automatic_voices
 import npc_voice_design as nvd
 import npc_voice_swap as nvs
 from skyrimnet_dashboard import DEFAULT_BASE, Dashboard, DashboardError, Incompatible
+from voice_engine import VoiceEngineError
 
 TAKES = 2                     # takes made for one press of Make takes
 TAKES_KEPT = 12               # takes kept in memory (the newest), so ▶ Play works on the last few presses
@@ -38,7 +40,6 @@ SKIP_WHO = {"", "you", "narrator", "-", "–", "—"}
 WORDS = {
     "not_near": "Move closer to {who} · Stand near `{who}` in-game to give them a new voice.",
     "two_near": "Multiple matches nearby · More than one `{who}` is near you, so MultiProxy can't tell which one to change.",
-    "not_here": "Local voice required · **Fix voice** only works when the voice runs on this PC.",
     "no_take": "Take expired · That take is gone. Make new takes again.",
     "no_clip": "Clip unavailable · That clip can't be used. Pick another one.",
     "kept": "{who} {reason}, so MultiProxy kept it.",
@@ -109,13 +110,14 @@ def annotate(rows: list, journal: Optional[nvs.Journal]) -> list:
 class FixVoice:
     """`dashboard()` gives the SkyrimNet dashboard client. `engine` makes takes (`design_clip`). `register(title, wav, words)` keeps the clip as a voice in MultiProxy and returns its
     id. `idle()` says MultiProxy's voice has no line being made or waiting. `clip_of(voice)` -> (wav, words) of one of the player's clips, or None. `sample(voice)` -> a short line in
-    that voice (the sound). `here()` says the voice runs on this PC."""
+    that voice (the sound). `place()` -> (designer, why it can't make a voice now or "") for the card's Make voices choice (voice_places.py); by default `engine`."""
 
     def __init__(self, folder, dashboard: Callable[[], Dashboard], engine, register: Callable, idle: Optional[Callable[[], bool]] = None,
-                 clip_of: Callable = lambda v: None, sample: Optional[Callable] = None, here: Callable[[], bool] = lambda: True, db: Optional[str] = None,
+                 clip_of: Callable = lambda v: None, sample: Optional[Callable] = None, place: Optional[Callable[[], tuple]] = None, db: Optional[str] = None,
                  wait_idle_s: float = 10.0, rng: Optional[random.Random] = None):
         self.folder, self.dashboard, self.engine, self.register, self.idle = Path(folder), dashboard, engine, register, idle
-        self.clip_of, self.sample, self.here, self.db, self.wait_idle_s = clip_of, sample, here, db, wait_idle_s
+        self.clip_of, self.sample, self.db, self.wait_idle_s = clip_of, sample, db, wait_idle_s
+        self.place = place or (lambda: (automatic_voices.PcDesigner(self.engine), ""))
         self.rng = rng or random.Random()
         self.takes: dict = {}                 # id -> {"wav", "description", "at"}
         self._journal: Optional[nvs.Journal] = None
@@ -166,12 +168,9 @@ class FixVoice:
 
     def open(self, who: str, voice: Optional[str], uuid: str = "") -> dict:
         """What the dialog starts with. `blocked` is the one warning line (empty when the character can be changed). `uuid`: Make voice (one exact character)."""
-        out = {"who": who, "voice": voice or "", "others": others_sharing(self.db, voice, who) if self.db else None, "description": nvd.describe(who, None, None), "blocked": "", "here": bool(self.here())}
+        out = {"who": who, "voice": voice or "", "others": others_sharing(self.db, voice, who) if self.db else None, "description": nvd.describe(who, None, None), "blocked": ""}
         if not can_fix(who):
             out["blocked"] = WORDS["not_near"].format(who=who or "them")
-            return out
-        if not out["here"]:
-            out["blocked"] = WORDS["not_here"]
             return out
         try:
             dash = self.dashboard()
@@ -190,13 +189,17 @@ class FixVoice:
 
     # ---- takes ----
     async def make_takes(self, description: str) -> list:
-        description = re.sub(r"\s+", " ", str(description or "")).strip()[:600]
+        description = nvd.fit(description, 600)
+        designer, why = self.place()
+        if why:
+            raise VoiceEngineError(409, why)
+        sentence = getattr(designer, "sentence", nvd.SENTENCE)
         out = []
         for _ in range(TAKES):
             seed = self.rng.randrange(1, 2_000_000_000)
-            wav = await self.engine.design_clip(description, nvd.SENTENCE, seed)
+            wav = await designer.design(description, sentence, seed)
             tid = f"t{int(time.time() * 1000)}-{seed}"
-            self.takes[tid] = {"wav": wav, "description": description, "seed": seed, "at": time.time()}
+            self.takes[tid] = {"wav": wav, "description": description, "sentence": sentence, "seed": seed, "at": time.time()}
             out.append({"id": tid, "description": description})
         for old in sorted(self.takes, key=lambda k: self.takes[k]["at"])[:-TAKES_KEPT]:
             self.takes.pop(old, None)
@@ -207,16 +210,16 @@ class FixVoice:
         return t["wav"] if t else None
 
     # ---- use and put back ----
-    def _picked(self, pick: dict) -> tuple:
+    async def _picked(self, pick: dict) -> tuple:
         """(wav, words, description, source) of the pick, or raises ValueError with the warning line."""
         kind = (pick or {}).get("kind")
         if kind == "take":
             t = self.takes.get(str(pick.get("id") or ""))
             if not t:
                 raise ValueError(WORDS["no_take"])
-            return t["wav"], nvd.SENTENCE, t["description"], {"source": "take", "seed": t["seed"]}
+            return t["wav"], t["sentence"], t["description"], {"source": "take", "seed": t["seed"]}
         if kind == "clip":
-            got = self.clip_of(str(pick.get("voice") or ""))
+            got = await nvs._maybe(self.clip_of(str(pick.get("voice") or "")))
             if not got or not got[0]:
                 raise ValueError(WORDS["no_clip"])
             return got[0], got[1] or "", "", {"source": "clip", "clip": str(pick.get("voice") or "")}
@@ -226,10 +229,8 @@ class FixVoice:
         """Give the character the picked voice. {ok, state, detail, opId}: `detail` is the warning line when it did not happen."""
         if not can_fix(who):
             return {"ok": False, "state": "kept", "detail": WORDS["not_near"].format(who=who or "them")}
-        if not self.here():
-            return {"ok": False, "state": "kept", "detail": WORDS["not_here"]}
         try:
-            wav, words, description, source = self._picked(pick)
+            wav, words, description, source = await self._picked(pick)
         except ValueError as e:
             return {"ok": False, "state": "kept", "detail": str(e)}
         try:
@@ -272,41 +273,55 @@ def run_in_thread(coro_fn):
     return asyncio.to_thread(lambda: asyncio.run(coro_fn()))
 
 
-def setup(app, handles, settings_dir: Callable[[], str], db: str, logger, location: Callable[[], str] = lambda: "this", base_url: str = DEFAULT_BASE) -> FixVoice:
-    """The routes. `handles`: voice_wiring.VoiceHandles (the local engine, the voice service)."""
+def setup(app, handles, settings_dir: Callable[[], str], db: str, logger, location: Callable[[], str] = lambda: "this", base_url: str = DEFAULT_BASE,
+          place: Optional[Callable[[], tuple]] = None) -> FixVoice:
+    """The routes. `handles`: voice_wiring.VoiceHandles (the local engine, the voice service, the way to the other devices). `location()`: "this" or the device the voice runs on."""
     from fastapi import Request
     from fastapi.responses import JSONResponse, Response
     from voice_clips import voice_key
-    from voice_engine import VoiceEngineError
 
     engine, service = handles.engine, handles.service
 
-    def here() -> bool:
-        try:
-            return str(location() or "this") == "this"
-        except Exception:
-            return False
+    def elsewhere() -> str:
+        """The other device the voice runs on, or "" (this one)."""
+        pc = str(location() or "this")
+        return "" if pc == "this" or getattr(handles, "remote", None) is None else pc
 
-    def register(title: str, wav: bytes, words: str) -> str:
-        engine.clips.add(title, wav, words)
+    async def register(title: str, wav: bytes, words: str) -> str:
         key = voice_key(title)
+        pc = elsewhere()
+        if pc:          # the clip goes to the device that speaks it first: if it can't, nothing has changed anywhere
+            files = getattr(getattr(handles, "backups", None), "files", None)
+            if files is not None:
+                await files.registering(pc, key)          # (an older delete of this name must not land after it)
+            try:
+                await handles.remote.clips_add(pc, key, wav, "yours", words)
+            except Exception as e:
+                raise nvs.NotKept(getattr(e, "message", None) or f"Can't reach `{pc}` · `{pc}` didn't answer.")
+        engine.clips.add(title, wav, words)
         try:
             service.clip_changed(key)
         except Exception:
             pass
         return key
 
-    def clip_of(voice: str):
-        rows = [r for r in engine.clips.listing() if r.get("voice") == voice_key(voice) and r.get("source") == "yours" and r.get("supported")]
-        if not rows:
+    async def clip_of(voice: str):
+        pc = elsewhere()
+        try:
+            listing = await handles.remote.clips_list(pc, fresh=True) if pc else engine.clips.listing()          # (the player's clips live where the voice runs)
+            rows = [r for r in listing if r.get("voice") == voice_key(voice) and r.get("source") == "yours" and r.get("supported")]
+            if not rows:
+                return None
+            data = await handles.remote.clips_audio(pc, voice, "yours") if pc else engine.clips.audio(voice, "yours")
+        except VoiceEngineError:
             return None
-        return engine.clips.audio(voice, "yours"), rows[0].get("words") or ""
+        return data, rows[0].get("words") or ""
 
     async def sample(voice: str) -> bytes:
         return await service.speak_test(nvd.SENTENCE, voice)
 
     fv = FixVoice(Path(settings_dir()) / "npc-voices", lambda: Dashboard(base_url), engine, register, idle=lambda: service.queue.idle,
-                  clip_of=clip_of, sample=sample, here=here, db=db)
+                  clip_of=clip_of, sample=sample, place=place, db=db)
 
     def bad(detail: str, status: int = 409):
         return JSONResponse({"detail": detail}, status_code=status)
@@ -337,14 +352,12 @@ def setup(app, handles, settings_dir: Callable[[], str], db: str, logger, locati
     @app.post("/config/fix-voice/takes")
     async def fix_voice_takes(request: Request):
         d = await body(request)
-        if not fv.here():
-            return bad(WORDS["not_here"])
         try:
             return {"takes": await fv.make_takes(str(d.get("description") or ""))}
         except VoiceEngineError as e:
             return bad(e.message, e.status if isinstance(e.status, int) and 400 <= e.status < 600 else 502)
         except Exception as e:
-            logger.warning(f"Fix voice: making takes failed ({e.__class__.__name__})")
+            logger.warning(f"Fix voice: making takes failed ({automatic_voices.why_failed(e)})")
             return bad("Couldn't make takes · The voice couldn't create the takes.", 502)
 
     @app.get("/config/fix-voice/take")

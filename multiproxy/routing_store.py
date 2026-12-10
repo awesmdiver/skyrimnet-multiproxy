@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 import fine_tune
+import one_settings
 import readable_json
 import routing
 import routing_shapes
@@ -527,8 +528,7 @@ class RoutingPresetBook:
 
     def load(self) -> dict:
         try:
-            with open(self.path, encoding="utf-8") as f:
-                raw = json.load(f)
+            raw = one_settings.load(self.path)
         except (OSError, ValueError):
             raw = None
         raw = raw if isinstance(raw, dict) else {}
@@ -538,8 +538,9 @@ class RoutingPresetBook:
 
     def save(self, data: dict) -> None:
         with self.lock:
-            readable_json.write_private(self.path, {"format": PRESETS_FORMAT, "presets": [p for p in (clean_preset(x) for x in data.get("presets") or []) if p],
-                                                      "current": data.get("current")})
+            book = {"format": PRESETS_FORMAT, "presets": [p for p in (clean_preset(x) for x in data.get("presets") or []) if p], "current": data.get("current")}
+            if not one_settings.save(self.path, book):
+                readable_json.write_private(self.path, book)
 
     def add(self, name: str, tasks: dict, clock: Callable[[], float] = time.time) -> Optional[dict]:
         with self.lock:

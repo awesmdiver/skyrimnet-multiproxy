@@ -48,10 +48,10 @@ async def test_standard_voice_asks_for_each_piece_whole_and_streaming_says_why_w
 
 def test_the_reason_line_uses_the_voice_tabs_own_words():
     js = voice_ui.VOICE_JS
-    why = js[js.index("function vcStrWhy"):js.index("function vcStrStatus")]
-    assert "VC_STR_RESTARTING" in why and "const VC_STR_RESTARTING = 'Restarting voice · Restarting the voice service for streaming.';" in js
-    card = js[js.index("function vcStreamCard"):js.index("async function vcStrPick")]
-    assert "vcStrWhy(c.why" in card, "the card and Quick Test share one set of words"
+    why = js[js.index("function vcStrWhy"):js.index("const VC_SW_STANDARD")]
+    assert "VC_STR_RESTARTING" in why and "const VC_STR_RESTARTING = 'Restarting voice · Restarting the voice service.';" in js
+    card = js[js.index("function vcStrDot"):js.index("async function vcStrPick")]
+    assert "VC_STR_RESTARTING" in card, "the Voice tab and Quick Test share the restarting words"
     page = qvu.JS
     assert "vcStrWhy(o.streamWhy" in page and "qtEl('div', 'qt-why'), v.streamWhy" in page
 
@@ -103,7 +103,7 @@ async def test_a_choice_the_device_never_got_is_told_and_the_card_says_restartin
     rem = Rem()                                                     # the director's case: Streaming voice chosen, the device still reports inworldDoor false
     rem.gate = asyncio.Event()
     ch, logged = choice_with(rem, door=True)
-    assert ch.card()["state"] == "starting"
+    assert ch.card()["state"] == "starting" and ch.card()["restart"] is True          # (running, still to be told: the dot says Restarting)
     assert ch.sync() is True and ch.card()["state"] == "switching"
     rem.gate.set()
     await ch.task

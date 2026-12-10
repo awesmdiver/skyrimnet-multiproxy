@@ -181,13 +181,14 @@ def test_on_stacked_tags_at_a_sentence_start_survive(proxy_module, voice_on):
     assert proxy_module.sanitize_response(text, "rid", "m")[0] == text
 
 
-def test_on_recognised_category_with_an_unknown_name_is_left_alone_never_deleted(proxy_module, voice_on):
+def test_on_recognised_category_with_an_unknown_name_is_removed(proxy_module, voice_on):
+    # (2026-12-05: was "left alone". Still shaped like a voice tag and not one it can map, so a voice would read it out loud. A bare "[emotion]" has no tag shape and stays.)
     text = "[emotion-zzz] a [prosody-fast_forward] b [sfx-boom] c [style-mumbling] d [emotion] e"
-    assert proxy_module.sanitize_response(text, "rid", "m")[0] == text
+    assert proxy_module.sanitize_response(text, "rid", "m")[0] == "a b c d [emotion] e"
 
 
-def test_on_a_tag_in_the_wrong_category_is_left_alone(proxy_module, voice_on):
-    assert proxy_module.sanitize_response("[sfx-anger] hm", "rid", "m")[0] == "[sfx-anger] hm"
+def test_on_a_tag_in_the_wrong_category_is_removed(proxy_module, voice_on):
+    assert proxy_module.sanitize_response("[sfx-anger] hm", "rid", "m")[0] == "hm"
 
 
 def test_on_loose_emotion_words_become_real_emotion_tags(proxy_module, voice_on):
@@ -243,9 +244,9 @@ def _link_install(tmp_path, monkeypatch, proxy_module, higgs_yaml):
 def test_vocab_uses_the_players_own_allowed_list(proxy_module, voice_on, tmp_path, monkeypatch):
     _link_install(tmp_path, monkeypatch, proxy_module,
                   "enable_audio_tags: true\nallowed_audio_tags:\n  - sfx-sigh\n  - emotion-anger\n")
-    # sigh and anger are allowed; laughter isn't, so "[laughs]" is left exactly as written.
+    # sigh and anger are allowed; laughter isn't, so "[laughs]" is left exactly as written. "[emotion-elation]" is not on the player's list either: a tag, so removed (2026-12-05).
     out, _repairs = proxy_module.sanitize_response("[sighs] [angry] [laughs] [emotion-elation]", "rid", "m")
-    assert out == "[sfx-sigh] [emotion-anger] [laughs] [emotion-elation]"
+    assert out == "[sfx-sigh] [emotion-anger] [laughs]"
 
 
 def test_vocab_is_empty_when_the_player_turned_audio_tags_off(proxy_module, voice_on, tmp_path, monkeypatch):

@@ -71,7 +71,7 @@ def test_the_setup_has_every_task_the_default_the_decisions_entry_and_new_tasks(
     keys = [t["key"] for t in s.tasks]
     assert keys[0] == "dialogue" and s.default["models"][0]["name"] == "deepseek/deepseek-flash" and "decisions" not in keys and s.decisions["onMultiProxy"] is True
     by = {t["key"]: t for t in s.tasks}
-    assert by["mod_new_task"]["isNew"] is False and by["mod_new_task"]["label"] == "mod_new_task" and by["memory"]["isNew"] is False          # no declared name is not "new"
+    assert by["mod_new_task"]["isNew"] is False and by["mod_new_task"]["label"] == "Mod New Task" and by["memory"]["isNew"] is False          # no declared name is not "new"
     assert by["action_evaluation"]["rotation"] == "sequential" and [m["name"] for m in by["action_evaluation"]["models"]] == ["gemini/gemini-3.8-flash", "deepseek/deepseek-flash"]
     assert by["combat"]["rotation"] == "random" and by["memory"]["rotation"] is None
     assert by["meta"]["models"][0]["providerName"] == "SomeCloud" and by["memory"]["onMultiProxy"] is True and by["meta"]["onMultiProxy"] is False

@@ -86,7 +86,7 @@ function ccPcRow(r) {
       '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="ccAct(\'' + jsq(id) + '\', \'signout\')">Sign out</button>';
   }
   if (c.installed && c.state !== 'installing' && c.state !== 'signing_in' && !(c.state === 'needs_signin' && ccOpen[id]) && busy !== 'uninstall') btn += '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="opAskUninstall(\'' + jsq(id) + '\', \'claude\')">Uninstall</button>';
-  if (c.updateAvailable && busy !== 'uninstall') btn += '<button class="ghost"' + (busy ? ' disabled' : '') + ' title="Version ' + esc(c.latestVersion || '') + '" onclick="ccAct(\'' + jsq(id) + '\', \'update\')">Update</button>';
+  if (c.updateAvailable && busy !== 'uninstall') btn += '<button class="outline"' + (busy ? ' disabled' : '') + ' title="Version ' + esc(c.latestVersion || '') + '" onclick="ccAct(\'' + jsq(id) + '\', \'update\')">Update</button>';
   let h = '<div class="op-prog">' + opDot(dot, text) + '<b>Claude</b> <span class="lm-muted">Subscription · ' + esc(text) + '</span><span class="op-grow"></span>' + btn + '</div>' + bar;
   const line = ccLine[id];
   if (dot === 'warn' && (c.state === 'needs_signin' || c.warning) && typeof claudeTooOld === 'function' && claudeTooOld(c.version)) h += ccWarn(CLAUDE_OLD_LINE, r);   // an old program is the likeliest cause, so it comes first and alone

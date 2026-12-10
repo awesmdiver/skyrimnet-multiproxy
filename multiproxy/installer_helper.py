@@ -1,7 +1,7 @@
 """Small jobs the Windows installers hand to the program's own Python (2026-10-02). Installed beside the program; run as
 `python installer_helper.py <command> ...`. Everything it prints is one line of JSON, so the installer (which is written in Pascal) never parses prose.
 
-  seed-multiproxy   --program-dir D --settings-dir S [--models-folder M] [--import-from OLD]
+  seed-multiproxy   --program-dir D --settings-dir S [--models-folder M] [--import-from OLD] [--start-with-windows on|off]
   seed-courier      --config-dir C [--models-folder M] [--port N]
   find-old-install  --folder F                      is F an old download-and-unzip MultiProxy (the kind that lives inside a Skyrim folder)?
   leftovers         --settings-dir S [--courier] [--sizes] [--program-dir P]    what an uninstall can offer to remove (one entry per kind, only what exists on this device)
@@ -60,7 +60,8 @@ def import_old_settings(old_folder: str, settings_dir: str) -> list:
     return done
 
 
-def seed_multiproxy(program_dir: str, settings_dir: str, models_folder: Optional[str] = None, import_from: Optional[str] = None) -> dict:
+def seed_multiproxy(program_dir: str, settings_dir: str, models_folder: Optional[str] = None, import_from: Optional[str] = None,
+                    start_with_windows: Optional[bool] = None) -> dict:
     import settings_files                       # (imported here so the Courier, which doesn't ship it, can use the other commands)
     prog, sett = Path(program_dir), Path(settings_dir)
     sett.mkdir(parents=True, exist_ok=True)
@@ -74,16 +75,21 @@ def seed_multiproxy(program_dir: str, settings_dir: str, models_folder: Optional
     else:
         loc.write_text(str(sett), encoding="utf-8")          # the server, the tray app and the Skyrim mod all follow this (settings_files.settings_dir)
     imported = import_old_settings(import_from, settings_dir) if import_from else []
+    import one_settings
     cfg_path = sett / "config.json"
-    cfg = _read_json(cfg_path)
-    if models_folder:
-        lm = dict(cfg.get("local_models") or {})
-        if not lm.get("folder"):                                # a folder the player already chose is never replaced
+    cfg: dict = {}
+
+    def seed(now: dict) -> None:
+        lm = dict(now.get("local_models") or {})
+        if models_folder and not lm.get("folder"):              # a folder the player already chose is never replaced
             lm["folder"] = str(Path(models_folder))
-            cfg["local_models"] = lm
+            now["local_models"] = lm
             Path(models_folder).mkdir(parents=True, exist_ok=True)
-    if cfg or not cfg_path.exists():
-        _write_json(cfg_path, cfg)
+        if start_with_windows is not None:                      # the installer's tick: MultiProxy keeps Windows matching a saved on, so an unticked box must be saved too
+            now["start_with_windows"] = start_with_windows
+        cfg.update(now)
+
+    one_settings.update(cfg_path, seed, over_damaged=False)     # a damaged settings file is left exactly as it is
     return {"ok": True, "settingsDir": str(sett), "imported": imported, "modelsFolder": (cfg.get("local_models") or {}).get("folder")}
 
 
@@ -156,7 +162,8 @@ def known_folders(settings_dir: str, courier: bool = False) -> tuple:
 
 # What an uninstall may remove from a folder it was only TOLD about (security review S8). The settings folder, the voice folder and the kept-downloads folder can be anywhere
 # the player pointed them (even a folder that holds other things), so only entries with a name this program itself writes are ever offered: anything else in there stays.
-SETTINGS_KNOWN = {"config.json", "courier.json", "multiproxy.ini", "proxy.ini", "settings-location.txt", "install-info.json", "local_models_pids.json",
+SETTINGS_KNOWN = {"config.json", "config.json.lock", "courier.json", "multiproxy.ini", "proxy.ini",
+                  "task-presets.json", "routing-presets.json", "free-memory.json", "free-memory-closed.json", "new-tasks.json", "tester.json", "settings-location.txt", "install-info.json", "local_models_pids.json",
                   "claude", "copilot", ".venv", "voice", "voice-downloads", "models", "engine", "logs", "version_seen"}
 SETTINGS_KNOWN_PATTERNS = ("*.log", "*.log.*", "speed_history.db*", "*.tmp", ".write-test*")
 VOICE_KNOWN = {"engine", "models", "voice-state.json", "voice-engine.log", "engine-trace.log", "engine-stdout.log", "server.json", "voice-license-this-pc.json", "voice-license.json", "work"}
@@ -324,6 +331,7 @@ def main(argv: Optional[list] = None) -> int:
     a.add_argument("--settings-dir", required=True)
     a.add_argument("--models-folder", default="")
     a.add_argument("--import-from", default="")
+    a.add_argument("--start-with-windows", choices=["on", "off"], default=None)
     b = sub.add_parser("seed-courier")
     b.add_argument("--config-dir", required=True)
     b.add_argument("--program-dir", default="")
@@ -345,11 +353,13 @@ def main(argv: Optional[list] = None) -> int:
     od = sub.add_parser("open-dashboard")
     od.add_argument("--url", required=True)
     od.add_argument("--wait", type=float, default=20.0)
+    od.add_argument("--settings-dir", default="")
     e = sub.add_parser("forget")
     e.add_argument("--program-dir", required=True)
     args = ap.parse_args(argv)
     if args.cmd == "seed-multiproxy":
-        out = seed_multiproxy(args.program_dir, args.settings_dir, args.models_folder or None, args.import_from or None)
+        out = seed_multiproxy(args.program_dir, args.settings_dir, args.models_folder or None, args.import_from or None,
+                              None if args.start_with_windows is None else args.start_with_windows == "on")
     elif args.cmd == "seed-courier":
         out = seed_courier(args.config_dir, args.models_folder or None, args.port or None, args.program_dir or None)
     elif args.cmd == "find-old-install":
@@ -360,7 +370,8 @@ def main(argv: Optional[list] = None) -> int:
         out = remove(args.settings_dir, [i for i in args.items.split(",") if i], args.courier)
     elif args.cmd == "open-dashboard":            # the installer's last-page step: waits until the address answers, then opens it (never a blank tab)
         import dashboard_open
-        out = {"opened": dashboard_open.open_when_ready(args.url, args.wait)}
+        memory = str(Path(args.settings_dir) / dashboard_open.MEMORY_FILE_NAME) if args.settings_dir else None
+        out = {"opened": dashboard_open.open_when_ready(args.url, args.wait, recent_file=memory, skip_if_recent=True)}          # (a tab seen lately reloads itself: no second window)
     elif args.cmd == "firewall-check":
         out = firewall_rule_present(args.name)
     else:

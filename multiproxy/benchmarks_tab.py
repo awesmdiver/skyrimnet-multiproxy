@@ -35,6 +35,7 @@ import benchmarks_runner as brun
 import benchmarks_sampler as bsm
 import benchmarks_store as bs
 import benchmarks_testset as tset
+import one_settings
 import readable_json
 
 COMMUNITY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "benchmarks", "community-models.json")
@@ -75,13 +76,19 @@ def load_community(path: str = COMMUNITY_PATH, catalog_ids: Optional[set] = None
 
 
 def read_setup(base) -> dict:
-    data = bs._read_json(Path(base) / SETUP_FILE) or {}
+    try:
+        data = one_settings.load(Path(base) / SETUP_FILE)
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
     files = [p for p in data.get("files", []) if isinstance(p, str)]
     return {"files": files, "ticked": [t for t in data.get("ticked", []) if isinstance(t, str)], "hidden": [h for h in data.get("hidden", []) if isinstance(h, str)],
             "setup": data.get("setup") if isinstance(data.get("setup"), dict) else {}}
 
 
 def write_setup(base, data: dict) -> None:
+    if one_settings.save(Path(base) / SETUP_FILE, data):
+        return
     Path(base).mkdir(parents=True, exist_ok=True)
     readable_json.write_private(Path(base) / SETUP_FILE, data)
 

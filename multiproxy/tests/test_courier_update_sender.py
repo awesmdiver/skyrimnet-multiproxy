@@ -502,7 +502,7 @@ async def test_the_state_carries_the_package_the_builds_and_each_devices_job(cli
     d = (await client.get("/config/other-pcs")).json()
     assert d["courierUpdate"]["package"] == {"ok": True, "build": NEW} and d["courierUpdate"]["eligible"] == ["MSI"] and d["servers"][0]["update"] is None
     st = (await client.get("/config/other-pcs/courier/update")).json()
-    assert st["devices"]["MSI"] == {"build": 4, "canUpdate": True, "reported": True, "online": True, "job": None, "restart": None} and st["allRunning"] is False
+    assert st["devices"]["MSI"] == {"name": "MSI", "build": 4, "canUpdate": True, "reported": True, "online": True, "job": None, "restart": None} and st["allRunning"] is False
 
 
 async def test_the_routes_start_cancel_and_update_all(client, proxy_module, package, monkeypatch):

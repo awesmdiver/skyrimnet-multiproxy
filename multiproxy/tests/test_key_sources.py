@@ -57,8 +57,8 @@ class TestThePicker:
 
     def test_the_page_and_get_started_know_them(self, test_client):
         html = test_client.get("/").text
-        assert "'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld']" in html                 # they get the same "Start here" steps as every key provider
-        assert "ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld']" in html
+        assert "'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld', 'qwen']" in html                 # they get the same "Start here" steps as every key provider
+        assert "ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld', 'qwen']" in html
         assert "Cloudflare, Mistral and Groq, which have a small free allowance" in html
 
     def test_every_one_has_a_help_page(self):
@@ -205,6 +205,7 @@ class TestTheDeadOnes:
 
     def test_the_retired_free_sources_appear_nowhere_in_what_ships(self, test_client):
         for where, text in self._shipped_text(test_client).items():
+            text = text.replace("cerebras: 'Cerebras',", "")          # (a model maker's display name in the model lists, not a source)
             for pattern in DEAD:
                 assert not re.search(pattern, text, re.I), f"{where} still mentions {pattern}"
 

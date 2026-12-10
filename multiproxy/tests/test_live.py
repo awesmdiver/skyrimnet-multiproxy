@@ -234,7 +234,7 @@ async def test_the_route_serves_server_sent_events_and_the_page_has_the_live_car
 # ---- the page's script -----------------------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_live_script_filters_pauses_and_stays_closed_until_opened(tmp_path):
+def test_the_live_script_streams_filters_pauses_and_clears(tmp_path):
     from tests.test_routing_tab import HARNESS
     import routing_ui
     script = HARNESS + routing_ui.ROUTING_JS + r"""
@@ -245,10 +245,8 @@ global.opened = [];
 els['paneRouting'] = { style: { display: '' } };
 (async () => {
   rtLiveRender();
-  const closedHtml = els['rtLive'].innerHTML;
+  const firstHtml = els['rtLive'].innerHTML;
   rtLiveSync();
-  const noStreamWhileClosed = opened.length === 0;
-  rtLiveToggle();                                   // open
   const openUrl = opened[0];
   const req = { k: 'req', id: 'a', t: '10:00:01', job: 'Looks like Memory', jobKey: 'memory', handover: 'gemma was too slow → ', ai: 'claude', answered: true, failed: false, detail: '1.3 s · 1,240 in, 96 out · $0.0031' };
   rtLiveTake(req); rtLiveTake({ k: 'think', id: 'b', job: 'Dialogue', text: 'one ' }); rtLiveTake({ k: 'think', id: 'b', job: 'Dialogue', text: 'two' });
@@ -256,12 +254,14 @@ els['paneRouting'] = { style: { display: '' } };
   rtLiveMode = 'req'; const onlyReq = rtLiveHtmlRows();
   rtLiveMode = 'think'; const onlyThink = rtLiveHtmlRows();
   rtLiveMode = 'both';
-  rtLivePause(); rtLiveTake({ k: 'req', id: 'c', t: '10:00:02', job: 'Dialogue', jobKey: 'dialogue', ai: 'm', detail: '' });
+  rtLivePause(); const pausedHtml = els['rtLive'].innerHTML; rtLiveTake({ k: 'req', id: 'c', t: '10:00:02', job: 'Dialogue', jobKey: 'dialogue', ai: 'm', detail: '' });
   const heldWhilePaused = rtLiveItems.length, pending = rtLivePending.length;
   rtLivePause();
   const afterResume = rtLiveItems.length;
-  rtLiveToggle();                                   // close
-  console.log(JSON.stringify({ closedHtml, noStreamWhileClosed, openUrl, both, onlyReq, onlyThink, heldWhilePaused, pending, afterResume, closedEvents: opened.slice(1), kept: rtLiveItems.length }));
+  rtLiveClear(); const cleared = rtLiveItems.length;
+  rtLiveTake(req); const sentAgain = rtLiveItems.length;          // a reconnect is sent the recent lines again
+  els['paneRouting'].style.display = 'none'; rtLiveSync();
+  console.log(JSON.stringify({ firstHtml, pausedHtml, openUrl, both, onlyReq, onlyThink, heldWhilePaused, pending, afterResume, cleared, sentAgain, events: opened.slice(1) }));
 })();
 """
     f = tmp_path / "h.js"
@@ -269,9 +269,13 @@ els['paneRouting'] = { style: { display: '' } };
     r = subprocess.run([NODE, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout.strip().splitlines()[-1])
-    assert "Nothing is shown or saved until you open this." in o["closedHtml"] and ">Open<" in o["closedHtml"] and o["noStreamWhileClosed"], "nothing streams until it is opened"
+    first = o["firstHtml"]
+    assert '<span class="fm-ct">Live activity</span>' in first and 'fm-dot green"></span>Live<' in first and 'aria-pressed="true" onclick="rtLiveSetMode(\'both\')"' in first
+    assert ">Pause<" in first and ">Clear<" in first and ">Open<" not in first and ">Close<" not in first
+    assert 'fm-dot amber"></span>Paused<' in o["pausedHtml"] and 'rt-pause on" onclick="rtLivePause()">Resume<' in o["pausedHtml"]
     assert o["openUrl"].startswith("/live/stream")
     assert "Looks like Memory" in o["both"] and "gemma was too slow → claude answered" in o["both"] and "$0.0031" in o["both"] and "one two" in o["both"]
     assert "one two" not in o["onlyReq"] and "Looks like Memory" in o["onlyReq"] and "Looks like Memory" not in o["onlyThink"] and "one two" in o["onlyThink"]
     assert (o["heldWhilePaused"], o["pending"], o["afterResume"]) == (2, 1, 3), "Pause holds new lines back, Resume shows them"
-    assert o["closedEvents"] == ["closed"] and o["kept"] == 0, "closing stops the stream and forgets what was shown"
+    assert (o["cleared"], o["sentAgain"]) == (0, 0), "Clear empties the list, and a cleared line stays gone"
+    assert o["events"] == ["closed"], "leaving the page stops the stream"

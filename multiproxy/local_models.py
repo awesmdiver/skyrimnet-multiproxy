@@ -25,12 +25,14 @@ import shutil
 import signal
 import socket
 import subprocess
+import threading
 import gpu_choice
 import gpu_counters
 import gpu_nvml
 import gpu_guard
 import skyrim_peak
 import hidden_process  # every program started from here goes through it: no console window flashing up
+import disk_reads
 import sys
 import time
 import tarfile
@@ -61,67 +63,70 @@ LOCAL_PREFIX = "local/"
 # hand after testing a newer build (and update ENGINE_FILES below -- the sizes and checksums are
 # that build's own, copied from its GitHub release page).
 # --------------------------------------------------------------------------------------------
-LLAMA_CPP_BUILD = "b11946"
+LLAMA_CPP_BUILD = "b12977"
 _RELEASE_URL = "https://github.com/ggml-org/llama.cpp/releases/download/{build}/{name}"
 # The first build that answers `POST /v1/systemone` itself (llama.cpp's own decision models, ggml-org/llama.cpp#29818, merged 2026-10-02). The decision model needs this one
 # or a newer one; an engine downloaded before it is fetched again, once, when the decision model is installed (`engine_exe_current`).
 NATIVE_DECISION_MIN_BUILD = 11361
 # The Local device tab offers an update only when the newest build is at least this many numbers ahead of the installed one: llama.cpp makes about 22 builds a day, so 300 is
-# about two weeks, a real reason to update and not noise on a fresh install (pinned 2026-10-28 at b11946; `scripts/check-llama-pin.py` says how far behind the pin is).
+# about two weeks, a real reason to update and not noise on a fresh install (pinned 2026-12-07 at b12977; `scripts/check-llama-pin.py` says how far behind the pin is).
 ENGINE_UPDATE_MIN_AHEAD = 300
+# The oldest build that takes every flag spelling in local_engine_flags the way the pinned one does (checked by comparing `--help`): the previous pin. From here on, an engine
+# MultiProxy downloaded itself gets all the player's settings, however new (Update llama.cpp); a llama-server the player named gets them only up to the pin (`_spelling_known`).
+SPELLING_SINCE_BUILD = 11946
 
 # (file name, size in bytes, sha256) per engine kind, exactly as GitHub lists them for the pinned
 # build. The NVIDIA builds come as two zips: the program, plus NVIDIA's own runtime libraries.
 ENGINE_FILES: dict[str, list[tuple[str, int, str]]] = {
     "cuda-13.4": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-win-cuda-13.4-x64.zip", 164880776, "5ac28ef7b3bb539698d3044243ff13d817ada9081cc41a6404267993dd7ee23c"),
-        ("cudart-llama-bin-win-cuda-13.4-x64.zip", 423535356, "738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-win-cuda-13.5-x64.zip", 234761095, "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e"),
+        ("cudart-llama-bin-win-cuda-13.5-x64.zip", 426314199, "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"),
     ],
     "cuda-12.4": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-win-cuda-12.4-x64.zip", 279566381, "97f3b1a9ae814569d92487561c7e1a4b79e0cdedadab36adddc38efd68eec296"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-win-cuda-12.4-x64.zip", 375547503, "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591"),
         ("cudart-llama-bin-win-cuda-12.4-x64.zip", 391443627, "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"),
     ],
     "vulkan": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-win-vulkan-x64.zip", 37303240, "b65b2837c584ca2d37033b8a947513fc02649199077a17455f416921aa6eb8f5"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-win-vulkan-x64.zip", 38599391, "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f"),
     ],
     "cpu": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-win-cpu-x64.zip", 24376086, "8a702bb07c873b133c56eb3acd92a48d7c5c9ad339c6435eddc5185e46e1a043"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-win-cpu-x64.zip", 25598865, "1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8"),
     ],
     # The faster builds for one maker's cards (Advanced, offered only when that card is found). Each carries its own runtime, so they need only a recent driver.
     "rocm": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-win-rocm-10.0-x64.zip", 264440369, "430fc06696ca1f6d472a7919e589b93ceab5674d4e8fff39173ac62b4f7ffaa5"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-win-rocm-10.0-x64.zip", 314779399, "b9db5b399f73743623151d88bd246588b733423e8fedc1566228ba08a78d3d9e"),
     ],
     "sycl": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-win-sycl-x64.zip", 155290184, "7b5e2dd825ee6b45e688915f5f33dab43455799570f145d917effd7db22474f6"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-win-sycl-x64.zip", 174577407, "4719923265119e7cf0ac75db245bcc69878657f5ea33eb0e10d399a3d8a32dd3"),
     ],
 }
 # Linux (Ubuntu-built, works on most distros), same pinned build. .tar.gz, not .zip. NVIDIA = the program
 # plus NVIDIA's runtime libraries (two archives); AMD ROCm and Vulkan/CPU are one archive each.
 ENGINE_FILES_LINUX: dict[str, list[tuple[str, int, str]]] = {
     "cuda-13.4": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-13.4-x64.tar.gz", 163844300, "17056ba676235474452cd03698f235c84cfd4ac8f7b31b4b03d29865af64c9d0"),
-        (f"cudart-llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-13.4-x64.tar.gz", 440236545, "792bbdda6dbd096948d29266d2795dd0f399303b86c39a0f5ad16e161530dc11"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-13.5-x64.tar.gz", 233670050, "2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043"),
+        (f"cudart-llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-13.5-x64.tar.gz", 444080262, "3be25df1d65371c4d7bba014ed12b8c4f2fcc557c3df2202b781503b6b876ba2"),
     ],
     "cuda-12.8": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-12.8-x64.tar.gz", 182382803, "c8a2c0344b3e2d9a0c959c0f5fa7403d453ba1824b41520db8b5550dc4f0d514"),
-        (f"cudart-llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-12.8-x64.tar.gz", 594377795, "2b7e10a79a668e66a03a723162e8f19da2d0881bdfec500c7c38db18bed144ab"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-12.8-x64.tar.gz", 229754183, "894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9"),
+        (f"cudart-llama-{LLAMA_CPP_BUILD}-bin-ubuntu-cuda-12.8-x64.tar.gz", 594373580, "55bdcd57443b431f9397a7256dc9d292ceb9b001e452405be0d72662bc948964"),
     ],
     "rocm": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-rocm-10.0-x64.tar.gz", 251054509, "44086007c91221a21f1e93c673622facf5d1aec1037a127009c40306cc36b2fb"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-rocm-10.0-x64.tar.gz", 305991898, "5ceb725790715a57e3dce0f4098bb46e8794fcc7cebb1d8af828d033d6a5f911"),
     ],
     "vulkan": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-vulkan-x64.tar.gz", 35417354, "0398261224d54b766a442dcb0b0bf5fe7ba8482bc67d9585e169c4981f728602"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-vulkan-x64.tar.gz", 36505403, "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"),
     ],
     "cpu": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-x64.tar.gz", 22647372, "9e44e1a59e971f0de3fbf74fa46355ab48fed7bb51c1c16b56a96c355947f8dd"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-x64.tar.gz", 23770604, "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b"),
     ],
 }
 ENGINE_FILES_LINUX_ARM64: dict[str, list[tuple[str, int, str]]] = {
     "vulkan": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-vulkan-arm64.tar.gz", 28786351, "6e84adaf825b1c0a9225bd9f5db6ded0dc478525cb9076e61b9a481fffe6462d"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-vulkan-arm64.tar.gz", 29302450, "de471cf4f19b56cf41e08ea224ab821977a5d04073e493719e1b37fea0148611"),
     ],
     "cpu": [
-        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-arm64.tar.gz", 18382378, "ebdcfe9cd381517c14e08e95de6faab2b67f4572e051ca2627d95ff65c1e2d6b"),
+        (f"llama-{LLAMA_CPP_BUILD}-bin-ubuntu-arm64.tar.gz", 19314037, "529eec8ca95e3efda5bfe0adc5d9b14ea034dfeb43d6916028f75e74aa071b8d"),
     ],
 }
 
@@ -158,7 +163,10 @@ FAST_KINDS = ("rocm", "sycl")
 FALLBACK_NOTE = "Switched to fallback engine · The main version wouldn't start on this card, so MultiProxy switched to the works-on-anything version."
 # The oldest NVIDIA CUDA a build needs from the player's driver (their driver reports the newest
 # CUDA it can run; a build needing newer than that won't start).
-_CUDA_NEEDS = {"cuda-13.4": (13, 4), "cuda-12.8": (12, 8), "cuda-12.4": (12, 4)}
+# "cuda-13.4" is the NAME of the CUDA 13 kind, kept because it is saved in settings, in engine folder names and sent between devices. The build behind it moved to CUDA 13.5
+# (llama.cpp, about b12100). It needs a 13.5 driver: the RTX 20 and GTX 16 code in it is compiled by the driver, and an older driver cannot read it.
+CUDA13_KIND = "cuda-13.4"
+_CUDA_NEEDS = {CUDA13_KIND: (13, 5), "cuda-12.8": (12, 8), "cuda-12.4": (12, 4)}
 
 # --------------------------------------------------------------------------------------------
 # The curated model list. Real files, confirmed on Hugging Face 2026-09-30 (sizes are the exact
@@ -169,6 +177,11 @@ _CUDA_NEEDS = {"cuda-13.4": (13, 4), "cuda-12.8": (12, 8), "cuda-12.4": (12, 4)}
 HF_URL = "https://huggingface.co/{repo}/resolve/main/{file}"
 
 
+def file_url(spec: dict, f: dict) -> str:
+    """Where one of a catalog model's files is downloaded from: the file's own repo when it names one (a roleplay model borrows its base model's vision file), else the model's."""
+    return HF_URL.format(repo=f.get("repo") or spec["repo"], file=f["file"])
+
+
 def _gemma(id_, name, blurb, repo, stem, size, sha, mm_size, mm_sha):
     return {
         "id": id_, "name": name, "blurb": blurb, "vision": True, "repo": repo,
@@ -177,6 +190,16 @@ def _gemma(id_, name, blurb, repo, stem, size, sha, mm_size, mm_sha):
             {"file": f"mmproj-{stem}-BF16.gguf", "size": mm_size, "sha256": mm_sha, "role": "mmproj"},
         ],
     }
+
+
+def _roleplay(id_, name, blurb, repo, file, size, sha, base_id):
+    """A roleplay finetune of a stock Gemma 4 (added 2026-12-05, players' favourites on the SkyrimNet Discord). The model file is mradermacher's Q4_K_M conversion (the finetune's
+    own repo has no GGUF); the finetune has no vision file of its own, so it uses its base model's one, from the base's own repo (the same architecture: checked with a real
+    picture). Size and SHA-256 are Hugging Face's own file listing on that day. `base` names the stock model whose header numbers the fit check and Set me up use."""
+    base = next(m for m in CATALOG if m["id"] == base_id)
+    mm = dict(next(f for f in base["files"] if f["role"] == "mmproj"), repo=base["repo"])
+    return {"id": id_, "name": name, "blurb": blurb, "vision": True, "repo": repo, "base": base_id,
+            "files": [{"file": file, "size": size, "sha256": sha, "role": "model"}, mm]}
 
 
 CATALOG: list[dict] = [
@@ -202,6 +225,15 @@ CATALOG: list[dict] = [
            18687063904, "8f3479643461601703f717931e399cc440dbd5ada598c025d6296c8165d94be9",
            1200725984, "5e32614a9cdeaf6e30c2f316f0ded1b8edfad1aed1150611fd0b7e0ce36d56af"),
 ]
+# Roleplay finetunes of the 26B and the 31B, each listed right after its base model. Licence: Apache 2.0 (the finetunes' own cards and mradermacher's).
+CATALOG.insert(next(i for i, m in enumerate(CATALOG) if m["id"] == "gemma-4-26b-a4b") + 1, _roleplay(
+    "gemma-4-irrlicht-26b-a4b", "Irrlicht 26B A4B (roleplay)", "Roleplay-tuned. Great for dialogue",
+    "mradermacher/Gemma-4-Irrlicht-Untied-26B-A4B-GGUF", "Gemma-4-Irrlicht-Untied-26B-A4B.Q4_K_M.gguf",
+    17211252960, "50a055bb053b10c9f2b0dfb8509daa5a0c9da189ef82bf489dfbcc66f466d371", "gemma-4-26b-a4b"))
+CATALOG.insert(next(i for i, m in enumerate(CATALOG) if m["id"] == "gemma-4-31b") + 1, _roleplay(
+    "gemma-4-dark-orthia-31b", "Dark Orthia 31B (roleplay)", "Roleplay-tuned and the smartest. Best if this device isn't running the game",
+    "mradermacher/Gemma-4-Dark-Orthia-Untied-31B-GGUF", "Gemma-4-Dark-Orthia-Untied-31B.Q4_K_M.gguf",
+    19479789632, "607ac7a267b443f096163211b14d9fb0cf9d150cad0f8f76e148cff0670de3de", "gemma-4-31b"))
 CATALOG_BY_ID = {m["id"]: m for m in CATALOG}
 
 # --------------------------------------------------------------------------------------------
@@ -244,6 +276,11 @@ class LocalModelError(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
+
+
+class ModelStopped(LocalModelError):
+    """The model is stopped on purpose (by hand, by the graphics memory guard, or "Start this PC's models myself"): MultiProxy refused the request before anything reached
+    the model, so it is not the model's failure (the Overview and Speeds never count it against the model; multiproxy._fail_reason calls it "stopped")."""
 
 
 class DownloadStatusError(download_retry.HttpStatus, LocalModelError):
@@ -491,6 +528,19 @@ def detect_gpu(run: Callable[..., Any] = gpu_nvml.run) -> Optional[GpuInfo]:
 # --------------------------------------------------------------------------------------------
 def engine_url(build: str, name: str) -> str:
     return _RELEASE_URL.format(build=build, name=name)
+
+
+def kind_for_driver(kind: str, gpu: Optional[GpuInfo], files: Optional[list] = None) -> str:
+    """The kind to DOWNLOAD for a device whose engine is `kind`: the CUDA 13 kind on a driver too old for the files it would now get becomes this system's CUDA 12 kind.
+    `files` is a release's own list (its CUDA number is in the file names); without it, the pinned files. Anything else, or a driver that can't be read, stays as it is."""
+    if kind != CUDA13_KIND or not gpu or gpu.vendor != "nvidia" or not gpu.cuda:
+        return kind
+    table = engine_files_table()
+    named = [re.search(r"-cuda-(\d+)\.(\d+)-", n) for n, _, _ in (files or table.get(kind, []))]
+    need = next(((int(m.group(1)), int(m.group(2))) for m in named if m), _CUDA_NEEDS[CUDA13_KIND])
+    if tuple(gpu.cuda) >= need:
+        return kind
+    return next((k for k in ("cuda-12.8", "cuda-12.4") if k in table), kind)
 
 
 def engine_total_size(kind: str) -> int:
@@ -852,6 +902,8 @@ class Server:
     started: Optional[dict] = None       # what the last start really did (command, engine build, layers on the card when known): reported to the screens
     setup_facts: dict = field(default_factory=dict)      # the same setup as readable facts (context size, how many at once, layers, flash attention, cache type, preset, quantisation name)
     others: Optional[dict] = None        # what our own other engines held on the card when this start began (others_on_card), used for its "memory to keep free"
+    loaded_at: float = 0.0               # when it became ready (time.monotonic): "just loaded" for the overload watch
+    basic_note: str = ""                 # running on the basic command because a newer engine wouldn't take the settings: the warning line that says so
     served: int = 0                      # replies answered since the engine started (the first one is slow: loading, warming up: it is marked cold in the history)
 
 
@@ -874,6 +926,21 @@ _SETTINGS_ERROR = re.compile(
     r"error while handling argument|invalid argument|unknown value|invalid value|unsupported cache type|quantized v cache requires|n_ctx_seq == 0|ggml_assert|"
     r"get_sub_batch|does not support split buffers|expected value for argument|invalid device|too large to process", re.I)
 _CRASH_CODES = (3221226505, -1073740791, 134, 139, -6, -11)       # the engine's own assert (Windows 0xC0000409), SIGABRT, SIGSEGV
+# The flag an engine names when it refuses one ("error: invalid argument: -fa", 'error while handling argument "-fa": ...').
+_REFUSED_FLAG = re.compile(r"""(?:invalid argument:|error while handling argument|expected value for argument:?)\s*["']?(-[A-Za-z0-9_-]+)""", re.I)
+LEFT_OUT_FLAG = "Settings left out · Refused `{flag}`, started with basic settings."
+LEFT_OUT = "Settings left out · Started with basic settings."
+
+
+def refused_settings(log_tail: str, exit_code: Optional[int], cmd: list) -> Optional[str]:
+    """Did the engine stop because of a setting it was given? None when not (out of graphics memory, a missing file...: the basic command would not help). Otherwise the
+    flag it named, "" when it named none of ours."""
+    if any(h in (log_tail or "").lower() for h in _OOM_HINTS):
+        return None
+    if not any(_SETTINGS_ERROR.search(w) for w in engine_words(log_tail)) and exit_code not in _CRASH_CODES:
+        return None
+    m = _REFUSED_FLAG.search(log_tail or "")
+    return m.group(1) if m and m.group(1) in [str(c) for c in cmd] else ""
 
 
 def engine_words(log_tail: str, limit: int = 6) -> list:
@@ -961,6 +1028,31 @@ def _free_port(start: int = SERVER_PORT_START, end: int = SERVER_PORT_END) -> in
 # Refused up front, nothing removed or stopped (2026-12-03). `<PC>` is filled in by the page (this PC, or the other device's name).
 ENGINE_USED_LINE = "Engine still in use · The {user} on <PC> uses this engine. Shut it down on the **Decisions** tab first."          # (Shut down is that button's own name, 2026-12-03)
 
+ENGINE_TIDY_SECONDS = 60.0          # an old engine something still runs from: looked at again this often until it can go
+
+
+def programs_from(folder: Path, running) -> list:
+    """Those of `running` ({"exe": program path, ...}) that were started from inside this engine folder."""
+    try:
+        folder = folder.resolve()
+        return [p for p in running if folder in Path(p["exe"]).resolve().parents]
+    except OSError:
+        return []
+
+
+def other_engine_programs(decision, launcher, current_exe) -> list:
+    """The llama.cpp programs alive right now that are not chat models: the decision model and a benchmark's, as {"exe", "chat", "decisions"}."""
+    out = []
+    proc = getattr(decision, "proc", None)
+    if proc is not None and proc.poll() is None and decision.last_command:
+        out.append({"exe": str(decision.last_command[0]), "chat": None, "decisions": True})
+    bench = getattr(launcher, "_last", None)
+    exe = getattr(bench, "exe", None) or current_exe          # (the build it was started from: an engine update can happen while it runs)
+    if bench is not None and bench.proc.returncode is None and exe:
+        out.append({"exe": str(exe), "chat": None, "decisions": False})
+    return out
+
+
 class LocalModels:
     """Everything the dashboard and the request router need, behind one object. `load_cfg` /
     `save_cfg` read and write config.json (the `local_models` key); `pids_file` records running
@@ -999,14 +1091,25 @@ class LocalModels:
         self._start_lock = asyncio.Lock()     # models load one at a time, never all at once
         self.device_id = local_engine_settings.DEVICE_LOCAL
         self.engine_settings = local_engine_settings.EngineSettingsStore(load_cfg, save_cfg)
+        self.engine_settings.default_fits = self._default_fits
+        self._fits_seen: dict = {}            # (model id, card MB, settings) -> the answer: the estimate reads the model file, so it is asked once
         self.prompt_peaks = local_engine_settings.PromptPeaks(load_cfg, save_cfg)
         self._skip_extras: set = set()        # model ids whose next start leaves the player's extra flags out ("Start without the extra flags")
+        self._basic: set = set()              # model ids whose start now being prepared uses the basic command (the second try on a newer engine)
         # A check every start must pass first: an async function giving None to go ahead or a plain sentence to refuse with. A Courier device sets it so that no
         # model starts before the settings its main device sent have arrived (local_engine_sync.DeviceReceiver.gate).
         self.start_gate: Optional[Callable[[], Any]] = None
+        self.room_gate: Optional[Callable[[str], Any]] = None          # asked before a model loads BY ITSELF: True = no room, it waits (gpu_guard.GraphicsGuard.hold_if_no_room)
+        self.hold_now = False                 # set by the overload watch's thread before the loop is back: nothing loads by itself meanwhile
+        self.fit_gate: Optional[Callable[[str], Any]] = None           # asked before the PLAYER's Start: True = it cannot fit, refused (gpu_guard.OverloadWatch.cannot_fit)
+        self.in_use_fn: Optional[Callable[[], list]] = None            # the model names a task or route is set to use (read once, `adopt_started`)
         # Our other engines that may hold graphics memory (the decision model, voice, speech to text): functions giving a list as `on_card` does. Set where they are made.
         self.neighbours: list = []
         self.engine_users: list = []                 # () -> a name or "": what else runs on this engine right now (the decision model); see engine_used_by
+        self.engine_runners: list = []               # () -> [{"exe", ...}]: programs other than chat models alive from an engine folder (other_engine_programs); the tidy-up keeps theirs
+        self._tidy_timer = None
+        if self._cfg().get("engine_tidy"):          # an old engine was still in use when we last ran
+            self._tidy_later()
         self._engine_memory: Callable[[list, Optional[int]], Optional[dict]] = gpu_counters.engines_mb     # tests replace this
         self.guard_repeat: set = set()           # model ids the guard stopped REPEAT_STOPS times lately: they no longer start by themselves
         self.guard_stops: dict[str, dict] = {}   # model id -> {"at", "name"} for a model the graphics memory guard stopped (gpu_guard.py); ends on Start or when the game closes
@@ -1123,17 +1226,40 @@ class LocalModels:
             out.append({"dir": d.name, "build": build, "kind": kind, "path": str(d), "bytes": size, "current": cur is not None and d.resolve() == cur.resolve()})
         return out
 
-    def delete_engine_build(self, dir_name: str) -> int:
-        """Delete one OLD runner build folder (never the one in use, never while a model is running). Returns the bytes freed."""
+    def delete_engine_build(self, dir_name: str, running=()) -> int:
+        """Delete one OLD runner build folder (never the current one, never while anything runs from it). Returns the bytes freed.
+        `running`: every llama.cpp program alive right now, as the Models tab's status reads them ({"exe", "chat", "decisions"}): chat models, the decision model, a benchmark."""
         match = next((b for b in self.engine_builds() if b["dir"] == dir_name), None)
         if match is None:
             raise LocalModelError(404, "Engine not installed · That engine isn't installed on this PC.")
-        if match["current"]:
+        user = self._model_using_build(Path(match["path"]))
+        here = programs_from(Path(match["path"]), running)
+        user = user or next((p["chat"] for p in here if p.get("chat")), "") or ("Quick decisions" if any(p.get("decisions") for p in here) else "")
+        if user:
+            raise LocalModelError(409, f"Engine still in use · {user} is using this version.")
+        if here or match["current"]:
             raise LocalModelError(409, "Engine still in use · MultiProxy is using this engine right now, so it can't be deleted.")
-        if any(self.state_of(m.id)[0] in ("running", "starting") for m in self.installed()):
-            raise LocalModelError(409, "Models still running · Stop your running models first.")
         shutil.rmtree(match["path"], ignore_errors=True)
         return match["bytes"]
+
+    def _model_using_build(self, build_dir: Path) -> str:
+        """The name of a running (or starting) model started from THIS build folder, else "". Only the build asked about counts: a model running from another build never
+        blocks it. A starting model that has not chosen its program yet will use the current build, so it never blocks an older one."""
+        try:
+            target = build_dir.resolve()
+        except OSError:
+            return ""
+        for m in self.installed():
+            s = self.servers.get(m.id)
+            if not s or s.state not in ("running", "starting") or not s.cmd:
+                continue
+            try:
+                exe = Path(s.cmd[0]).resolve()
+            except (OSError, IndexError):
+                continue
+            if exe == target or target in exe.parents:
+                return m.name
+        return ""
 
     def engine_build_number(self) -> int:
         """The installed engine's build as a number ("b11303" is 11303); 0 when there is none or it can't be read."""
@@ -1159,6 +1285,44 @@ class LocalModels:
         folder = self.folder
         return folder / "models" / model_id if folder else None
 
+    def _default_fits(self, model_id: str, settings: dict) -> Optional[bool]:
+        """Does `model_id` fit this device's graphics card with `settings`, leaving the game its share (2026-12-05)? The program's own memory estimate against the card
+        LESS the memory kept free for the game (`resolve_fit_target_mb`, the number Suggested uses; 0 on a device with no game): `fits_beside_game`. None when it can't
+        tell (no card read, the model not installed, no estimate), which keeps the default."""
+        card_mb = self._gpu.memory_mb if self._gpu else None
+        if not card_mb:
+            return None
+        keep_free = local_engine_settings.resolve_fit_target_mb(settings, has_game=True, skyrim_peak_mb=self.skyrim_peak_mb(), card_mb=card_mb)[0] if self.HAS_GAME else 0
+        key = (model_id, int(card_mb), int(keep_free or 0), json.dumps(settings, sort_keys=True, default=str))
+        if key not in self._fits_seen:
+            import local_engine_memory as lem
+            model = next((m for m in self.installed() if m.id == model_id), None)
+            est = lem.estimate_memory(model.path, model.mmproj, settings, {}, card_mb) if model else None
+            self._fits_seen[key] = local_engine_settings.fits_beside_game(est.total_mb, card_mb, keep_free) if est else None
+        return self._fits_seen[key]
+
+    def fully_on_card(self, model, settings: dict, override: Optional[dict], gpu_engine: bool = True, card_mb: Optional[int] = None) -> bool:
+        """Is `model` going fully onto the graphics card with `settings`? It decides whether "Keep system memory free" adds `-lm none` (local_engine_flags.wants_load_none).
+        Layers All: yes (every layer is asked for). Layers Automatic: yes only when the program's own memory estimate for the WHOLE model (every layer, the cache, the vision file) fits the
+        card less the memory kept free for the game (`resolve_fit_target_mb`, the number the engine is given: `fits_beside_game`). No card read, no estimate, a layer count, None (processor
+        only) or a device with no graphics card engine: no. Whether the player's flags keep part of the model on the processor is not asked here (`wants_load_none` reads those)."""
+        layers = settings.get("layers", "all")
+        if not gpu_engine or layers not in ("all", "auto"):
+            return False
+        if layers == "all":
+            return True
+        card_mb = card_mb or (self._gpu.memory_mb if self._gpu else None)
+        if not card_mb or model is None:
+            return False
+        try:
+            import local_engine_memory as lem
+            keep_free = local_engine_settings.resolve_fit_target_mb(settings, has_game=self.HAS_GAME, skyrim_peak_mb=self.skyrim_peak_mb(), card_mb=card_mb)[0]
+            est = lem.estimate_memory(model.path, model.mmproj, settings, override, card_mb)
+            return local_engine_settings.fits_beside_game(est.total_mb, card_mb, keep_free) is True
+        except Exception:
+            return False
+
+    @disk_reads.remembered
     def installed(self) -> list[Installed]:
         out = []
         removed = self._removed()
@@ -1183,6 +1347,78 @@ class LocalModels:
     def _removed(self) -> list:
         """The catalog models the player removed but whose files are still in the models folder."""
         return [str(x) for x in (self._cfg().get("removed") or []) if str(x) in CATALOG_BY_ID]
+
+    def kept_off(self) -> list:
+        """The models the player shut down with the Shut down button (2026-12-05): they stay off, across restarts, until the player starts one again. Nothing else
+        adds to this list (MultiProxy closing, a restart, the graphics memory guard, Remove, a failure)."""
+        return [str(x) for x in (self._cfg().get("kept_off") or [])]
+
+    def _keep_off(self, model_id: str, on: bool) -> None:
+        now = self.kept_off()
+        if on and model_id and model_id not in now:
+            self._update(kept_off=now + [model_id])
+        elif not on and model_id in now:
+            self._update(kept_off=[x for x in now if x != model_id] or None)
+
+    # ---- what was started (2026-12-09) ------------------------------------------------------------
+    # MultiProxy loads by itself only what a person started and has not shut down; a download alone never loads. Only the person's own Start adds to `started`, and only
+    # their Shut down (or Remove) takes from it: closing, a crash, the graphics memory guard and a failed load leave it alone.
+    def started(self) -> list:
+        return [str(x) for x in (self._cfg().get("started") or [])]
+
+    def adopt_started(self) -> None:
+        """Once, for a setup from before 5.1: it has no `started` list, so the models a task or route is set to use count as started and the rest stay off."""
+        if self._cfg().get("started") is not None:
+            return
+        if self.folder and not Path(self.folder).is_dir():
+            return                                        # (the models folder is on a drive that is not there right now: looked at when it is back)
+        found = []
+        if self.in_use_fn is not None:
+            try:
+                for name in self.in_use_fn():
+                    m = self.find(str(name))
+                    if m and m.id not in found and m.id not in self.kept_off():
+                        found.append(m.id)
+            except Exception:
+                self.log.exception("Couldn't read which local models your tasks use; trying again next time")
+                return
+        self._update(started=found)                       # (an empty list is kept: it means "nothing was started", not "never looked")
+
+    def mark_started(self, model_id: str, on: bool = True) -> None:
+        self.adopt_started()
+        now = self.started()
+        if on and model_id and model_id not in now:
+            self._update(started=now + [model_id])
+        elif not on and model_id in now:
+            self._update(started=[x for x in now if x != model_id])
+
+    # ---- too many models (2026-12-09, gpu_guard.OverloadWatch) ------------------------------------
+    def overload_notice(self) -> Optional[dict]:
+        """{"id", "models": [names], "refused"} of the last time MultiProxy stopped models (or, `refused`, would not load one a person started) to protect the PC; the
+        dashboard shows each `id` once. A Courier from before `refused` sends none: it is shown as a stop."""
+        n = self._cfg().get("overload")
+        return n if isinstance(n, dict) else None
+
+    def held_after_overload(self) -> bool:
+        return bool(self._cfg().get("held_after_overload"))
+
+    def _note_overload(self, names: list, refused: bool = False) -> None:
+        self._update(overload={"id": str(time.time_ns()), "models": names, "refused": refused})
+
+    async def overload_stop(self) -> list:
+        """Stop every model running or loading and load none by itself until the player presses Start -> the names stopped. Nothing stays "started", so none comes back
+        by itself; the ones stopped are kept off like a Shut down, so a request cannot load them either. Written down first, in case the PC is past saving."""
+        ids = [mid for mid, s in self.servers.items() if s.state in ("starting", "running")]
+        names = {m.id: m.name for m in self.installed()}
+        stopped = [names.get(mid, mid) for mid in ids]
+        if stopped:                                       # (the pop-up says models were stopped: only when some were)
+            self._note_overload(stopped)
+        self._update(held_after_overload=True, started=[], kept_off=list(dict.fromkeys(self.kept_off() + ids)) or None)
+        self.hold_now = False                             # (the saved flag above holds from here)
+        self.guard_stops.clear()                          # nothing is waiting to come back
+        self.guard_repeat.clear()
+        await asyncio.gather(*(self.stop(mid) for mid in ids), return_exceptions=True)
+        return stopped
 
     def kept(self) -> list[dict]:
         """Removed catalog models whose files are all on disk, complete, and vouched for by the checksum noted when they were downloaded. A half file, a file that changed
@@ -1302,6 +1538,9 @@ class LocalModels:
     async def remove(self, model_id: str, delete_files: bool = False) -> None:
         """Take a model out of MultiProxy. A downloaded (catalog) model keeps its files unless the player said to delete them; a player's own file is never touched."""
         await self.stop(model_id)
+        self._keep_off(model_id, False)                                    # a model added back later starts fresh
+        self.mark_started(model_id, False)
+        self.guard_stops.pop(model_id, None)
         self.engine_settings.forget_model(self.device_id, model_id)       # its own memory / requests-at-a-time overrides go with it
         custom = [c for c in (self._cfg().get("custom") or []) if c["id"] != model_id]
         if len(custom) != len(self._cfg().get("custom") or []):
@@ -1334,7 +1573,12 @@ class LocalModels:
         size = f" ({fmt_gb(job.total)})" if job.total else ""
         try:
             if what in ("started", "resumed"):
-                self.log.info(f"Download {what}: {name}{size}")
+                files = [Path(f["dest"]).name for f in job.files or []]
+                detail = ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
+                build = (job.resume_args or {}).get("build") if job.key == "engine" else None
+                if build:
+                    detail = f"llama.cpp {build}, {job.resume_args.get('kind')}" + (f", {detail}" if detail else "")
+                self.log.info(f"Download {what}: {name}{size}" + (f" ({detail})" if detail else ""))
             elif what == "failed":
                 self.log.warning(f"Download failed: {name}: {why}")
             else:
@@ -1395,7 +1639,8 @@ class LocalModels:
             if not isinstance(args, dict) or not args.get("kind"):
                 raise LocalModelError(404, "There are no paused downloads here.")
             files = [tuple(x) for x in args["files"]] if args.get("files") else None
-            return self.download_engine(args["kind"], args.get("build") or "", files if args.get("custom") else None)
+            custom = bool(args.get("custom"))             # a pinned download paused before the pin moved starts on the new pin: its old build has no file by the new names
+            return self.download_engine(args["kind"], (args.get("build") or "") if custom else "", files if custom else None)
         if key.startswith("model:"):
             return self.download_model(key[len("model:"):])
         raise LocalModelError(404, "There are no paused downloads here.")
@@ -1469,6 +1714,10 @@ class LocalModels:
         """Download and switch to the `kind` engine. By default the pinned, tested build with its own listed checksums. `build` + `files` ([(name, size, sha256)] from that
         release's own list, see `update_engine`) is how a newer one comes in; it only ever happens when the player pressed Update (or picked a faster version)."""
         table = engine_files_table()
+        if not files and kind == CUDA13_KIND:
+            if not self._gpu_read:
+                self._gpu, self._gpu_read = self._gpu_detector(), True
+            kind = kind_for_driver(kind, self._gpu)
         if kind not in table and not files:
             raise LocalModelError(400, "Unknown software version · MultiProxy doesn't recognize this software version.")
         build = build or LLAMA_CPP_BUILD
@@ -1560,12 +1809,44 @@ class LocalModels:
         self._prune_old_engines(target)
 
     def _prune_old_engines(self, keep: Path) -> None:
-        """Remove the engine folders this one replaced (`b11361-vulkan` after an update): nothing else points at them. Not while a model is running from one."""
-        if any(s.state in ("starting", "running") for s in self.servers.values()):
-            return
+        """Remove the engine folders this one replaced (`b11361-vulkan` after an update): nothing else points at them. One that a chat model, the decision model or a benchmark
+        runs from is kept and tried again later (`_tidy_later`), after a restart too (`engine_tidy` in the settings)."""
+        chat = [s for s in list(self.servers.values()) if s.state in ("starting", "running")]
+        try:
+            running = [{"exe": s.cmd[0]} for s in chat if s.cmd] + [p for ask in self.engine_runners for p in ask()]
+            unsure = any(not s.cmd for s in chat)          # a model on its way up has not said which program it uses
+        except Exception:
+            running, unsure = [], True
+        kept = False
         for d in keep.parent.iterdir():
-            if d.is_dir() and d != keep and re.match(r"^b\d+-", d.name):
-                shutil.rmtree(d, ignore_errors=True)
+            if d.is_dir() and d != keep and re.match(r"^b\d+-", d.name) and not d.name.endswith(".unpacking"):
+                if unsure or programs_from(d, running):
+                    kept = True
+                else:
+                    shutil.rmtree(d, ignore_errors=True)
+        if kept != bool(self._cfg().get("engine_tidy")):
+            self._update(engine_tidy=True if kept else None)
+        if kept:
+            self._tidy_later()
+
+    def _tidy_later(self) -> None:
+        if self._tidy_timer is None:
+            self._tidy_timer = threading.Timer(ENGINE_TIDY_SECONDS, self._tidy_now)
+            self._tidy_timer.daemon = True
+            self._tidy_timer.start()
+
+    def _tidy_now(self) -> None:
+        self._tidy_timer = None
+        try:
+            job = self.jobs.get("engine")
+            if job and job.state == "running":          # an engine is on its way in: look again afterwards
+                self._tidy_later()
+                return
+            current = self.engine_dir()
+            if current and current.is_dir():          # with no current engine, nothing here is "the one it replaced"
+                self._prune_old_engines(current)
+        except Exception as e:
+            self.log.warning(f"Could not tidy up old engines: {e}")
 
     # ---- updating the engine: only when the player presses Update ---------------------------
     @staticmethod
@@ -1597,10 +1878,18 @@ class LocalModels:
         if not release or llama_builds.build_number(release.get("tag_name")) - self.engine_build_number() < ENGINE_UPDATE_MIN_AHEAD:
             return none
         try:
-            files = llama_builds.files_for(release, kind, self._system_key())
+            kind, files = await self._release_files(release, kind)
         except llama_builds.BuildError as e:
             return {**none, "reason": str(e)}
         return {"available": True, "build": str(release["tag_name"]), "kind": kind, "sizeBytes": sum(sz for _, sz, _ in files), "files": files}
+
+    async def _release_files(self, release: dict, kind: str) -> tuple:
+        """(kind, files) to download from `release` for an engine of `kind`: the same kind, unless this device's driver is too old for it (`kind_for_driver`)."""
+        files = llama_builds.files_for(release, kind, self._system_key())
+        if kind != CUDA13_KIND:
+            return kind, files
+        use = kind_for_driver(kind, await self.gpu(), files)
+        return use, (files if use == kind else llama_builds.files_for(release, use, self._system_key()))
 
     async def _release_by_tag(self, build: str) -> Optional[dict]:
         """One release by its tag, kept for an hour. None when it can't be read."""
@@ -1627,7 +1916,7 @@ class LocalModels:
             if not release:
                 raise failed
             try:
-                files = llama_builds.files_for(release, kind, self._system_key())
+                kind, files = await self._release_files(release, kind)
             except llama_builds.BuildError as e:
                 logging.getLogger("local_models").warning("Engine %s for %s: %s", build, kind, e)
                 raise failed
@@ -1652,7 +1941,7 @@ class LocalModels:
         self._check_space(total - have + 256 * 1024 * 1024)
         if model_id in self._removed():
             self._update(removed=[x for x in self._removed() if x != model_id] or None)
-        files = [{"url": HF_URL.format(repo=spec["repo"], file=f["file"]), "dest": str(d / f["file"]),
+        files = [{"url": file_url(spec, f), "dest": str(d / f["file"]),
                   "size": f["size"], "sha256": f["sha256"]} for f in spec["files"]]
         job = Job(f"model:{model_id}", spec["name"], files, total=total)
         return self._start_job(job)
@@ -1680,7 +1969,7 @@ class LocalModels:
             return live
         have = main["size"] if file_state(d / main["file"], main["size"], main["sha256"]) == "ok" else 0
         self._check_space(main["size"] - have + 256 * 1024 * 1024)
-        files = [{"url": HF_URL.format(repo=spec["repo"], file=main["file"]), "dest": str(d / main["file"]), "size": main["size"], "sha256": main["sha256"]}]
+        files = [{"url": file_url(spec, main), "dest": str(d / main["file"]), "size": main["size"], "sha256": main["sha256"]}]
         return self._start_job(Job(f"model:{model_id}", spec["name"], files, total=main["size"]))
 
     async def cancel(self, key: str) -> None:
@@ -1699,12 +1988,8 @@ class LocalModels:
 
     def engine_build_of(self, exe) -> int:
         """The build number of the engine at `exe`: the saved one for the engine MultiProxy downloaded, else what its own `--version` says (0 when it can't tell)."""
-        d = self.engine_dir()
-        try:
-            if d and Path(exe).resolve().is_relative_to(d.resolve()):
-                return self.engine_build_number()
-        except (OSError, ValueError):
-            pass
+        if self._is_downloaded(exe):
+            return self.engine_build_number()
         key = str(exe)
         if key not in self._build_of:
             n = 0
@@ -1722,9 +2007,45 @@ class LocalModels:
         n = self.engine_build_of(exe) if exe else self.engine_build_number()
         return f"b{n}" if n else LLAMA_CPP_BUILD
 
+    def _is_downloaded(self, exe) -> bool:
+        """Is `exe` the engine in MultiProxy's own engine folder: downloaded and checked by it (or copied from a device that did)? A llama-server the player named is not."""
+        d = self.engine_dir()
+        try:
+            return bool(d and Path(exe).resolve().is_relative_to(d.resolve()))
+        except (OSError, ValueError):
+            return False
+
     def _spelling_known(self, exe) -> bool:
-        """True for the pinned build: its flag spelling is the one in local_engine_flags. Any other engine only gets the three settings every build takes."""
-        return self.engine_build_of(exe) == int(LLAMA_CPP_BUILD.lstrip("b"))
+        """Does this engine get all the player's settings? From `SPELLING_SINCE_BUILD`: one MultiProxy downloaded, however new (a start it refuses falls back, `_launch`);
+        any other only up to the pinned build. Everything else gets the three settings every build takes."""
+        n = self.engine_build_of(exe)
+        return n >= SPELLING_SINCE_BUILD and (n <= int(LLAMA_CPP_BUILD.lstrip("b")) or self._is_downloaded(exe))
+
+    def _newer_download(self, exe) -> bool:
+        """A downloaded engine newer than the pin: its flag spelling has not been checked by us."""
+        return self._is_downloaded(exe) and self.engine_build_number() > int(LLAMA_CPP_BUILD.lstrip("b"))
+
+    def _asks_more(self, model_id: str, skip_extras: bool = False) -> bool:
+        """Do the saved settings put anything in the command beyond what every engine takes?"""
+        settings, override = self.engine_settings.effective(self.device_id, model_id)
+        gpu_engine = (self._cfg().get("engine") or {}).get("kind", "") != "cpu"
+        full, basic = (local_engine_flags.build_chat_command("llama-server", "model", None, 0, model_id, settings, override, gpu_engine=gpu_engine, fit_target_mb=0,
+                                                             skip_extras=skip_extras, spelling_known=known, log_level=CHAT_LOG_LEVEL).cmd for known in (True, False))
+        return full != basic
+
+    def _settings_as_run(self, model_id: str, exe, skip_extras: bool = False, basic: bool = False) -> tuple:
+        """(settings, override) as a start really uses them: the saved ones, or, on the basic command (`basic`, or an engine that only gets that), what that command runs."""
+        settings, override = self.engine_settings.effective(self.device_id, model_id)
+        if exe and (basic or not self._spelling_known(exe)) and self._asks_more(model_id, skip_extras):
+            settings = dict(settings, layers="all", fitTargetMb="auto", flashAttn="auto", cacheType="f16", loadMode="off", extraArgs=[], preset="basic")
+        return settings, override
+
+    def engine_note(self, model_id: str) -> str:
+        """The warning line beside a model about its engine ("" when there is nothing to say)."""
+        srv = self.servers.get(model_id)
+        if srv and srv.state == "running" and srv.basic_note:
+            return srv.basic_note
+        return self.engine_notes.get(model_id, "")
 
     # ---- our own other engines on the card ------------------------------------------------
     def on_card(self, skip_model_id: str = "") -> list:
@@ -1829,19 +2150,23 @@ class LocalModels:
                                                             card_mb=self._gpu.memory_mb if self._gpu else None, others=others)
         return local_engine_flags.build_chat_command(
             exe, model.path, model.mmproj, port, model.id, settings, override, gpu_engine=gpu_engine, fit_target_mb=fit,
-            skip_extras=model.id in self._skip_extras, spelling_known=self._spelling_known(exe), log_level=CHAT_LOG_LEVEL)
+            skip_extras=model.id in self._skip_extras, spelling_known=model.id not in self._basic and self._spelling_known(exe), log_level=CHAT_LOG_LEVEL,
+            fully_on_card=local_engine_flags.load_mode_of(settings, override) == "auto" and self.fully_on_card(model, settings, override, gpu_engine))
 
-    def setup_of(self, model_id: str, exe=None, skip_extras: bool = False) -> tuple:
-        """(fingerprint, plain words) of the setup `model_id` runs under, from the saved settings (what a start would use right now)."""
-        settings, override = self.engine_settings.effective(self.device_id, model_id)
-        build = self.engine_build_label(exe) if exe else self.engine_build_label(self.engine_exe())
+    def setup_of(self, model_id: str, exe=None, skip_extras: bool = False, basic: bool = False) -> tuple:
+        """(fingerprint, plain words) of the setup `model_id` runs under: what a start would use right now (`_settings_as_run`)."""
+        exe = exe or self.engine_exe()
+        settings, override = self._settings_as_run(model_id, exe, skip_extras, basic)
+        build = self.engine_build_label(exe)
+        if exe and not basic and self._newer_download(exe) and self._asks_more(model_id, skip_extras):
+            build += "+settings"          # until 2026-12-07 these ran the basic command but were saved under this build and these settings: don't average the two
         return local_engine_settings.setup_fingerprint(settings, override, build, skip_extras), local_engine_settings.setup_words(settings, override)
 
-    def setup_facts_of(self, model) -> dict:
+    def setup_facts_of(self, model, exe=None, basic: bool = False) -> dict:
         """The setup a start uses, as readable facts for the Speeds history (numbers and names only): the loaded context size, requests at a time, layers, flash attention, cache type, the
         preset's name, and the quantisation name read from the model file's name (None when it has none)."""
         try:
-            settings, override = self.engine_settings.effective(self.device_id, model.id)
+            settings, override = self._settings_as_run(model.id, exe, basic=basic)
             ov = local_engine_settings.normalise_override(override)
             ctx = ov.get("ctx") or settings.get("ctx") or local_engine_settings.DEFAULT_CTX
             par = ov.get("parallel") or settings.get("parallel") or local_engine_settings.DEFAULT_PARALLEL
@@ -1867,6 +2192,12 @@ class LocalModels:
         except Exception:
             return "", ""
 
+    def warming(self, model_id: str) -> bool:
+        """True while a model this program started (or restarted) has not finished a reply since: starting, or running with no reply yet. Its first reply can be slow
+        (loading, warming up), so Quick Test says to wait rather than restart. False for a model this program did not start, a stopped one, and once it has answered."""
+        srv = self.servers.get((model_id or "").lower()) or self.servers.get(model_id or "")
+        return bool(srv is not None and srv.setup_fp and srv.state in ("starting", "running") and srv.served == 0)
+
     def note_request(self, model_id: str, success: bool) -> dict:
         """What the Speeds history saves beside a local reply: the setup it ran under and whether it was the first reply since the engine started (`cold`: slow for
         reasons that have nothing to do with the setup, so it is never averaged). `{}` for a model this program did not start."""
@@ -1884,7 +2215,7 @@ class LocalModels:
         info = {"command": [str(c) for c in cmd], "engineBuild": self.engine_build_label(exe), "setup": s.setup_fp, "setupWords": s.setup_text,
                 "startedAt": time.time(), "layers": {"mode": "unknown", "onCard": None, "total": None}}
         try:
-            settings, override = self.engine_settings.effective(self.device_id, model.id)
+            settings, override = self._settings_as_run(model.id, exe, basic=model.id in self._basic)
             import gguf_header
             facts = gguf_header.read_model_facts(model.path)
             total = facts.offload_layers if facts else None
@@ -1945,13 +2276,15 @@ class LocalModels:
         stop = self.guard_stops.get(model_id)
         if not stop or (state or self.state_of(model_id)[0]) != "stopped":
             return ""
-        return gpu_guard.notice(stop["name"], model_id in self.guard_repeat)
+        return gpu_guard.notice(stop["name"], model_id in self.guard_repeat, stop.get("noRoom"), stop.get("game"))
 
     def guard_wait(self, model_id: str, state: Optional[str] = None) -> str:
         """The second line under the guard's note: that the model starts again by itself, or (after repeated stops) that it waits for the player's Start."""
         if not self.guard_note(model_id, state):
             return ""
-        return gpu_guard.WORDS["repeat" if model_id in self.guard_repeat else "wait"]
+        if model_id in self.guard_repeat:
+            return gpu_guard.WORDS["repeat"]
+        return gpu_guard.WORDS["noRoomWait" if self.guard_stops[model_id].get("noRoom") else "wait"]
 
     def state_of(self, model_id: str) -> tuple[str, str]:
         s = self.servers.get(model_id)
@@ -1986,13 +2319,34 @@ class LocalModels:
             pass
         return killed
 
-    async def start(self, model_id: str, skip_extras: bool = False) -> Server:
-        """Start one model's llama-server and wait until it's ready (or has honestly failed). `skip_extras` leaves the player's own extra flags out of this one start."""
+    async def start(self, model_id: str, skip_extras: bool = False, by_player: bool = False, check_room: bool = True) -> Server:
+        """Start one model's llama-server and wait until it's ready (or has honestly failed). `skip_extras` leaves the player's own extra flags out of this one start.
+        `by_player`: the player's own Start (or Restart) button, which ends a Shut down they gave it and remembers the model as started; any other start of a model they
+        shut down starts nothing, and (`check_room`) one with no room in graphics memory waits for room instead of loading."""
         s = self._server(model_id)
+        if by_player:
+            if s.state not in ("starting", "running") and self.fit_gate is not None and await self.fit_gate(model_id):
+                name = next((m.name for m in self.installed() if m.id == model_id), model_id)
+                self.log.warning(f"{name} was not started: it does not fit in the memory that is free")
+                self._note_overload([name], refused=True)
+                s.state, s.message = "stopped", ""
+                s.ready.set()
+                return s
+            if self.held_after_overload():
+                self._update(held_after_overload=None)
+            self._keep_off(model_id, False)
+            self.mark_started(model_id)
+        elif (model_id in self.kept_off() or self.held_after_overload() or self.hold_now) and s.state not in ("starting", "running"):
+            s.ready.set()
+            return s                                 # stays stopped: a request gets the stopped 503 (ensure_ready), so a route's backup takes over
         self.guard_stops.pop(model_id, None)       # the player (or MultiProxy starting up) is starting it: the guard's "stopped to protect Skyrim" note is over
         if skip_extras and s.state not in ("starting", "running"):
             self._skip_extras.add(model_id)
         if s.state in ("starting", "running"):
+            return s
+        if not by_player and check_room and self.room_gate is not None and await self.room_gate(model_id):
+            s.state, s.message = "stopped", ""
+            s.ready.set()
             return s
         if self.start_gate is not None:
             refused = await self.start_gate()
@@ -2066,8 +2420,11 @@ class LocalModels:
                 return FAILED_SAFETY.format(name=p.name)
         return ""
 
-    async def _launch(self, s: Server, model: Installed, exe: Path) -> None:
+    async def _launch(self, s: Server, model: Installed, exe: Path, left_out: Optional[str] = None) -> None:
+        """`left_out`: this is the second try after a newer engine wouldn't take the settings: the basic command, and the flag it named ("" for none)."""
+        basic = left_out is not None
         async with self._start_lock:
+            s.basic_note = ""
             if s.stopping:
                 return
             bad = await self._verify_catalog_files(model)
@@ -2085,14 +2442,18 @@ class LocalModels:
                 await asyncio.to_thread(self._revalidate_settings, exe)
             # read once per start, off the event loop: the command and the "layers on the card" dry run use the same figure
             s.others = await asyncio.to_thread(self.others_on_card, model.id) if self._command_builder == self._default_command else None
+            if basic:
+                self._basic.add(model.id)             # read by launch_plan and _started_info, until this start has been described
+            else:
+                self._basic.discard(model.id)
             cmd = self._command_builder(exe, model, s.port, kind != "cpu")
             if s.others:
                 self._say_others(model, s.others, cmd)
             skipped = model.id in self._skip_extras
             self._skip_extras.discard(model.id)
-            s.used_extras = bool(self.engine_settings.effective(self.device_id, model.id)[0].get("extraArgs")) and not skipped
-            s.setup_fp, s.setup_text = self.setup_of(model.id, exe, skipped)
-            s.setup_facts = self.setup_facts_of(model)
+            s.used_extras = bool(self._settings_as_run(model.id, exe, skipped, basic)[0].get("extraArgs")) and not skipped
+            s.setup_fp, s.setup_text = self.setup_of(model.id, exe, skipped, basic)
+            s.setup_facts = self.setup_facts_of(model, exe, basic)
             s.served = 0
             plan = gpu_choice.Plan()
             if self._choice_for(model.id):
@@ -2119,7 +2480,9 @@ class LocalModels:
                 kwargs["env"] = local_engine_flags.clean_environment(
                     gpu_choice.merge_env({**os.environ, "LD_LIBRARY_PATH": f"{exe.parent}:{os.environ.get('LD_LIBRARY_PATH', '')}".rstrip(":")}, plan))
             s.started = await asyncio.to_thread(self._started_info, model, exe, cmd, s)
+            self._basic.discard(model.id)
             self.log.info(f"Starting local model {model.model_name} on port {s.port}")
+            began = time.time()
             try:
                 with open(s.log_path, "wb") as logf:
                     s.proc = await hidden_process.create_subprocess_exec(
@@ -2133,10 +2496,23 @@ class LocalModels:
             ready = await self._wait_healthy(s)
             if ready:
                 s.state, s.message = "running", ""
-                self.log.info(f"Local model {model.model_name} is ready")
-            retry_on_vulkan = bool(not ready and kind in FAST_KINDS and not s.stopping and s.state == "failed")
-            if not retry_on_vulkan:
+                s.loaded_at = time.monotonic()
+                if basic:
+                    s.basic_note = LEFT_OUT_FLAG.format(flag=left_out) if left_out else LEFT_OUT
+                self.log.info(f"Local model {model.model_name} is ready (took {time.time() - began:.0f} s)")
+            failed = bool(not ready and not s.stopping and s.state == "failed")
+            refused = None
+            if failed and not basic and self._newer_download(exe) and self._asks_more(model.id, skipped):
+                refused = refused_settings(self._log_tail(s), s.proc.returncode, cmd)
+            if refused is not None:
+                self.log.warning(f"Engine {self.engine_build_label(exe)} wouldn't start {model.model_name} with the saved settings; starting it with basic settings only. It said: {s.message}")
+                s.state, s.message = "starting", ""
+            retry_on_vulkan = bool(failed and refused is None and kind in FAST_KINDS)
+            if not retry_on_vulkan and refused is None:
                 s.ready.set()
+        if refused is not None:
+            await self._launch(s, model, exe, left_out=refused)
+            return
         if retry_on_vulkan:
             await self._fall_back_to_vulkan(s, model, kind)
             return
@@ -2218,7 +2594,7 @@ class LocalModels:
     async def restart(self, model_id: str) -> Server:
         """Stop a model and start it again with the settings saved now ("Save and restart this model")."""
         await self.stop(model_id)
-        return await self.start(model_id)
+        return await self.start(model_id, by_player=True)
 
     async def restart_running(self) -> list:
         """Restart every model that is running or starting, one after another ("Save and restart running models") -> their ids."""
@@ -2226,7 +2602,7 @@ class LocalModels:
         for mid in ids:
             await self.stop(mid)
         for mid in ids:
-            await (await self.start(mid)).ready.wait()
+            await (await self.start(mid, check_room=False)).ready.wait()          # (the player's "restart": these were loaded a moment ago)
         return ids
 
     def failure_details(self, model_id: str) -> dict:
@@ -2243,7 +2619,12 @@ class LocalModels:
                 "usedExtraFlags": srv.used_extras, "canStartWithoutExtras": srv.used_extras,
                 "cameFromExtraFlags": bool(srv.used_extras and said)}      # the engine named a bad setting AND the player's own flags were in that start
 
-    async def stop(self, model_id: str) -> None:
+    async def stop(self, model_id: str, by_player: bool = False) -> None:
+        """Stop one model. `by_player`: the player's Shut down button, remembered so it stays off after a restart (`kept_off`); every other stop is not."""
+        if by_player:
+            self._keep_off(model_id, True)
+            self.mark_started(model_id, False)
+            self.guard_stops.pop(model_id, None)          # shut down: nothing is waiting any more
         s = self.servers.get(model_id)
         if not s or s.state == "stopped":
             return
@@ -2274,14 +2655,20 @@ class LocalModels:
             pass
 
     async def start_all(self) -> None:
-        """Start every downloaded model (one after another, so they don't all load at once). Called
-        in the background when the proxy starts, so they're warm by the time the game asks."""
-        if manual_start.is_on(self._load_cfg()):         # "Start local models myself": they wait for a person's Start
-            self.log.info("Start local models myself is on: no local model is started automatically")
+        """Start the models that were started and not shut down (`started`), one after another so they don't all load at once. Called in the background when the proxy
+        starts, so they're warm by the time the game asks. A downloaded model nobody started stays off."""
+        self.adopt_started()
+        if manual_start.is_on(self._load_cfg()):         # "Start this PC's models myself": they wait for a person's Start
+            self.log.info(f"{manual_start.TITLE} is on: no local model is started automatically")
             return
         if not self.engine_exe():
             return
         for m in self.installed():
+            if m.id in self.kept_off():
+                self.log.info(f"Local model {m.id} stays off: you shut it down")
+                continue
+            if m.id not in self.started():
+                continue
             s = await self.start(m.id)
             await s.ready.wait()
 
@@ -2293,15 +2680,15 @@ class LocalModels:
         if not inst:
             raise LocalModelError(404, f"Model not found · `{model}` isn't one of your local models. Add it in the Local device tab.")
         s = self._server(inst.id)
-        by_hand = manual_start.is_on(self._load_cfg())      # "Start local models myself": a request never starts (or fetches the engine for) a stopped model
+        by_hand = manual_start.is_on(self._load_cfg())      # "Start this PC's models myself": a request never starts (or fetches the engine for) a stopped model
         if s.state in ("stopped", "failed") and not self.engine_exe() and not by_hand:
             s = await self.start(inst.id)                    # the engine is missing: start fetching it, then wait or answer "still loading" as usual
         if s.state == "stopped" and inst.id in self.guard_stops:
-            raise LocalModelError(503, gpu_guard.WORDS["answer"])      # at once, the same 503 as any stopped model: a route's backup takes over, SkyrimNet is not left waiting
+            raise ModelStopped(503, gpu_guard.WORDS["noRoomAnswer" if self.guard_stops[inst.id].get("noRoom") else "answer"])      # at once, the same 503 as any stopped model: a route's backup takes over, SkyrimNet is not left waiting
         if s.state == "stopped" and by_hand:
-            raise LocalModelError(503, manual_start.WORDS["refused"])
+            raise ModelStopped(503, manual_start.WORDS["refused"])
         if s.state == "stopped":
-            raise LocalModelError(503, f"Model stopped · `{inst.model_name}` is stopped. Start it in the Local device tab.")
+            raise ModelStopped(503, f"Model stopped · `{inst.model_name}` is stopped. Start it in the Local device tab.")
         if s.state == "failed":
             raise LocalModelError(503, f"Model not running · `{inst.model_name}` isn't running: {s.message}.".replace("..", "."))
         if s.state == "starting":
@@ -2312,7 +2699,7 @@ class LocalModels:
             if s.state == "failed":
                 raise LocalModelError(503, f"Model not running · `{inst.model_name}` isn't running: {s.message}.".replace("..", "."))
             if s.state != "running":
-                raise LocalModelError(503, f"Model stopped · `{inst.model_name}` is stopped.")
+                raise ModelStopped(503, f"Model stopped · `{inst.model_name}` is stopped.")
         if s.proc and s.proc.returncode is not None:
             s.state, s.message = "failed", explain_failure(self._log_tail(s), s.proc.returncode)
             raise LocalModelError(503, f"Model not running · `{inst.model_name}` isn't running: {s.message}.".replace("..", "."))
@@ -2382,7 +2769,7 @@ class LocalModels:
                           "sizeText": fmt_gb(m.size), "state": state, "message": message, "custom": m.custom,
                           "engineWait": bool(self.servers.get(m.id) and self.servers[m.id].engine_wait),
                           "guardNote": self.guard_note(m.id, state), "guardWait": self.guard_wait(m.id, state),
-                          "gpuNote": self.gpu_notes.get(m.id, ""), "engineNote": self.engine_notes.get(m.id, ""), "gpuCard": self.gpu_cards.get(m.id),
+                          "gpuNote": self.gpu_notes.get(m.id, ""), "engineNote": self.engine_note(m.id), "gpuCard": self.gpu_cards.get(m.id),
                           "started": (self.servers.get(m.id).started if self.servers.get(m.id) and state == "running" else None)})
         return {
             "supported": platform_supported(), "modelServer": ms, "hasGame": self.HAS_GAME, "skyrimPeakMb": peak, "skyrimPeakDay": peak_day if peak else None,
@@ -2402,17 +2789,19 @@ class LocalModels:
 
     def provider_status(self) -> dict:
         """Compact state for the 'Local' provider pill / Quick Test list."""
-        rows, running = [], 0
+        rows, running, idle = [], 0, []
         for m in self.installed():
             state, _ = self.state_of(m.id)
             if state == "running":
                 running += 1
+            elif state != "starting":
+                idle.append(m.model_name)          # (downloaded, not running: Quick Test's lists leave it out, `chatModels`)
             rows.append([m.model_name, m.name, "Sees pictures" if m.vision else ""])
         if not rows:
             return {"state": "off", "status": "Nothing downloaded yet", "models": [], "testable": False}
         if running:
-            return {"state": "ok", "status": f"{running} running", "models": rows, "testable": True}
-        return {"state": "warn", "status": "Downloaded, not running", "models": rows, "testable": False}
+            return {"state": "ok", "status": f"{running} running", "models": rows, "testable": True, "idle": idle}
+        return {"state": "warn", "status": "Downloaded, not running", "models": rows, "testable": False, "idle": idle}
 
 
 def pick_folder_dialog(title: str = "Choose where to save local models") -> Optional[str]:

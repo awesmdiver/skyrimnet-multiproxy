@@ -16,16 +16,17 @@ from tests.voice_helpers import good_hardware, make_engine
 
 # Gemini's wording, used as written (spec: "From the Gemini design review"). Every string must be in the page exactly like this.
 WORDING = [
-    "Give your NPCs a voice that runs on your local PC or another device. Choose Higgs, Qwen3-TTS, VoxCPM2, MOSS-TTS Nano, or Breeze.",
+    "Choose Higgs, Qwen3-TTS, VoxCPM2, MOSS-TTS Nano, Breeze, or Fish Audio.",
     "Start here",
-    "<b>Setup</b>: Choose a voice and which device will run it, tick the license box, and click Next: Download.",
+    "<b>Setup</b>: Open a device, choose a voice, tick the license, and click Next: Download.",
     "<b>Download</b>: Wait for the big voice file to save to your main device (you can leave this page).",
     "<b>Install</b>: Everything sets itself up automatically and gives you an address to copy when ready.",
     "Press <b>Save</b>, then <b>Test Voice</b>.",
-    "<b>' + esc(vcMN(i.activeModel)) + '</b>",
-    "Run voice on",
+    "Your devices",
+    "Voice on this device",
+    "Make primary",
     "Setup",
-    "The voice, where it runs, and the license",
+    "The voice and the license",
     "Saved on this device",
     "Send it to the PC where it runs",
     "Shares your graphics card · On this PC, voice shares your card with Skyrim and local models. Another PC keeps memory free.",
@@ -48,7 +49,7 @@ WORDING = [
     "In SkyrimNet, open <b>Voice</b> &gt; <b>Text-to-Speech</b>.",
     "was switched on for you in Settings.",
     " graphics card may be too small—lines may be slower and Skyrim may stutter.",
-    "text = vcRunLine(i.detail || ('Voice stopped · `' + i.modelName + '` stopped running.'), true);",
+    "text = vcRunLine(i.detail || ('Voice stopped · `' + i.modelName + '` stopped running.'), used && !covered);",
     "Open folder",
     "` runs an older MultiProxy Courier. Update it using the newest download, then come back.",
     "Voice log on ",
@@ -57,7 +58,6 @@ WORDING = [
     "This frees up \' + vcGb(kept) + \' GB. Your working voices won\\'t break, but installing on another device later will mean downloading the files again.",
     "Start when MultiProxy starts",
     "Check for an update",
-    "SkyrimNet\\'s settings won\\'t need to change.",
 ]
 
 
@@ -170,6 +170,26 @@ class TestRoutes:
         await rig.handles.autostart()
         assert rig.engine.status()["state"] == "ready"
         assert (await rig.client.post("/config/voice/autostart", json={"on": False})).json() == {"autostart": False}
+
+    async def test_a_shut_down_voice_is_not_started_by_itself_and_no_room_waits(self, rig):
+        await rig.client.post("/config/voice/autostart", json={"on": True})
+        await rig.client.post("/config/voice/license")
+        await rig.client.post("/config/voice/install")
+        assert await until(lambda: rig.engine.job and rig.engine.job.state == "done")
+        await rig.client.post("/config/voice/stop")
+        await rig.handles.autostart()
+        assert rig.engine.status()["state"] != "ready"                 # the player's Shut down is respected
+        await rig.client.post("/config/voice/start")
+        await rig.engine.stop()                                        # (closing, not a Shut down)
+        held = []
+
+        async def hold(key, name, need_mb, start, wanted):
+            held.append((key, start, wanted()))
+            return True
+        await rig.handles.autostart(hold)
+        assert [(k, w) for k, _, w in held] == [("voice", True)] and rig.engine.status()["state"] != "ready"
+        await held[0][1]()                                             # room: the guard runs what it was handed
+        assert rig.engine.status()["state"] == "ready"
 
     async def test_the_engine_check_compares_with_the_tested_version(self, rig):
         d = (await rig.client.get("/config/voice/engine-check")).json()

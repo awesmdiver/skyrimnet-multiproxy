@@ -41,7 +41,7 @@ function cpPcRow(r) {
       '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="cpAct(\'' + jsq(id) + '\', \'signout\')">Sign out</button>';
   }
   if (c.installed && c.state !== 'installing' && c.state !== 'signing_in' && busy !== 'uninstall') btn += '<button class="ghost lc-del"' + (busy ? ' disabled' : '') + ' onclick="opAskUninstall(\'' + jsq(id) + '\', \'copilot\')">Uninstall</button>';
-  if (c.updateAvailable && busy !== 'uninstall' && c.state !== 'signing_in') btn += '<button class="ghost"' + (busy ? ' disabled' : '') + ' title="Version ' + esc(c.latestVersion || '') + '" onclick="cpAct(\'' + jsq(id) + '\', \'update\')">Update</button>';
+  if (c.updateAvailable && busy !== 'uninstall' && c.state !== 'signing_in') btn += '<button class="outline"' + (busy ? ' disabled' : '') + ' title="Version ' + esc(c.latestVersion || '') + '" onclick="cpAct(\'' + jsq(id) + '\', \'update\')">Update</button>';
   let h = '<div class="op-prog">' + opDot(dot, text) + '<b>Copilot</b> <span class="lm-muted">Subscription · ' + esc(text) + '</span><span class="op-grow"></span>' + btn + '</div>' + bar;
   const line = cpLine[id];
   if (line && line.kind === 'ok') h += '<div class="lm-muted" style="padding:0 0 6px 17px">' + esc(line.text) + '</div>';

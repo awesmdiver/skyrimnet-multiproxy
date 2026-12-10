@@ -4,6 +4,7 @@ Stand-ins only: a made-up release list (with GitHub's stub "latest" release in i
 test server, and a fake llama-server. No real graphics card, no real download of a multi-gigabyte package.
 """
 import asyncio
+import types
 import hashlib
 import io
 import json
@@ -79,8 +80,8 @@ class TestFilesForAKind:
         assert [f[0] for f in files] == ["llama-b11433-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-12.4-x64.zip"]
 
     def test_rocm_is_matched_whatever_its_own_number_is(self):
-        rel = _release("b12300", [_asset("llama-b12300-bin-win-rocm-11.1-x64.zip")])
-        assert lb.files_for(rel, "rocm", "win")[0][0] == "llama-b12300-bin-win-rocm-11.1-x64.zip"
+        rel = _release("b13500", [_asset("llama-b13500-bin-win-rocm-11.1-x64.zip")])
+        assert lb.files_for(rel, "rocm", "win")[0][0] == "llama-b13500-bin-win-rocm-11.1-x64.zip"
 
     def test_a_file_with_no_published_checksum_is_refused_never_guessed(self):
         with pytest.raises(lb.BuildError) as e:
@@ -109,6 +110,55 @@ class TestFilesForAKind:
         rel = _release("b11433", [_asset("llama-b11433-bin-win-rocm-10.0-x64.zip"), _asset("llama-b11433-bin-win-rocm-11.0-x64.zip")])
         with pytest.raises(lb.BuildError):
             lb.files_for(rel, "rocm", "win")
+
+
+def _cuda_release(tag, thirteen):
+    names = [f"llama-{tag}-bin-win-cuda-{thirteen}-x64.zip", f"cudart-llama-bin-win-cuda-{thirteen}-x64.zip",
+             f"llama-{tag}-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-12.4-x64.zip"]
+    return _release(tag, [_asset(n) for n in names])
+
+
+def test_the_cuda_13_kind_finds_whatever_13_number_the_release_uses(as_windows):
+    for number in ("13.4", "13.5"):
+        assert [n for n, _, _ in lb.files_for(_cuda_release("b13000", number), "cuda-13.4", "win")] == [
+            f"llama-b13000-bin-win-cuda-{number}-x64.zip", f"cudart-llama-bin-win-cuda-{number}-x64.zip"]
+
+
+def test_a_driver_too_old_for_the_13_build_gets_the_12_one(as_windows):
+    def nv(cuda):
+        return lm.GpuInfo("RTX 2070", 8192, "nvidia", cuda=cuda)
+    assert lm.kind_for_driver("cuda-13.4", nv((13, 4))) == "cuda-12.4"
+    assert lm.kind_for_driver("cuda-13.4", nv((13, 5))) == "cuda-13.4"
+    later = lb.files_for(_cuda_release("b14000", "13.6"), "cuda-13.4", "win")
+    assert lm.kind_for_driver("cuda-13.4", nv((13, 5)), later) == "cuda-12.4", "the number is read from the release's own file names"
+    assert lm.kind_for_driver("cuda-13.4", nv(None)) == "cuda-13.4" and lm.kind_for_driver("cuda-13.4", None) == "cuda-13.4", "unreadable: left alone"
+    assert lm.kind_for_driver("vulkan", nv((13, 4))) == "vulkan"
+
+
+def test_on_linux_the_older_driver_gets_cuda_12_8(as_linux):
+    assert lm.kind_for_driver("cuda-13.4", lm.GpuInfo("RTX", 8192, "nvidia", cuda=(13, 4))) == "cuda-12.8"
+
+
+@pytest.mark.asyncio
+async def test_updating_a_13_engine_on_an_older_driver_offers_the_12_files(svc, tmp_path, monkeypatch, as_windows):
+    _install_fake_engine(svc, tmp_path, "cuda-13.4")
+    svc._gpu_detector = lambda: lm.GpuInfo("RTX 2070", 8192, "nvidia", cuda=(13, 4))
+    svc._gpu_read = False
+    tag = f"b{int(lm.LLAMA_CPP_BUILD[1:]) + 400}"
+
+    async def fake(force=False):
+        return [_cuda_release(tag, "13.5")]
+    monkeypatch.setattr(svc, "_releases", fake)
+    info = await svc.engine_update_info()
+    assert info["kind"] == "cuda-12.4" and all("12.4" in n for n, _, _ in info["files"])
+
+
+def test_a_download_paused_before_the_pin_moved_asks_for_the_new_pin(svc, monkeypatch):
+    asked = []
+    monkeypatch.setattr(svc, "_paused_marks", lambda: {"engine": {"kind": "vulkan", "build": "b11946", "custom": False, "files": None}})
+    monkeypatch.setattr(svc, "download_engine", lambda kind, build="", files=None: asked.append((kind, build, files)))
+    svc.resume("engine")
+    assert asked == [("vulkan", "", None)]
 
 
 @pytest.mark.asyncio
@@ -146,7 +196,7 @@ class TestFasterVersionsOffer:
         assert [o["kind"] for o in opts] == ["vulkan", "sycl", "cpu"] and next(o for o in opts if o["kind"] == "sycl")["advanced"]
 
     def test_nvidia_and_unknown_cards_and_no_card_get_no_faster_version(self, as_windows):
-        for gpu in (lm.GpuInfo("RTX 4090", 24576, "nvidia", cuda=(13, 4)), lm.GpuInfo("Something", 4096, "other"), None):
+        for gpu in (lm.GpuInfo("RTX 4090", 24576, "nvidia", cuda=(13, 5)), lm.GpuInfo("Something", 4096, "other"), None):
             assert not set(_kinds(gpu)) & set(lm.FAST_KINDS)
 
     def test_an_intel_card_gets_no_amd_version_and_an_amd_card_no_intel_one(self, as_windows):
@@ -157,7 +207,7 @@ class TestFasterVersionsOffer:
         assert "rocm" not in _kinds(lm.GpuInfo("Radeon", 8192, "amd", source="registry")) and "rocm" in _kinds(lm.GpuInfo("Radeon", 8192, "amd", source="rocm-smi"))
 
     def test_the_pinned_default_stays_the_pinned_default(self):
-        assert lm.LLAMA_CPP_BUILD == "b11946"
+        assert lm.LLAMA_CPP_BUILD == "b12977"
         for kind in lm.FAST_KINDS:
             for n, size, sha in lm.ENGINE_FILES[kind]:
                 assert lm.LLAMA_CPP_BUILD in n and size > 0 and len(sha) == 64
@@ -182,9 +232,9 @@ class TestUpdate:
 
     async def test_a_newer_numbered_build_is_offered_for_the_installed_kind_and_nothing_is_installed_by_asking(self, svc, tmp_path, monkeypatch, as_windows):
         d = _install_fake_engine(svc, tmp_path, "vulkan")
-        self._releases(svc, monkeypatch, [STUB, _release("b12300", _win_assets("b12300")), _release("b11361", _win_assets("b11361"))])
+        self._releases(svc, monkeypatch, [STUB, _release("b13500", _win_assets("b13500")), _release("b11361", _win_assets("b11361"))])
         info = await svc.engine_update_info()
-        assert info["available"] and info["build"] == "b12300" and info["kind"] == "vulkan" and info["sizeBytes"] == 10
+        assert info["available"] and info["build"] == "b13500" and info["kind"] == "vulkan" and info["sizeBytes"] == 10
         assert svc._cfg()["engine"] == {"kind": "vulkan", "build": lm.LLAMA_CPP_BUILD} and d.is_dir(), "asking changes nothing"
         assert not svc.jobs
 
@@ -199,12 +249,12 @@ class TestUpdate:
 
     async def test_no_installed_engine_means_nothing_to_update(self, svc, tmp_path, monkeypatch, as_windows):
         svc.set_folder(str(tmp_path / "m"))
-        self._releases(svc, monkeypatch, [_release("b12300", _win_assets("b12300"))])
+        self._releases(svc, monkeypatch, [_release("b13500", _win_assets("b13500"))])
         assert (await svc.engine_update_info()) == {"available": False}
 
     async def test_a_newer_build_without_a_listed_checksum_is_not_offered_and_says_why(self, svc, tmp_path, monkeypatch, as_windows):
         _install_fake_engine(svc, tmp_path, "vulkan")
-        self._releases(svc, monkeypatch, [_release("b12300", _win_assets("b12300", digest=None))])
+        self._releases(svc, monkeypatch, [_release("b13500", _win_assets("b13500", digest=None))])
         info = await svc.engine_update_info()
         assert not info["available"] and "safety check" in info["reason"]
         with pytest.raises(lm.LocalModelError) as e:
@@ -213,7 +263,7 @@ class TestUpdate:
 
     async def test_the_default_download_is_still_the_pinned_build_never_a_newer_one(self, svc, tmp_path, monkeypatch, as_windows):
         svc.set_folder(str(tmp_path / "m"))
-        self._releases(svc, monkeypatch, [_release("b12300", _win_assets("b12300"))])
+        self._releases(svc, monkeypatch, [_release("b13500", _win_assets("b13500"))])
         seen = []
         async def fake_start(job):
             seen.append(job)
@@ -226,24 +276,24 @@ class TestUpdate:
     async def test_update_downloads_the_newer_build_checks_it_switches_to_it_and_removes_the_old_one(self, svc, tmp_path, monkeypatch, as_windows):
         old = _install_fake_engine(svc, tmp_path, "vulkan")
         z = _zip_with_server(b"newer")
-        rel = _release("b12300", [_asset("llama-b12300-bin-win-vulkan-x64.zip", z)])
+        rel = _release("b13500", [_asset("llama-b13500-bin-win-vulkan-x64.zip", z)])
         self._releases(svc, monkeypatch, [STUB, rel])
-        async with serve({"llama-b12300-bin-win-vulkan-x64.zip": z}) as (base, reqs):
+        async with serve({"llama-b13500-bin-win-vulkan-x64.zip": z}) as (base, reqs):
             monkeypatch.setattr(lm, "_RELEASE_URL", base + "/{name}")
             job = await svc.update_engine()
             await asyncio.wait_for(job.task, 30)
         assert job.state == "done", job.error
-        assert svc._cfg()["engine"] == {"kind": "vulkan", "build": "b12300"} and svc.engine_build_number() == 12300
-        assert svc.engine_dir().name == "b12300-vulkan" and svc.engine_exe().read_bytes() == b"newer"
+        assert svc._cfg()["engine"] == {"kind": "vulkan", "build": "b13500"} and svc.engine_build_number() == 13500
+        assert svc.engine_dir().name == "b13500-vulkan" and svc.engine_exe().read_bytes() == b"newer"
         assert not old.exists(), "the build it replaced is removed"
 
     @WIN_ONLY
     async def test_a_download_that_does_not_match_its_published_checksum_is_refused_and_the_working_engine_is_kept(self, svc, tmp_path, monkeypatch, as_windows):
         old = _install_fake_engine(svc, tmp_path, "vulkan")
         z = _zip_with_server(b"newer")
-        rel = _release("b12300", [_asset("llama-b12300-bin-win-vulkan-x64.zip", z)])
+        rel = _release("b13500", [_asset("llama-b13500-bin-win-vulkan-x64.zip", z)])
         self._releases(svc, monkeypatch, [rel])
-        async with serve({"llama-b12300-bin-win-vulkan-x64.zip": b"Q" + z[1:]}) as (base, _):       # same size, other bytes
+        async with serve({"llama-b13500-bin-win-vulkan-x64.zip": b"Q" + z[1:]}) as (base, _):       # same size, other bytes
             monkeypatch.setattr(lm, "_RELEASE_URL", base + "/{name}")
             job = await svc.update_engine()
             await asyncio.wait_for(job.task, 30)
@@ -255,13 +305,47 @@ class TestUpdate:
         old = _install_fake_engine(svc, tmp_path, "vulkan")
         svc.servers["tiny-model"] = lm.Server("tiny-model")
         svc.servers["tiny-model"].state = "running"
-        new = old.parent / "b12300-vulkan"
+        new = old.parent / "b13500-vulkan"
         new.mkdir()
         svc._prune_old_engines(new)
         assert old.is_dir()
         svc.servers["tiny-model"].state = "stopped"
         svc._prune_old_engines(new)
         assert not old.exists() and new.is_dir()
+
+    @pytest.mark.parametrize("who", ["decisions", "benchmark", "chat model"])
+    async def test_a_build_something_runs_from_is_kept_and_removed_later(self, svc, tmp_path, monkeypatch, who):
+        old = _install_fake_engine(svc, tmp_path, "vulkan")
+        spare, new = old.parent / "b100-cpu", old.parent / "b13500-vulkan"
+        spare.mkdir()
+        new.mkdir()
+        exe = str(old / "llama-server.exe")
+        alive = types.SimpleNamespace(poll=lambda: None, returncode=None)
+        decision = types.SimpleNamespace(proc=alive if who == "decisions" else None, last_command=[exe])
+        launcher = types.SimpleNamespace(_last=types.SimpleNamespace(exe=exe, proc=alive) if who == "benchmark" else None)
+        svc.engine_runners.append(lambda: lm.other_engine_programs(decision, launcher, None))
+        if who == "chat model":
+            server = svc.servers["tiny-model"] = lm.Server("tiny-model")
+            server.state, server.cmd = "running", [exe]
+        waits = []
+        monkeypatch.setattr(svc, "_tidy_later", lambda: waits.append(1))
+        svc._update(engine={"kind": "vulkan", "build": "b13500"})
+        svc._prune_old_engines(new)
+        assert old.is_dir() and not spare.exists(), "only the one in use stays"
+        assert waits == [1] and svc._cfg()["engine_tidy"] is True
+        decision.proc, launcher._last = None, None
+        svc.servers.clear()
+        svc._tidy_now()
+        assert not old.exists() and new.is_dir() and "engine_tidy" not in svc._cfg() and waits == [1]
+
+    async def test_a_tidy_up_still_waiting_is_taken_up_again_after_a_restart(self, svc, tmp_path, monkeypatch):
+        waits = []
+        monkeypatch.setattr(lm.LocalModels, "_tidy_later", lambda self: waits.append(1))
+        lm.LocalModels(svc._load_cfg, svc._save_cfg, svc.log, str(tmp_path / "again.json"))
+        assert waits == []
+        svc._update(engine_tidy=True)
+        lm.LocalModels(svc._load_cfg, svc._save_cfg, svc.log, str(tmp_path / "again.json"))
+        assert waits == [1]
 
 
 # ------------------------------------------------------------------------------------------
@@ -317,18 +401,18 @@ class TestFallbackToVulkan:
         started = []
         self._builder(svc, started)
         z = await self._setup(svc, tmp_path, monkeypatch, "rocm")
-        svc._update(engine={"kind": "rocm", "build": "b12300"})
-        (svc.folder / "engine" / f"{lm.LLAMA_CPP_BUILD}-rocm").rename(svc.folder / "engine" / "b12300-rocm")
-        rel = _release("b12300", [_asset("llama-b12300-bin-win-vulkan-x64.zip", z)])
+        svc._update(engine={"kind": "rocm", "build": "b13500"})
+        (svc.folder / "engine" / f"{lm.LLAMA_CPP_BUILD}-rocm").rename(svc.folder / "engine" / "b13500-rocm")
+        rel = _release("b13500", [_asset("llama-b13500-bin-win-vulkan-x64.zip", z)])
 
         async def fake(force=False):
             return [STUB, rel]
         monkeypatch.setattr(svc, "_releases", fake)
-        async with serve({"llama-b12300-bin-win-vulkan-x64.zip": z}) as (base, _):
+        async with serve({"llama-b13500-bin-win-vulkan-x64.zip": z}) as (base, _):
             monkeypatch.setattr(lm, "_RELEASE_URL", base + "/{name}")
             s = await svc.start("tiny-model")
             await asyncio.wait_for(s.ready.wait(), 60)
-        assert s.state == "running" and svc._cfg()["engine"] == {"kind": "vulkan", "build": "b12300"}
+        assert s.state == "running" and svc._cfg()["engine"] == {"kind": "vulkan", "build": "b13500"}
         await svc.stop("tiny-model")
 
     async def test_when_vulkan_cannot_be_fetched_the_model_fails_with_the_engines_own_reason(self, svc, tmp_path, monkeypatch, as_windows):
@@ -369,16 +453,16 @@ class TestCourier:
         _install_fake_engine(svc, tmp_path, "vulkan")
 
         async def fake(force=False):
-            return [STUB, _release("b12300", _win_assets("b12300"))]
+            return [STUB, _release("b13500", _win_assets("b13500"))]
         monkeypatch.setattr(svc, "_releases", fake)
         info = await self._adapter(svc).engine_info()
         assert info["kind"] == "vulkan" and info["build"] == lm.LLAMA_CPP_BUILD
-        assert info["update"] == {"available": True, "build": "b12300", "sizeBytes": 10}
+        assert info["update"] == {"available": True, "build": "b13500", "sizeBytes": 10}
         assert [o["kind"] for o in info["options"]] == ["rocm"]
 
     async def test_use_refuses_a_version_the_card_is_not_offered(self, svc, tmp_path, monkeypatch, as_windows):
         import courier_adapters as ca
-        svc._gpu_detector = lambda: lm.GpuInfo("RTX 4090", 24576, "nvidia", cuda=(13, 4))
+        svc._gpu_detector = lambda: lm.GpuInfo("RTX 4090", 24576, "nvidia", cuda=(13, 5))
         _install_fake_engine(svc, tmp_path, "vulkan")
         with pytest.raises(ca.AdapterError) as e:
             await self._adapter(svc).engine_use("rocm")

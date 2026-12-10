@@ -72,7 +72,7 @@ function flService(name) {          // the service's own card on the Providers t
   const win = ['hour', 'today', '7d'].indexOf(flRange) >= 0 ? flRange : '7d';
   if (typeof pvFailSet === 'function') pvFailSet({ ids: ids, window: win, name: name }, { provider: p.id });
   showMainTab('setup');
-  if (typeof selectProvider === 'function') selectProvider(p.id);
+  if (typeof selectProvider === 'function') selectProvider(p.id, { from: 'speeds' });
 }
 function flBack() { showMainTab('overview'); }
 function flDraw() {

@@ -89,6 +89,19 @@ def request_event(rec: Any) -> dict:
             "handover": scrub(handover), "ai": scrub(ai), "answered": bool(handover) and not failed, "failed": failed, "detail": scrub(" · ".join(b for b in bits if b))}
 
 
+def voice_event(said_by: str, first: str, why: str, seconds: float, waited: Optional[float], error: str, ident: str) -> dict:
+    """One spoken line in the same row shape as a request: which place said it and, when a backup did, why the earlier one did not. Never the words."""
+    bits = []
+    if waited is not None and waited >= 0.05:
+        bits.append(f"waited {_s(waited)} in line")
+    bits.append(_s(seconds))
+    if error:
+        bits.append("Request failed: " + str(error).replace(" · ", ": ", 1).replace("`", ""))
+    handover = f"{first} {why[:1].lower() + why[1:]} → " if why else ""
+    return {"k": "req", "id": ident, "t": time.strftime("%H:%M:%S"), "job": "Voice", "jobKey": "voice", "guess": False, "handover": scrub(handover), "ai": scrub(said_by),
+            "answered": bool(handover) and not error, "failed": bool(error), "detail": scrub(" · ".join(bits))}
+
+
 class Feed:
     def __init__(self) -> None:
         self.tail: collections.deque = collections.deque(maxlen=TAIL_LINES)
@@ -101,6 +114,10 @@ class Feed:
             ev = request_event(rec)
         except Exception:                                    # the view is a convenience: never a reason to hurt a request
             return
+        self.add(ev)
+
+    def add(self, ev: dict) -> None:
+        """A line already in the row's shape."""
         self.tail.append(ev)
         self._fan_out(ev)
 

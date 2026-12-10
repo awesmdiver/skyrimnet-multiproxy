@@ -89,12 +89,12 @@ def quick_switch_name(key) -> str:
     k = str(key or "").strip()
     if not JOB_KEY.match(k):
         return RESERVED_MODEL
-    s = task_slug(label(k)) or task_slug(k)
+    s = task_slug(real_label(k)) or task_slug(k)
     if not s:
         return RESERVED_MODEL
     # Since underscores became hyphens (#818) a mod's raw key can come out as another task's name: a mod's `ai_assistant` and SkyrimNet's AI Assistant would both be
     # `multiproxy/ai-assistant`, and one of the two could never be picked. That task keeps its own key as its name (`multiproxy/ai_assistant`), which job_from_name reads first.
-    if any(o != k and task_slug(label(o)) == s for o in dict.fromkeys(list(JOB_ORDER) + list(job_names.NAMES.known_keys()))):
+    if any(o != k and task_slug(real_label(o)) == s for o in dict.fromkeys(list(JOB_ORDER) + list(job_names.NAMES.known_keys()))):
         return QS_PREFIX + k
     return QS_PREFIX + s
 
@@ -185,10 +185,17 @@ def clean_custom(raw) -> list:
 
 
 def label(key: str) -> str:
-    """The name SkyrimNet shows for this job (a job another mod adds: its raw name, as SkyrimNet shows it); a custom route's own name."""
+    """The name a page shows for this job (SkyrimNet's own; a job another mod adds: a readable form of its raw name); a custom route's own name."""
     if is_custom(key):
         return custom_name_of(key)
     return "Other" if key == OTHER else job_names.NAMES.name(key)
+
+
+def real_label(key: str) -> str:
+    """The same, with a mod's job under its raw name: what model names are made from and matched against."""
+    if is_custom(key) or key == OTHER:
+        return label(key)
+    return job_names.NAMES.real_name(key)
 
 
 def about(key: str) -> str:
@@ -257,10 +264,10 @@ def _builtin_from_name(m: str, prefix: str, known=()) -> Optional[str]:
     if exact:
         return exact
     slug = task_slug(rest)
-    return next((key for key in keys if name == label(key).lower().replace(" ", "_")), None) or (
-        next((key for key in keys if task_slug(label(key)) == slug), None) or          # the task's own name: `multiproxy/character-profiles`
+    return next((key for key in keys if name == real_label(key).lower().replace(" ", "_")), None) or (
+        next((key for key in keys if task_slug(real_label(key)) == slug), None) or          # the task's own name: `multiproxy/character-profiles`
         next((key for key in keys if task_slug(key) == slug), None) or          # one made while SkyrimNet showed a mod's task under its raw key
-        next((key for key in keys if glued(label(key)) == glued(rest) or glued(key) == glued(rest)), None) if slug else None)          # the first form, underscores dropped (`narrativeenginedirector`)
+        next((key for key in keys if glued(real_label(key)) == glued(rest) or glued(key) == glued(rest)), None) if slug else None)          # the first form, underscores dropped (`narrativeenginedirector`)
 
 
 # ---- what SkyrimNet's own settings say about each job ---------------------------------------------------------------------------------------------------------

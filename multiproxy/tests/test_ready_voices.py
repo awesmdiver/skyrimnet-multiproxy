@@ -169,7 +169,7 @@ def test_a_stand_in_crowd_of_25_lists_all_25_with_18_not_heard_yet(tmp_path):
     assert set(r.wanted()) == {f"v{i}" for i in range(7)}, "only voices it knows are readied"
     # a voice SkyrimNet's answer names is used for someone who hasn't spoken
     body = crowd(2)
-    body["actors"][0]["voiceType"] = "MaleNord"
+    body["actors"][0]["voiceID"] = "MaleNord"          # (SkyrimNet's real field name, 2026-12-05)
     r2, *_ = make(tmp_path / "other", dash=Dash(body))
     r2.poll()
     assert [a["voice"] for a in r2.around] == ["malenord", None]
@@ -297,7 +297,7 @@ def test_the_engine_side_saves_a_copy_after_getting_a_voice_ready(tmp_path):
     class Eng:
         location = "this"
 
-    svc = type("S", (), {"prep": Prep(), "engine": Eng(), "queue": type("Q", (), {"idle": True})()})()
+    svc = type("S", (), {"prep": Prep(), "engine": Eng(), "queue": type("Q", (), {"idle": True, "last_real_end": None})(), "replaced_listeners": []})()
     copies = rv.PreparedCopies(lambda: str(tmp_path / "ready-voices"))
     side = voice_service.ReadySide(svc, copies)
     assert run(side.prepare("femalenord")) is True
@@ -477,3 +477,146 @@ def test_someone_who_stops_following_drops_off_and_an_unpinned_one_stays_off(tmp
 def test_the_card_says_following_you_for_someone_following_you():
     h = _card(dict(BASE, pinned=[{"name": "Brelyna", "why": "following", "voice": "vp_11_allison_en_us", "lines": 3}]))
     assert ">Following you<" in h and "Brelyna won't be pinned automatically again" in h
+
+
+# ---- background only: voices are readied while the card is quiet (5.1) ----
+import background_gate as bg
+
+
+class _Clock:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def _gated(tmp_path, card, last_end=None, logs=None, pinned=True):
+    clock = _Clock()
+    gate = bg.BackgroundGate(lambda: card["v"], lambda: last_end["v"] if last_end else None, clock=clock, log=(logs.append if logs is not None else (lambda m: None)))
+    side = Side()
+    r, store, _b, _d = make(tmp_path, side, None if pinned else Dash(crowd(1)))
+    r.gate = gate
+    who = "Serana" if pinned else "Npc0"          # (only someone unpinned waits for a card that is busy or can't be measured: 2026-12-09)
+    if pinned:
+        store.pin(who)
+    store.note_voice(who, "dlc1seranavoice")
+    return r, side, clock, gate
+
+
+def test_a_busy_card_waits_and_an_idle_card_goes(tmp_path):
+    card = {"v": {"busy": 85, "free_mb": 8000}}
+    logs = []
+    r, side, clock, _g = _gated(tmp_path, card, logs=logs, pinned=False)
+    assert run(r.step()) is None and side.made == []
+    card["v"] = {"busy": 5, "free_mb": 8000}
+    assert run(r.step()) is None                              # still inside the 5 s look-back: the busy moment counts
+    clock.t += bg.LOG_EVERY + 1                         # (past the look-back, and past the once-a-minute log limit)
+    assert run(r.step()) == "dlc1seranavoice"
+    assert len(logs) == 2 and "waiting" in logs[0] and "carries on" in logs[1]
+
+
+def test_little_free_memory_waits(tmp_path):
+    r, side, _c, _g = _gated(tmp_path, {"v": {"busy": 1, "free_mb": 500}})
+    assert run(r.step()) is None and side.made == []
+
+
+def test_a_card_that_cannot_be_measured_goes_slow(tmp_path):
+    r, side, clock, gate = _gated(tmp_path, {"v": None}, pinned=False)
+    side.slots_n = 16
+    r.dashboard_fn = lambda: sd.Dashboard(transport=Dash(crowd(2)))
+    r.store.note_voice("Npc1", "femaleeventoned")
+    assert run(r.step()) is not None                          # the first goes
+    assert run(r.step()) is None                              # the next waits 15 s
+    clock.t += bg.SLOW_SECONDS + 1
+    assert run(r.step()) is not None and len(side.made) == 2
+
+
+def test_a_short_gap_after_a_real_line(tmp_path):
+    end = {"v": None}
+    r, side, clock, _g = _gated(tmp_path, {"v": {"busy": 1, "free_mb": 8000}}, last_end=end)
+    end["v"] = clock.t - 1
+    assert run(r.step()) is None and side.made == []
+    clock.t += bg.AFTER_LINE_SECONDS
+    assert run(r.step()) == "dlc1seranavoice"
+
+
+def test_a_courier_device_with_no_card_report_goes_slow_and_a_report_is_read():
+    assert bg.card_from_report({}) is None and bg.card_from_report({"gpus": [{"name": "x"}]}) is None
+    assert bg.card_from_report({"gpus": [{"busy_percent": 70, "memory_used_mb": 7000, "memory_total_mb": 8000}]}) == {"busy": 70, "free_mb": 1000}
+    g = bg.BackgroundGate(lambda: bg.card_from_report({}), clock=_Clock())
+    assert g.wait_reason() is None
+    g.started()
+    assert g.wait_reason() == "slow"
+
+
+def test_the_local_card_reading():
+    assert bg.read_local_card(lambda cmd: "1000, 8000, 40\n2000, 8000, 90\n") == {"busy": 90.0, "free_mb": 6000.0}
+    assert bg.read_local_card(lambda cmd: None) is None
+    assert bg.read_local_card(lambda cmd: "[N/A], [N/A], [N/A]\n") is None
+
+
+# ---- 2026-12-07: Ranges opens a pop-up on the Voice tab, with the Settings section's own form ----
+POPUP = r"""
+const els = {}, saved = [], keys = [];
+const mkEl = () => ({ style: {}, innerHTML: '', handlers: {}, addEventListener(t, f) { this.handlers[t] = f; }, focus() { document.activeElement = this; }, contains(x) { return x.owner === this.id; } });
+global.document = { activeElement: null, getElementById: id => els[id] || null, createElement: () => mkEl(), addEventListener: (t, f) => keys.push(f),
+  body: { appendChild(b) { els[b.id] = b; } } };
+global.esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+let ranges = { close: 15, nearby: 30, area: 120 };
+global.fetchWithin = async () => ({ ok: true, json: async () => ({ ranges: ranges, defaults: { close: 15, nearby: 30, area: 120 } }) });
+global.lmPost = async (path, body) => { saved.push(body.ranges); ranges = body.ranges; return { ranges: ranges, defaults: { close: 15, nearby: 30, area: 120 } }; };
+"""
+POPUP_RUN = r"""
+(async () => {
+  const out = {};
+  rvState = { ranges: ranges, defaults: ranges };
+  els.rvSet = Object.assign(mkEl(), { id: 'rvSet', innerHTML: rvSetInner() });          // the Settings page's copy
+  const opening = rvOpenRanges();
+  const box = els.rvModalBox;
+  out.box = [box.className, box.style.display, box.innerHTML];
+  els.rvSetPop = Object.assign(mkEl(), { id: 'rvSetPop', innerHTML: 'as opened' });
+  await opening;
+  await rvLoad();
+  out.untouched = els.rvSetPop.innerHTML;                       // nothing changed: the refresh leaves the form alone
+  const field = { id: 'rvRngPop_nearby', owner: 'rvSetPop', blur() { document.activeElement = null; this.changed(); }, changed() { rvSaveRanges(); } };
+  document.activeElement = field;
+  rvTypeRange('nearby', '45');
+  await rvLoad();
+  out.typing = els.rvSetPop.innerHTML;                          // being typed in: never drawn again
+  out.otherSeesIt = els.rvSet.innerHTML.includes('value="45"');
+  keys.forEach(f => f({ key: 'Escape' }));                      // Esc: the number is saved, then the pop-up closes
+  await new Promise(r => setTimeout(r, 20));
+  out.closed = [box.style.display, box.innerHTML, saved];
+  rvOpenRanges();
+  out.again = box.innerHTML.includes('value="45"');
+  box.handlers.mousedown({ target: {} }); box.handlers.click({ target: box });
+  out.dragOut = box.style.display;                              // a drag from inside that ends outside does not close it
+  box.handlers.mousedown({ target: box }); box.handlers.click({ target: box });
+  out.outside = box.style.display;
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@needs_node
+def test_ranges_opens_a_pop_up_with_the_settings_form():
+    h = _card(BASE)
+    assert 'id="rvRangesBtn" onclick="rvOpenRanges()">Ranges ⚙<' in h and "openSettings" not in ready_voices_ui.JS
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(POPUP + ready_voices_ui.JS + POPUP_RUN)
+        path = f.name
+    try:
+        got = subprocess.run([NODE, path], capture_output=True, timeout=30)
+    finally:
+        os.unlink(path)
+    assert got.returncode == 0, got.stderr.decode("utf-8", "replace")
+    out = json.loads(got.stdout.decode("utf-8"))
+    cls, shown, html = out["box"]
+    assert cls == "op-modal" and shown == "flex" and 'class="vc-dialog rv-dialog" role="dialog"' in html
+    for words in ('<div class="nv-kick">Ready voices</div>', ">Ranges</h3>", ">Close</button>", ">Reaches<", ">Default<", "15 m · about one room", "higher numbers act like Whole area.",
+                  "Reset defaults", 'id="rvRngPop_close"', 'id="rvRngPop_nearby"', 'id="rvRngPop_area"', 'id="rvSetWarnPop"', 'id="rvResetPop"'):
+        assert words in html, words
+    assert 'id="rvRng_' not in html and 'id="rvSetWarn"' not in html and 'id="rvReset"' not in html, "no id is on the page twice"
+    assert out["untouched"] == "as opened" and out["typing"] == "as opened" and out["otherSeesIt"] is True
+    assert out["closed"] == ["none", "", [{"close": 15, "nearby": 45, "area": 120}]]
+    assert out["again"] is True and out["dragOut"] == "flex" and out["outside"] == "none"

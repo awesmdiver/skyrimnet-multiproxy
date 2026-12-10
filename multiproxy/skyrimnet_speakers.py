@@ -247,6 +247,18 @@ class SpeakerLog:
                 best, best_gap = name, gap
         return best
 
+    def recent_names(self, limit: int = 30) -> list:
+        """The names heard most recently (the mod's first, then the log's), newest first, each once whatever its case. In memory only: for the Voice tab's name suggestions."""
+        out, seen = [], set()
+        for row in list(reversed(self.mod_lines)) + list(reversed(self.lines)):
+            name = row[2]
+            if name and name.casefold() not in seen:
+                seen.add(name.casefold())
+                out.append(name)
+                if len(out) >= limit:
+                    break
+        return out
+
     def names_note(self) -> str:
         """Why the names are missing, when MultiProxy can tell: NOTE_NO_LOG (SkyrimNet's log can't be found), NOTE_LOGGING_OFF (game lines came in but the log has no
         "Generate for" line at all since a little before the oldest of the last few: SkyrimNet's Log Level is above debug), or "" (names are coming in, too few lines yet,

@@ -96,7 +96,7 @@ def test_a_missing_dashboard_falls_back_to_the_built_in_copy_and_the_status_says
     n.refresh(make_sn(tmp_path, dashboard=False), force=True)
     assert not n.from_files and n.status()["source"] == "builtin" and "built-in copy" in n.status()["text"]
     assert n.info("memory")["source"] == "builtin" and n.name("decisions") == "Decisions"
-    assert n.info("intel_story_dm") == {"name": "intel_story_dm", "about": job_names.NO_DESCRIPTION, "mod": None, "source": "raw", "puzzle": True}
+    assert n.info("intel_story_dm") == {"name": "Intel · Story DM", "about": job_names.NO_DESCRIPTION, "mod": None, "source": "raw", "puzzle": True}
     n.refresh(None, force=True)
     assert n.status()["source"] == "builtin", "SkyrimNet not linked at all"
     n.refresh(os.path.join(str(tmp_path), "nowhere"), force=True)
@@ -120,12 +120,12 @@ def test_a_dashboard_that_cannot_be_read_is_not_fatal(tmp_path, monkeypatch):
 
 # ---- jobs other mods add -------------------------------------------------------------------------------------------------------------------------------
 
-def test_a_mods_job_is_shown_by_its_raw_name_with_the_description_it_declared_and_which_mod(tmp_path):
+def test_a_mods_job_is_shown_by_its_readable_name_with_the_description_it_declared_and_which_mod(tmp_path):
     sn = make_sn(tmp_path, manifests={"config/plugins/IntelEngine/manifest.yaml": MANIFEST})
     n = job_names.JobNames()
     n.refresh(sn, force=True)
     i = n.info("intel_story_dm")
-    assert i["name"] == "intel_story_dm" and i["mod"] == "IntelEngine" and i["puzzle"] and i["source"] == "mod"
+    assert i["name"] == "Intel · Story DM" and i["mod"] == "IntelEngine" and i["puzzle"] and i["source"] == "mod"
     assert i["about"] == "Story Dungeon Master decisions — uses base OpenRouter config unless overridden below", "the mod's own words, whole"
     assert n.status()["mods"] == ["IntelEngine"]
 
@@ -197,8 +197,8 @@ def names(tmp_path, monkeypatch):
 
 
 def test_labels_join_with_and_using_the_mirrored_names(names):
-    assert routing.label("dialogue") == "Dialogue" and routing.label("narrative_engine_composer") == "narrative_engine_composer"
-    assert routing.label_of(("narrative_engine_composer", "narrative_engine_director")) == "narrative_engine_composer and narrative_engine_director"
+    assert routing.label("dialogue") == "Dialogue" and routing.label("narrative_engine_composer") == "Narrative Engine · Composer"
+    assert routing.label_of(("narrative_engine_composer", "narrative_engine_director")) == "Narrative Engine · Composer and Narrative Engine · Director"
     assert routing.label_of(("dialogue", "combat")) == "Dialogue and Combat" and routing.about("combat").startswith("Handles NPC dialogue")
 
 
@@ -224,10 +224,27 @@ def test_the_view_has_the_mirrored_names_the_mod_and_a_puzzle_mark_for_a_mod_job
     by = {j["key"]: j for j in v["jobs"]}
     assert by["dialogue"]["label"] == "Dialogue" and not by["dialogue"]["puzzle"] and by["dialogue"]["about"].startswith("Primary model")
     d = by["narrative_engine_director"]
-    assert d["label"] == "narrative_engine_director" and d["puzzle"] and d["mod"] == "NarrativeEngine" and d["about"] == "Directs."
+    assert d["label"] == "Narrative Engine · Director" and d["puzzle"] and d["mod"] == "NarrativeEngine" and d["about"] == "Directs."
     s = by["shiny_new_job"]
-    assert s["label"] == "shiny_new_job" and s["puzzle"] and s["mod"] is None and s["about"] == job_names.NO_DESCRIPTION, "a job declared nowhere"
+    assert s["label"] == "Shiny New Job" and s["puzzle"] and s["mod"] is None and s["about"] == job_names.NO_DESCRIPTION, "a job declared nowhere"
     assert v["status"]["names"]["source"] == "files"
+
+
+# ---- readable names ----
+
+def test_one_function_makes_a_mods_task_read_as_words():
+    expected = {"sever_assessments": "SEVER · Assessments", "rumour_quest": "Rumour · Quest", "narrative_engine_director": "Narrative Engine · Director",
+                "agencyengine_impulse": "Agency Engine · Impulse", "snrom_background": "SNROM · Background", "intel_story_dm": "Intel · Story DM",
+                "dialogue_scenario_writer": "Dialogue Scenario Writer", "label_assist": "Label Assist", "bioforge": "Bioforge", "custom.0000000a": "custom.0000000a"}
+    assert {k: job_names.readable(k) for k in expected} == expected
+
+
+def test_what_is_sent_keeps_the_real_name_and_the_pages_can_look_it_up(names):
+    n = job_names.NAMES
+    assert n.real_name("agencyengine_impulse") == "agencyengine_impulse" and n.real_name("dialogue") == "Dialogue"
+    assert routing.quick_switch_name("agencyengine_impulse") == "multiproxy/agencyengine-impulse", "not made from the readable words"
+    assert n.family("sever_banter") == {"id": "SEVER", "name": "SEVER"} and n.family("dialogue") is None and n.family("label_assist") is None
+    assert n.real_names(["dialogue", "agencyengine_impulse", "everything_else", "custom.0000000a"]) == {"Agency Engine · Impulse": "agencyengine_impulse"}
 
 
 # ---- history ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -235,7 +252,7 @@ def test_the_view_has_the_mirrored_names_the_mod_and_a_puzzle_mark_for_a_mod_job
 def test_history_stored_under_the_old_labels_is_shown_under_the_current_name(names):
     import multiproxy as m
     roles = json.dumps(["Companion Impulses", "Intel Story Dm", "Dialogue", "Memory"])
-    assert m._roles_of(roles) == ["agencyengine_impulse", "intel_story_dm", "Dialogue", "Memory"]
+    assert m._roles_of(roles) == ["Agency Engine · Impulse", "Intel · Story DM", "Dialogue", "Memory"]
     assert routing.current_role_label("Something Else") == "Something Else"
 
 
@@ -255,11 +272,11 @@ async def client(proxy_module, monkeypatch, tmp_path):
 async def test_the_endpoint_gives_the_mirrored_names(client):
     g = (await client.get("/config/routing")).json()
     by = {j["key"]: j for j in g["jobs"]}
-    assert by["intel_story_dm"]["label"] == "intel_story_dm" and by["intel_story_dm"]["mod"] == "IntelEngine" and by["dialogue"]["label"] == "Dialogue"
+    assert by["intel_story_dm"]["label"] == "Intel · Story DM" and by["intel_story_dm"]["mod"] == "IntelEngine" and by["dialogue"]["label"] == "Dialogue"
     assert g["status"]["names"]["source"] == "files"
     page = (await client.get("/")).text
     # what the panel now shows for a job (the job panel cleanup): one short row with the add-on's name in muted text, and the author's own description behind "What does it do?"
     assert by["intel_story_dm"]["about"] == "Story Dungeon Master decisions \u2014 uses base OpenRouter config unless overridden below", "the mod's own words reach the page, whole"
     assert by["dialogue"]["about"].startswith("Primary model") and by["dialogue"]["mod"] in (None, ""), "a SkyrimNet job has its own description and no add-on name"
     assert "function faAboutHtml(s)" in page and "esc((s.about.length > 1 ? '' : FA_FROM) + a.mod)" in page, "the add-on's name sits with the task on Task settings, in muted text"
-    assert "esc(a.about)" in page and "const FA_ABOUT = 'What does it do?'" in page and "fa.about[i] ?" in page, "its description is behind the toggle"
+    assert "esc(a.about)" in page and "const FA_ABOUT = 'What does this task do?'" in page and "fa.about[i] ?" in page, "its description is behind the toggle"

@@ -107,7 +107,7 @@ function rcCopy(btn, text) {
 function rcOpen(kind) {
   const t = kind === 'new' ? null : fmTask();
   if (kind !== 'new' && !rcIs(t)) return;
-  if (fm.draft) { fmAsk(() => rcOpen(kind)); return; }
+  if (fmPending()) { fmAsk(() => rcOpen(kind)); return; }
   rc = { kind: kind, key: t ? t.id : null, typed: '', name: '', problem: 'empty', start: '', busy: false, error: '', asked: 0 };
   rcDraw(true);
 }

@@ -15,6 +15,7 @@ import time
 from typing import Any, Callable, Optional
 
 import fine_tune
+import one_settings
 import readable_json
 import routing
 import routing_shapes
@@ -315,13 +316,13 @@ def restore_backup(config_path: str, settings_dir: str) -> bool:
     if not os.path.isfile(src):
         return False
     saved = _read_config(src).get("routing")           # (an older backup holding the whole file is read for its routing block only)
-    cfg = _read_config(config_path)
-    if saved is None:
-        cfg.pop("routing", None)
-    else:
-        cfg["routing"] = saved
-    with open(config_path + ".restoring", "w", encoding="utf-8") as f:
-        readable_json.dump(cfg, f)
-    os.replace(config_path + ".restoring", config_path)
+
+    def put_back(cfg):
+        if saved is None:
+            cfg.pop("routing", None)
+        else:
+            cfg["routing"] = saved
+
+    one_settings.update(config_path, put_back)
     os.remove(src)
     return True

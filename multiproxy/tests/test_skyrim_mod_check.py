@@ -84,8 +84,48 @@ def test_not_installed_is_unchanged_by_the_needed_version():
 def test_multiproxy_states_the_mod_it_needs_and_its_commit_and_uses_it_everywhere():
     import re
     src = (Path(smc.__file__).parent / "multiproxy.py").read_text(encoding="utf-8")
-    assert re.search(r'^MOD_NEEDED_VERSION = "5\.0\.0"$', src, re.M) and re.search(r'^MOD_NEEDED_COMMIT = "68b3dadf52eae1cf7e5faaabe30cd66ca37464b4"', src, re.M)
+    assert re.search(r'^MOD_NEEDED_VERSION = "5\.1\.0"$', src, re.M) and re.search(r'^MOD_NEEDED_COMMIT = "07f89ffb75908d6c518038f067eec41a95eaf290"', src, re.M)
     assert src.count("needed=MOD_NEEDED_VERSION") == 2 and "skyrim_mod_check.needs_update(PLUGIN_VERSION, MOD_NEEDED_VERSION)" in src          # the warning, the welcome step, Settings
+
+
+def _mod_repo_moved(tmp_path, changed: dict) -> tuple:
+    """A throwaway mod repo: a first commit (the recorded one), then a commit that writes `changed` ({path: text}) as origin/master. No network."""
+    import sys
+    sys.path.insert(0, str(Path(smc.__file__).parent / "installer"))
+    import build
+    r = tmp_path / "mod"
+    r.mkdir()
+    git = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q", "-b", "master")
+    for p in ("src/main.cpp", "CMakeLists.txt", "README.md", "multiproxy/proxy.py"):
+        (r / p).parent.mkdir(parents=True, exist_ok=True)
+        (r / p).write_text("1")
+    git("add", "-A")
+    git("commit", "-q", "-m", "one")
+    first = git("rev-parse", "HEAD")
+    for p, text in changed.items():
+        (r / p).parent.mkdir(parents=True, exist_ok=True)
+        (r / p).write_text(text)
+    git("add", "-A")
+    git("commit", "-q", "-m", "two")
+    git("update-ref", "refs/remotes/origin/master", git("rev-parse", "HEAD"))
+    return build, r, f'MOD_NEEDED_VERSION = "5.0.0"\nMOD_NEEDED_COMMIT = "{first}"\n', first
+
+
+def test_a_mod_repo_move_that_only_touches_its_readme_and_public_copy_passes_the_build(tmp_path, capsys):
+    """2026-12-05: ddf6e08 changed only multiproxy/, the README, release notes and a banner, and stopped every build from main."""
+    build, repo, src, first = _mod_repo_moved(tmp_path, {"README.md": "2", "RELEASE_NOTES.md": "2", "assets/banner.png": "2", "multiproxy/proxy.py": "2",
+                                                         "docs/x.md": "2", "multiproxy/new/y.py": "2"})
+    assert build.check_mod_needed(src, repo) == ("5.0.0", first)
+    assert "but only outside the mod's code (6 files" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", ["src/main.cpp", "CMakeLists.txt", "skse-project.json", "scripts/build.ps1"])
+def test_a_mod_code_change_still_stops_the_build(tmp_path, path):
+    build, repo, src, _ = _mod_repo_moved(tmp_path, {"README.md": "2", path: "2"})
+    with pytest.raises(build.BuildError) as e:
+        build.check_mod_needed(src, repo)
+    assert "Skyrim mod's code changed" in str(e.value)
 
 
 def test_the_welcome_step_counts_a_re_stamped_mod_as_current():

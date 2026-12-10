@@ -17,7 +17,7 @@ HTML = """    <div id="fmAdvanced" style="display:none">
       </div>
       <div id="faTasks" role="tabpanel" aria-labelledby="faTabTasks">
         <div class="fm-card">
-          <div class="fm-head"><span class="fm-grp"><span class="fm-ct">Task settings</span><span id="faPickSlot"></span></span><span class="lm-muted">Each service this task uses has its own settings.</span></div>
+          <div class="fm-head"><span class="fm-grp"><span class="fm-ct">Task settings</span><span id="faPickSlot"></span></span><button type="button" class="ghost" id="faReset" onclick="faResetAll()" disabled>Reset to defaults</button></div>
           <div class="fa-body" id="faBody"><div class="lm-muted">Checking your models…</div></div>
           <div id="faFoot"></div>
         </div>
@@ -44,6 +44,7 @@ CSS = r"""
   .fa-grid th:first-child { position:sticky; left:0; z-index:2; background:var(--panel); min-width:150px }          /* the setting's name stays in view when five columns scroll */
   .fa-grid tbody th { font-weight:500; color:var(--body) }
   .fa-grid tr.fa-hidden { display:none }
+  .fa-model { display:block; color:var(--muted); font-weight:400; font-size:0.8rem; max-width:16em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }          /* the column's model, one line, the full name on hover */
   .fa-cell { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap }
   .fa-cell input[type=text] { width:12.5em; max-width:100%; box-sizing:border-box; font-family:inherit; font-size:0.86rem }
   .fa-cell select { min-width:12.5em; font-family:inherit; font-size:0.86rem }
@@ -52,7 +53,7 @@ CSS = r"""
   .fa-no { color:var(--muted); padding-left:25px !important }
   .fa-bad { color:var(--err-text); font-size:0.76rem; margin:3px 0 0 15px }
   .fa-sub { margin:3px 0 0 15px; color:var(--muted); font-size:0.76rem }
-  .fa-morebtn { margin-top:10px }
+  .fa-fold { margin-top:10px; font-size:0.86rem }
   .fa-note { color:var(--muted); font-size:0.82rem; line-height:1.5; margin:10px 0 0 }
   .fa-old { margin:10px 0 0; font-size:0.86rem; color:var(--body) }
   .fa-two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start }
@@ -99,7 +100,7 @@ const FA_OLD = words => 'Saved settings still apply · Earlier saved settings st
 const FA_REMOVE_OLD = 'Remove these settings';
 const FA_OPEN_MAP = 'Open the Flow map';
 const FA_ELSEWHERE = (provider, tasks) => 'Sent to ' + provider + ', so not through MultiProxy: ' + tasks + '.';
-const FA_ABOUT = 'What does it do?', FA_HIDE = 'Hide', FA_FROM = 'from ';
+const FA_ABOUT = 'What does this task do?', FA_FROM = 'from ';
 const FA_CHOOSE = n => n ? 'Choose… (' + n + ' on)' : 'Choose…';
 const FA_POP_TITLE = service => 'Tested settings: ' + service;
 const FA_POP_FOR = (family, job) => 'For ' + family + ', task ' + job + '.';
@@ -126,7 +127,7 @@ const FA_UNDO = 'Undo';
 const FA_SECONDS = n => n < 90 ? n + ' s' : (Math.round(n / 6) / 10) + ' minutes';
 const FA_AGING = [3, 5, 10, 20, 30], FA_FAILS = [2, 3, 5, 10], FA_WITHINS = [30, 60, 120, 300], FA_RESTS = [60, 120, 300, 600];
 
-let fa = { more: false, typed: {}, bad: {}, about: {}, pop: null, force: false, undo: { full: [], failing: [] }, err: { full: '', failing: '' }, pinned: {}, saving: false, drag: null, limitDraft: {}, focus: null };
+let fa = { aboutKeys: {}, typed: {}, bad: {}, about: {}, pop: null, force: false, undo: { full: [], failing: [] }, err: { full: '', failing: '' }, pinned: {}, saving: false, drag: null, limitDraft: {}, focus: null };
 
 // What a box or list calls when it changes: the change is made one beat later, once the keyboard has moved on (Tab fires the change first), so the redraw keeps the focus.
 function faOn(name, ...args) { setTimeout(() => FA_CHANGES[name](...args), 0); }
@@ -222,11 +223,12 @@ function faTestedOn(col, v) { return col.tested ? col.tested.rows.filter(r => r.
 function faGridHtml(t, s, how) {
   const cols = s.columns;
   let h = '<div class="fa-scroll" id="faScroll" tabindex="0" role="group" aria-label="Task settings"><table class="fa-grid"><thead><tr><th scope="col"></th>' +
-    cols.map(c => '<th scope="col"><b>' + esc(c.label) + '</b><small>' + esc(faPositions(how, c.positions)) + '</small></th>').join('') + '</tr></thead><tbody>';
-  const row = (title, sub, cells, more, changed) => '<tr' + (more && !fa.more && !changed ? ' class="fa-hidden"' : '') + '><th scope="row">' + esc(title) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</th>' + cells + '</tr>';
+    cols.map(c => { const names = (c.models || []).join(', '); return '<th scope="col"><b>' + esc(c.label) + '</b><small>' + esc(faPositions(how, c.positions)) + '</small>' + (names ? '<span class="fa-model" title="' + esc(names) + '">' + esc(names) + '</span>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>';
+  const row = (title, sub, cells, more, changed) => '<tr' + (more && !mpFoldOpen('fa-more') && !changed ? ' class="fa-hidden"' : '') + '><th scope="row">' + esc(title) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</th>' + cells + '</tr>';
   let hidden = false;
   for (const spec of (fm.data.fields || [])) {
     const name = spec.name, more = !FA_THREE.includes(name);
+    if (!cols.some(c => c.fields.includes(name))) continue;          // no column has anything to change: no row
     const changed = cols.some(c => c.fields.includes(name) && (name in faValues(t, c) || fa.bad[c.service + ' ' + name]));
     if (more && !changed) hidden = true;
     const sent = name in s.sent ? FA_SENDS(name === 'max_tokens' ? s.sent[name] + ' tokens' : String(s.sent[name])) : '';
@@ -253,16 +255,35 @@ function faGridHtml(t, s, how) {
     }).join(''), true, changed);
   }
   h += '</tbody></table></div>';
-  if (hidden || fa.more) h += '<button type="button" class="ghost fa-morebtn" data-fk="more" aria-expanded="' + !!fa.more + '" onclick="faMore()">' + (fa.more ? '▾ ' : '▸ ') + esc(FA_MORE) + '</button>';
+  if (hidden) h += faFold('more', mpFoldOpen('fa-more'), 'faMore()', esc(FA_MORE), '');
   return h;
 }
 function faKeepDot(d) { return d === 'on' ? 'green' : d === 'warn' ? 'amber' : d === 'err' || d === 'bad' ? 'red' : ''; }
-function faMore() { fa.more = !fa.more; fa.force = true; fmRender(); }
-function faAbout(i) { fa.about[i] = !fa.about[i]; fa.force = true; fmRender(); }
+// A plain fold (the Decisions tab's dc-fold look). The page keeps whether it is open, so a redraw never shuts it.
+function faFold(key, open, call, title, inside) {
+  return '<details class="dc-fold fa-fold"' + (open ? ' open' : '') + '><summary data-fk="' + key + '" onclick="event.preventDefault();' + call + '">' + title + '</summary>' + inside + '</details>';
+}
+// Reset to defaults: every changed setting of the task on screen is emptied, as an unsaved change (Save or Undo, as ever).
+function faCanReset() { const t = faEntry(); return !!t && !fm.saving && (faInvalid() || faColumns().some(c => Object.keys(faValues(t, c)).length > 0)); }
+function faResetAll() {
+  const t = faEntry();
+  if (!t || !faCanReset()) return;
+  const cols = faColumns();
+  faForget();
+  return fmChange(t, d => {
+    const all = Object.assign({}, d.settings || {});
+    for (const col of cols) { if (faSame({}, col.values)) delete all[col.service]; else all[col.service] = {}; }
+    d.settings = all;
+  });
+}
+function faResetDraw() { const b = document.getElementById('faReset'); if (b) b.disabled = !faCanReset(); }
+function faMore() { mpFoldSet('fa-more', !mpFoldOpen('fa-more')); fa.force = true; fmRender(); }
+function faAbout(i) { mpFoldSet(fa.aboutKeys[i], !fa.about[i]); fa.force = true; fmRender(); }
 function faAboutHtml(s) {
-  return s.about.map((a, i) => '<div class="fa-note">' + (s.about.length > 1 ? '<b>' + esc(a.label) + '</b> ' : '') + (a.mod ? esc((s.about.length > 1 ? '' : FA_FROM) + a.mod) + ' ' : '') +
-    '<a class="lm-link" role="button" tabindex="0" data-fk="about' + i + '" aria-expanded="' + !!fa.about[i] + '" onclick="faAbout(' + i + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();faAbout(' + i + ');}">' + esc(fa.about[i] ? FA_HIDE : FA_ABOUT) + '</a>' +
-    (fa.about[i] ? '<div>' + esc(a.about) + '</div>' : '') + '</div>').join('');
+  s.about.forEach((a, i) => { fa.aboutKeys[i] = 'fa-about:' + a.label; fa.about[i] = mpFoldOpen(fa.aboutKeys[i]); });          // (remembered per service)
+  return s.about.map((a, i) => faFold('about' + i, fa.about[i], 'faAbout(' + i + ')',
+    (s.about.length > 1 ? '<b>' + esc(a.label) + '</b> ' : '') + esc(FA_ABOUT) + (a.mod ? ' <span class="lm-muted">' + esc((s.about.length > 1 ? '' : FA_FROM) + a.mod) + '</span>' : ''),
+    fa.about[i] ? '<div class="fa-note">' + esc(a.about) + '</div>' : '')).join('');
 }
 function faBodyHtml(t, drawn, s) {
   let h = '';
@@ -286,6 +307,7 @@ function faTyping() {
 }
 function faTasksRender() {
   fmPickerPlace();
+  faResetDraw();
   if (!fm.data) { if (fm.failed) fmSet('faBody', fmErrLine(FM_LOAD_FAILED)); return; }
   const t = faEntry();
   if (!t) return;
@@ -302,8 +324,8 @@ function faTasksRender() {
 }
 function faFootHtml(t, drawn) {
   let h = '';
-  if (fmDraftFor(t) || faInvalid()) h += fmUnsavedHtml(t, !drawn.flow.length, faInvalid());
-  if (fm.error) h += '<div class="fm-err lm-warn" role="alert">' + mpWarnBody(fm.error) + '</div>';
+  const err = fm.error ? '<div class="fm-err lm-warn" role="alert">' + mpWarnBody(fm.error) + '</div>' : '';
+  h += fmDraftFor(t) || faInvalid() ? fmStickHtml(fmUnsavedHtml(t, !drawn.flow.length, faInvalid()) + err) : err;
   if (fm.note) h += '<div class="fm-err lm-warn" role="status">' + mpWarnBody(fm.note) + '</div>';
   const step = fm.data && fm.data.undo;
   if (step && step.kind === 'settings-removed') h += '<div class="fm-unsaved"><span>' + esc(FM_DONE[step.kind](step.names)) + '</span><button type="button" class="ghost" data-fk="oldundo" onclick="fmStepUndo()">' + esc(FA_UNDO) + '</button></div>';

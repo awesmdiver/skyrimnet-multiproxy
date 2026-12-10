@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 import aiohttp
 
+import courier_events
 import other_pcs
 
 
@@ -77,7 +78,18 @@ class CourierClient:
         self._got_report = False
 
     def _headers(self) -> dict:
-        return {"Authorization": f"Bearer {self.code}", "X-Courier-Client": self.name}
+        h = {"Authorization": f"Bearer {self.code}", "X-Courier-Client": self.name}
+        asked = courier_events.ASKED.get()          # (why the main device is asking, when it is not a button press: the Courier log says it)
+        if asked in courier_events.WHO:
+            h[courier_events.ASKED_HEADER] = asked
+        return h
+
+    async def events_note(self, thing: str, reason: str) -> None:
+        """Tell the device why it was not started by itself (it writes it in its own log). An older Courier has no such route: ignored."""
+        try:
+            await self._call("POST", "/courier/v1/events/note", {"thing": thing, "reason": reason}, timeout=5)
+        except Exception:
+            pass
 
     async def _call(self, method: str, path: str, body: Optional[dict] = None, timeout: float = 15) -> Any:
         try:
@@ -185,6 +197,18 @@ class CourierClient:
                     async for chunk in r.content.iter_chunked(64 * 1024):
                         f.write(chunk)
                 return {k: r.headers[k] for k in ("X-AudioCPP-Wall-Ms", "X-AudioCPP-Audio-Duration-Ms", "X-AudioCPP-RTF") if k in r.headers}
+
+    async def voice_design(self, body: dict, timeout: float = 100) -> bytes:
+        """A new voice made from a written description on that device: the clip. A Courier too old to know the request answers a plain 404 with no error body
+        (`CourierTooOld`); other refusals come back as the plain voice errors. Giving up on this call closes the connection, which ends the design there."""
+        async with _session(aiohttp.ClientTimeout(total=timeout, sock_connect=5)) as s:
+            async with s.post(self.base + "/courier/v1/voice/design", json=body, headers=self._headers(), allow_redirects=False) as r:
+                _no_redirect(r)
+                if r.status == 404:
+                    raise CourierTooOld()
+                if r.status != 200:
+                    await self._voice_refusal(r)
+                return await r.read()
 
     async def voice_sample(self, body: dict, timeout: float = 90) -> tuple:
         """One Hear emotions sample made on that device: (the sound, the timing headers). A Courier too old to know the request answers a plain 404 with no error body: that

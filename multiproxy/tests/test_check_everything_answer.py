@@ -11,6 +11,7 @@ import tempfile
 
 import pytest
 
+import fix_it
 import overview_ui
 from tests.test_fix_it import NODE
 from tests.test_overview import ESC, HARNESS
@@ -131,3 +132,14 @@ console.log(JSON.stringify({ clean, warned, okAt, after, preset, repeated, row, 
     assert o["repeated"] == "" and "ov-okmark" not in o["row"], "already on the status box: no list and no all-clear (the warning above is the answer)"
     assert "Mod not installed" not in o["other"] and "Model engine too old" in o["other"] and 'onclick="ovCheckAct(1)"' in o["other"], "another problem still lists, its button pointing at its own answer"
     assert "Mod not installed" in o["cleared"] and "mp-modopen" in o["cleared"], "not on the status box (any more): listed, with its own Open button"
+
+
+def test_the_button_says_what_it_checks_on_hover_and_keyboard_focus():
+    o = run("const idle = ovCheckButton(false); ovCheck.busy = true; const busy = ovCheckButton(false);\nconsole.log(JSON.stringify({ idle, busy, tip: OV_CHECK_TIP }));")
+    assert o["tip"] == "\n".join(fix_it.HOVER)
+    for html in (o["idle"], o["busy"]):
+        assert '<b>Checks for:</b><ul><li>Skyrim mod, preset, and voice setup</li>' in html and 'aria-description="Checks for:' in html
+        assert html.count("<li>") == len(fix_it.HOVER) - 1 and "Skyrim closed" not in html
+    css = overview_ui.CSS
+    assert ".ov-hint:hover .ov-tip, .ov-hint:has(:focus-visible) .ov-tip { display:block }" in css
+    assert [c.key for c in fix_it.REGISTRY] == ["status", "ports", "pcs", "engine", "claude"], "a new check: add it to fix_it.HOVER too"

@@ -55,9 +55,10 @@ def test_picks_follow_the_fit_check(gb, game, chat, decision):
     assert sm.pick_chat(c, game) != "gemma-4-31b"
 
 
-def test_the_31b_is_listed_but_the_catalog_gained_nothing():
+def test_set_me_up_offers_the_stock_models_only():
     assert "gemma-4-31b" in sm.CHAT_CANDIDATES
-    assert [m["id"] for m in lm.CATALOG] == ["gemma-4-e2b", "gemma-4-e4b", "gemma-4-12b", "gemma-4-26b-a4b", "gemma-4-31b"]
+    stock = [m["id"] for m in lm.CATALOG if "base" not in m]          # (the roleplay tunes, #965, are for the Local device list)
+    assert list(reversed(sm.CHAT_CANDIDATES)) == stock
 
 
 def test_the_game_leaves_less_room_by_the_named_amounts():
@@ -92,7 +93,7 @@ def test_a_model_without_facts_is_never_picked(monkeypatch):
 def test_every_catalog_chat_model_is_listed_with_a_verdict():
     for gb, game, verdicts in [(32, True, ["little", "little", "room", "room", "room"]), (32, False, ["room"] * 5), (24, True, ["no", "no", "room", "room", "room"]), (8, False, ["no", "no", "no", "little", "room"])]:
         opts = sm.chat_options(card(gb), game)
-        assert [o["id"] for o in opts] == [m["id"] for m in reversed(lm.CATALOG)]
+        assert [o["id"] for o in opts] == list(sm.CHAT_CANDIDATES)
         assert [o["verdict"] for o in opts] == verdicts
         assert all(o["bytes"] == lm.model_total_bytes(lm.CATALOG_BY_ID[o["id"]]["files"]) for o in opts)
 
@@ -238,6 +239,9 @@ class FakeLocal:
 
     def download_model(self, mid):
         return self._start(f"model:{mid}", 7000)
+
+    def mark_started(self, mid):
+        self.marked = mid
 
     async def cancel(self, key):
         self.cancelled.append(key)
@@ -419,7 +423,7 @@ async def test_the_real_model_download_is_what_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(sm, "estimate_for", lambda mid, c, g: SimpleNamespace(total_mb=100))
     store = Store()
     log = SimpleNamespace(warning=lambda *a, **k: None, exception=lambda *a, **k: None, info=lambda *a, **k: None, error=lambda *a, **k: None)
-    local = lm.LocalModels(store.load, store.save, log, str(tmp_path / "pids.json"), gpu_detector=lambda: lm.GpuInfo("Test GPU", 24576, "nvidia", cuda=(13, 4)))
+    local = lm.LocalModels(store.load, store.save, log, str(tmp_path / "pids.json"), gpu_detector=lambda: lm.GpuInfo("Test GPU", 24576, "nvidia", cuda=(13, 5)))
     local.set_folder(str(tmp_path / "models"))
     eng = local.folder / "engine" / f"{lm.LLAMA_CPP_BUILD}-cuda-13.4"
     eng.mkdir(parents=True)
@@ -443,7 +447,7 @@ async def test_the_real_model_download_is_what_runs(tmp_path, monkeypatch):
 # ---- looking at this PC ---------------------------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_read_facts_uses_the_players_card_and_never_a_folder_it_was_not_given(tmp_path):
-    gpu = lm.GpuInfo("Chosen card", 24576, "nvidia", cuda=(13, 4))
+    gpu = lm.GpuInfo("Chosen card", 24576, "nvidia", cuda=(13, 5))
 
     class L:
         folder = None

@@ -9,16 +9,18 @@ in `config.json` under `local_engine_settings`, one record per device:
 
   * `settings`: `layers` (auto | all | none | a number), `fitTargetMb` (auto | a number: the graphics memory to keep free for the game), `ctx` (the total
     memory for conversations, in tokens), `parallel` (requests at the same time), `flashAttn` (auto | on | off), `cacheType` (f16 | q8_0 | q4_0, the same for
-    both halves of the cache), `extraArgs` (the player's own flags, as separate arguments; this is also where batch sizes and cache reuse live, because
+    both halves of the cache), `loadMode` (auto | off: "Keep system memory free"; Automatic adds `-lm none` for a model going fully onto the card, local_engine_flags.wants_load_none),
+    `extraArgs` (the player's own flags, as separate arguments; this is also where batch sizes and cache reuse live, because
     the screens do not show them), `preset` (which preset the values came from; `custom` once they differ from every preset).
-  * `models`: a model only overrides `ctx` and `parallel`. They are keyed by model id and live here, never in the model's folder (replacing the model file
+  * `models`: a model only overrides `ctx`, `parallel` and `loadMode`. They are keyed by model id and live here, never in the model's folder (replacing the model file
     must not lose them).
   * `build`: the engine build the settings were last checked against (`LLAMA_CPP_BUILD`). When the pinned build changes, `revalidate` checks everything
     again, resets whatever is no longer valid to its default and keeps the list of what it reset in `reset` for the screen to show.
   * `hash`: a short fingerprint of the record, so a device that is sent its settings can say whether it has the current ones.
 
-A device that never saved anything gets `DEFAULT_SETTINGS`, which are exactly what MultiProxy has always started a chat model with (32,768 tokens in total,
-two requests at a time, every layer on the card): nothing changes for anyone until they choose a preset or change a value. MultiProxy 4.0 is not released,
+A device that never saved anything gets `DEFAULT_SETTINGS`: 65,536 tokens in total, two requests at a time (32,768 each, room for a busy tavern, 2026-12-05; it was
+32,768 in total before), every layer on the card. A model whose memory estimate says 65,536 doesn't fit the card starts with the old 32,768 instead, silently
+(`EngineSettingsStore.effective`, `FALLBACK_CTX`). Nothing a player saved is ever changed. MultiProxy 4.0 is not released,
 so there is nothing older to migrate.
 
 Also here: the presets by graphics card size (`presets_for`), the default for "memory to keep free" (`resolve_fit_target_mb`), and the recorder of the
@@ -39,15 +41,17 @@ DEVICE_LOCAL = "local"
 CONFIG_KEY = "local_engine_settings"
 PEAKS_KEY = "local_prompt_peaks"
 
-DEFAULT_CTX = 32768
+DEFAULT_CTX = 65536                  # 32K a request over 2 (2026-12-05: SkyrimNet sends 24K+ in a busy place; the old 16K a request was too small)
 DEFAULT_PARALLEL = 2
+FALLBACK_CTX = 32768                 # the old default: what a never-saved device starts a model with when DEFAULT_CTX doesn't fit its card
 DEFAULT_SETTINGS = {
     "layers": "all", "fitTargetMb": "auto", "ctx": DEFAULT_CTX, "parallel": DEFAULT_PARALLEL,
-    "flashAttn": "auto", "cacheType": "f16", "extraArgs": [], "preset": "default",
+    "flashAttn": "auto", "cacheType": "f16", "loadMode": "auto", "extraArgs": [], "preset": "default",
 }
 SETTING_KEYS = tuple(DEFAULT_SETTINGS)
 PRESET_IDS = ("default", "suggested", "fastest", "share", "custom")
-OVERRIDE_KEYS = ("ctx", "parallel")
+OVERRIDE_KEYS = ("ctx", "parallel", "loadMode")
+LOAD_MODES = ("auto", "off")
 MAX_CTX = 4 * 1024 * 1024
 MAX_PARALLEL = 64
 
@@ -55,6 +59,12 @@ FIT_MARGIN_MB = 1024                 # kept free beyond Skyrim's own busiest poi
 NO_GAME_FIT_MB = 1024                # a device with no game on it: llama.cpp's own default margin
 UNKNOWN_CARD_FIT_MB = 4096           # no busiest point learned yet and no card size: the smallest guess of Skyrim's share (3 GB) plus the margin
 SHARE_EXTRA_MB = 2048                # "Share the card": this much more kept free than the suggestion
+
+# SkyrimNet's prompts against the room each request gets (2026-12-05, from the SkyrimNet Discord: 12K in an empty cell, 24K+ in a tavern, 36K to 60K on an old save)
+ROOM_WARN_SHARE = 0.85               # the model's biggest prompt over this share of the room one request gets: the row says "Running out of room"
+ROOM_HEADROOM = 1.25                 # Suggested gives each request at least the biggest prompt plus a quarter...
+ROOM_STEP = 4096                     # ...rounded up to a whole 4K...
+ROOM_MIN = 32768                     # ...and never less than 32K a request (players' "safe minimum") when that still fits the card
 
 
 # --------------------------------------------------------------------------------------------
@@ -125,6 +135,11 @@ def normalise_settings(raw, base: Optional[dict] = None) -> tuple:
                 out[key] = v.strip().lower()
             else:
                 bad(key, "not auto, on or off")
+        elif key == "loadMode":
+            if isinstance(v, str) and v.strip().lower() in LOAD_MODES:
+                out[key] = v.strip().lower()
+            else:
+                bad(key, "not auto or off")
         elif key == "cacheType":
             if isinstance(v, str) and v.strip().lower() in flags.SIMPLE_CACHE_TYPES:
                 out[key] = v.strip().lower()
@@ -146,7 +161,7 @@ def normalise_settings(raw, base: Optional[dict] = None) -> tuple:
 
 
 def normalise_override(raw) -> dict:
-    """A model's own `{ctx, parallel}`: only valid whole numbers survive; an empty result means "follows the device"."""
+    """A model's own `{ctx, parallel, loadMode}`: only valid values survive; an empty result means "follows the device"."""
     out = {}
     if isinstance(raw, dict):
         n = _int(raw.get("ctx"))
@@ -155,6 +170,9 @@ def normalise_override(raw) -> dict:
         n = _int(raw.get("parallel"))
         if n is not None and 1 <= n <= MAX_PARALLEL:
             out["parallel"] = n
+        mode = raw.get("loadMode")
+        if isinstance(mode, str) and mode.strip().lower() in LOAD_MODES:
+            out["loadMode"] = mode.strip().lower()
     return out
 
 
@@ -167,7 +185,7 @@ def validate_for_build(settings: dict, known_flags: Optional[set] = None) -> tup
     parsed = flags.parse_command_line(s.get("extraArgs") or [])
     keep = []
     for it in parsed.extra_items:
-        if known_flags is not None and not it["known"] and it["flag"].lower() not in known_flags:
+        if known_flags is not None and not it["known"] and flags.canonical(it["flag"]) not in known_flags:
             was = " ".join(it["tokens"])
             reset.append({"setting": "extraArgs", "was": was, "now": "", "reason": "This version of the engine does not list that flag.",
                           "line": f"Flag no longer listed · `{it['flag']}` isn't listed in this version of the engine."})
@@ -212,6 +230,9 @@ class EngineSettingsStore:
 
     def __init__(self, load_cfg: Callable[[], dict], save_cfg: Callable[[dict], None]):
         self._load_cfg, self._save_cfg = load_cfg, save_cfg
+        # (model id, settings) -> does the model fit the card with these settings (True / False / None for "can't tell"). Set by LocalModels for this device: a device
+        # that never saved settings starts a model that doesn't fit DEFAULT_CTX with FALLBACK_CTX (`effective`).
+        self.default_fits: Optional[Callable[[str, dict], Optional[bool]]] = None
 
     def _all(self) -> dict:
         d = self._load_cfg().get(CONFIG_KEY)
@@ -293,9 +314,19 @@ class EngineSettingsStore:
         return {"device": device, "settings": rec.settings, "models": rec.models, "build": rec.build, "hash": rec.hash or fingerprint(rec.to_json())}
 
     def effective(self, device: str, model_id: str) -> tuple:
-        """-> (device settings, that model's own {ctx, parallel})."""
+        """-> (device settings, that model's own {ctx, parallel}). On a device that never saved settings, a model whose memory estimate says the default
+        (DEFAULT_CTX) doesn't fit the card gets FALLBACK_CTX, silently; saved settings and per-model overrides are always used as they are."""
         rec = self.get(device)
-        return rec.settings, rec.models.get(model_id, {})
+        override = rec.models.get(model_id, {})
+        settings = rec.settings
+        if (not rec.saved and model_id and self.default_fits is not None and device == DEVICE_LOCAL and not override.get("ctx")
+                and settings.get("ctx") == DEFAULT_CTX):
+            try:
+                if self.default_fits(model_id, settings) is False:
+                    settings = dict(settings, ctx=FALLBACK_CTX)
+            except Exception:
+                pass
+        return settings, override
 
 
 # --------------------------------------------------------------------------------------------
@@ -377,6 +408,44 @@ def _suggested(hw: HardwareFacts, has_game: bool) -> dict:
     return s
 
 
+def room_needed(peak_tokens: int) -> int:
+    """The room one request should get for a model whose biggest prompt is `peak_tokens`: the peak plus a quarter, rounded up to a whole 4K."""
+    return -(-int(peak_tokens * ROOM_HEADROOM) // ROOM_STEP) * ROOM_STEP
+
+
+def room_warning(peak_tokens: Optional[int], per_request: Optional[int]) -> Optional[dict]:
+    """`{"peak", "room"}` when the biggest prompt a model has been sent (or failed with for room) is over ROOM_WARN_SHARE of the room one request gets; else None."""
+    if not peak_tokens or not per_request or per_request <= 0:
+        return None
+    return {"peak": int(peak_tokens), "room": int(per_request)} if peak_tokens > per_request * ROOM_WARN_SHARE else None
+
+
+def fits_beside_game(total_mb: Optional[int], card_mb: Optional[int], keep_free_mb: int = 0) -> Optional[bool]:
+    """Suggested's own fit test for `size_for_peak` (2026-12-05): the memory estimate against the card LESS the memory kept free for the game (`resolve_fit_target_mb`;
+    0 on a device with no game). The general "memory-too-big" check still compares with the whole card. None when either number is unknown (counts as fitting)."""
+    if total_mb is None or not card_mb:
+        return None
+    return total_mb <= card_mb - max(0, int(keep_free_mb or 0))
+
+
+def size_for_peak(sug: dict, peak_tokens: Optional[int], fits: Callable[[dict], Optional[bool]]) -> dict:
+    """Suggested, once a model's biggest prompt is known: each request gets at least `room_needed(peak)`, and never less than ROOM_MIN when that still fits. `fits(settings)`
+    is the fit test (the memory estimate against the card, less the game's kept-free memory on a device with the game: `fits_beside_game`; True, False, or None when
+    it can't tell, which counts as fitting). When the bigger room doesn't fit,
+    the number of requests at the same time comes down first (down to one); only then does the room come down to what the prompt needs. When even that doesn't fit,
+    the card's own suggestion is kept (the row keeps its warning)."""
+    if not peak_tokens or not sug:
+        return sug
+    need = room_needed(peak_tokens)
+    rooms = [max(need, ROOM_MIN)] + ([need] if need < ROOM_MIN else [])
+    for room in rooms:
+        for par in range(max(1, int(sug.get("parallel") or 1)), 0, -1):
+            cand = dict(sug, ctx=room * par, parallel=par)
+            if fits(cand) is not False:
+                return cand
+    return sug
+
+
 def presets_for(hw: HardwareFacts, has_game: bool, skyrim_peak_mb: Optional[int]) -> list:
     """The presets the screen offers, each `{id, label, blurb, settings, enabled, experimental, reason}`. Suggestions are built only for one NVIDIA card; any
     other graphics setup gets the safe defaults (MultiProxy's own, which are known to start) with the Experimental label and no memory suggestion."""
@@ -422,9 +491,9 @@ def detect_preset(settings: dict, presets: list) -> str:
 # The largest prompt each model has been sent
 # --------------------------------------------------------------------------------------------
 class PromptPeaks:
-    """The most tokens one request to each local model has carried, saved as data (`local_prompt_peaks`: `{model id: {"tokens", "date"}}`). Nothing uses it yet:
-    today's memory per request (16,384) is a guess at "big enough for SkyrimNet", and a later item replaces the guess with what the proxy has really seen.
-    Written only when a model's number goes up, so it costs next to nothing once the game's longest scenes have been through."""
+    """The most tokens one request to each local model has carried, saved as data (`local_prompt_peaks`: `{model id: {"tokens", "date"}}`). A request the engine refused for
+    room counts too, with the size it reported (multiproxy.py `_note_room_failure`). Used by the Local device row's "Running out of room" line (`room_warning`) and by
+    Suggested's sizing (`size_for_peak`, local_engine_api.py). Written only when a model's number goes up, so it costs next to nothing once the game's longest scenes have been through."""
 
     def __init__(self, load_cfg: Callable[[], dict], save_cfg: Callable[[dict], None]):
         self._load_cfg, self._save_cfg = load_cfg, save_cfg
@@ -462,7 +531,8 @@ class PromptPeaks:
 # --------------------------------------------------------------------------------------------
 # The setup a model's speed was measured under (the Speeds tab)
 # --------------------------------------------------------------------------------------------
-PRESET_WORDS = {"default": "Default settings", "suggested": "Suggested", "fastest": "Fastest replies", "share": "Share the card", "custom": "Custom"}
+PRESET_WORDS = {"default": "Default settings", "suggested": "Suggested", "fastest": "Fastest replies", "share": "Share the card", "custom": "Custom",
+                "basic": "Basic settings"}          # not a preset a player picks: a start on the basic command (local_models._settings_as_run)
 
 
 def setup_fingerprint(settings: dict, override: Optional[dict], build: str, skip_extras: bool = False) -> str:
@@ -471,7 +541,7 @@ def setup_fingerprint(settings: dict, override: Optional[dict], build: str, skip
     request's speed record so numbers measured under different setups are never mixed."""
     keys = ("layers", "fitTargetMb", "ctx", "parallel", "flashAttn", "cacheType", "extraArgs")
     eff = {k: settings.get(k) for k in keys}
-    eff.update(normalise_override(override))
+    eff.update({k: v for k, v in normalise_override(override).items() if k != "loadMode"})          # (how the file is read changes the load, not the speed)
     blob = json.dumps({"s": eff, "build": build, "noExtras": bool(skip_extras)}, sort_keys=True)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 

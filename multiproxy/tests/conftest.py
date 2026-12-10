@@ -25,6 +25,17 @@ import scratch_space  # noqa: E402
 scratch_space.set_up()
 scratch_space.start_tracking_programs()
 
+# The Windows startup list, for this process and every program it starts, before anything can import the programs: a throwaway one (startup_stand_in/sitecustomize.py).
+import importlib.util  # noqa: E402
+
+STARTUP_STAND_IN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "startup_stand_in")
+_spec = importlib.util.spec_from_file_location("mp_startup_stand_in", os.path.join(STARTUP_STAND_IN, "sitecustomize.py"))
+startup_stand_in = importlib.util.module_from_spec(_spec)
+os.environ.setdefault("MULTIPROXY_TEST_STARTUP_KEY", f"Software\\MultiProxy-Test-Startup-{os.getpid()}")
+_spec.loader.exec_module(startup_stand_in)          # (loading it is what installs it)
+if STARTUP_STAND_IN not in os.environ.get("PYTHONPATH", "").split(os.pathsep):
+    os.environ["PYTHONPATH"] = os.pathsep.join(p for p in (STARTUP_STAND_IN, os.environ.get("PYTHONPATH", "")) if p)
+
 import contextlib  # noqa: E402
 import copy  # noqa: E402
 import hashlib  # noqa: E402
@@ -34,6 +45,7 @@ import pytest
 
 # Importing multiproxy must never write into the real folder (it copies an old proxy.ini to multiproxy.ini once, for real players).
 os.environ["MULTIPROXY_NO_INI_MIGRATION"] = "1"
+os.environ["MULTIPROXY_NO_SETTINGS_MOVE"] = "1"            # ...nor move the real settings files into the real config.json (tests of one_settings call it directly)
 os.environ["MULTIPROXY_NO_SETTINGS_BACKUP"] = "1"          # ...nor make a backups folder or a version_seen note there (tests of settings_backup call it directly)
 
 # Ensure proxy is importable from the project root regardless of where pytest is invoked from.
@@ -135,6 +147,7 @@ def pytest_unconfigure(config):
     stopped = scratch_space.stop_leftover_programs()
     if stopped:
         sys.stderr.write(f"\nStopped {len(stopped)} program(s) the tests started and left running: {stopped}\n")
+    startup_stand_in.remove(startup_stand_in.root())
     try:
         speed_store.stop(5)          # (its open history files would keep Windows from removing the folder)
     except Exception:
@@ -142,6 +155,13 @@ def pytest_unconfigure(config):
     import gc
     gc.collect()                     # (and any database or file a test left open and no longer holds)
     scratch_space.finish(_RUN_FAILED[0])
+
+
+@pytest.fixture(autouse=True)
+def _empty_startup_list():
+    """Every test starts with nothing in the stand-in startup list."""
+    yield
+    startup_stand_in.remove(startup_stand_in.root())
 
 
 @pytest.fixture
@@ -184,6 +204,13 @@ def _downloads_do_not_wait_between_tries(monkeypatch):
     """A download that fails tries again after 3, 10 and 30 seconds (download_retry.py). No test waits that long: tests that check the waits pass their own."""
     import download_retry
     monkeypatch.setattr(download_retry, "WAITS", (0.01, 0.01, 0.01))
+
+
+@pytest.fixture(autouse=True)
+def _no_page_seen_file(monkeypatch):
+    """/alive remembers the last dashboard page in a file in the settings folder (dashboard_open.py); a test never writes it (tests/test_dashboard_open.py gives its own)."""
+    import dashboard_open
+    monkeypatch.setattr(dashboard_open, "memory_file", None)
 
 
 @pytest.fixture(autouse=True)
@@ -262,6 +289,15 @@ def _forget_poll_caches():
 
 
 @pytest.fixture(autouse=True)
+def _never_ask_for_a_missing_character_file():
+    """The stand-in SkyrimNet notes a profile asked for that has no file: the real one shows the player an error in the game, so the test fails."""
+    import fake_skyrimnet_dashboard
+    fake_skyrimnet_dashboard.MISSING_ASKS.clear()
+    yield
+    assert not fake_skyrimnet_dashboard.MISSING_ASKS, f"asked SkyrimNet for missing character files: {fake_skyrimnet_dashboard.MISSING_ASKS}"
+
+
+@pytest.fixture(autouse=True)
 def _isolate_settings_page(monkeypatch, tmp_path):
     """The Settings page writes multiproxy.ini (Start and stop with Skyrim) and reads GitHub for a new version: never the real ini, never
     the real network, and the watcher / restart that a setting would start never really starts."""
@@ -304,6 +340,9 @@ def _forget_named_jobs(monkeypatch, tmp_path):
     proxy._seen_how.clear()
     monkeypatch.setattr(proxy._NEW_TASKS, "path", str(tmp_path / "new-tasks-isolated.json"))          # the new-task memory (a preset's tasks count as named): never the real file
     monkeypatch.setattr(proxy._NEW_TASKS, "_preset", None)
+    for name in ("load_settings", "save_settings", "old_file"):          # the tester block: in memory only (never the real tester.json, no extra key in a test's config)
+        monkeypatch.setattr(proxy.tester_status, name, None)
+    proxy.tester_status.forget()
     yield
     proxy._named_seen.clear()
     proxy._seen_how.clear()
@@ -389,11 +428,17 @@ def proxy_module(monkeypatch, tmp_path):
     monkeypatch.setattr(proxy, "deepseek_api_key", None)
     monkeypatch.setattr(proxy, "typesafe_api_key", None)
     monkeypatch.setattr(proxy, "perplexity_api_key", None)
+    monkeypatch.setattr(proxy, "breeze_api_key", None)
+    proxy.breeze_cloud.set_key(None)       # (no saved Breeze key or old check from the dev machine's real config.json: Cloud voice starts off)
     monkeypatch.setattr(proxy, "kilo_api_key", None)
     monkeypatch.setattr(proxy, "gemini_api_key", None)
     monkeypatch.setattr(proxy, "xai_api_key", None)
     monkeypatch.setattr(proxy, "continuum_api_key", None)
     monkeypatch.setattr(proxy, "_ks_keys", {s.id: None for s in proxy.key_sources.SOURCES})        # Cloudflare, Mistral, Groq, Inworld
+    proxy.key_sources._REGION.clear()      # (Qwen Cloud) no region remembered from the dev machine's real config.json
+    proxy._ks_region_tried.clear()
+    proxy.key_sources.set_own([])          # no "Add your own" provider from the dev machine's real config.json
+    proxy._own_sync_tables()
     monkeypatch.setattr(proxy, "ollama_api_key", None)
     # Local models (2026-09-30): a fresh service per test, with its pid file under tmp_path, so no
     # test can see the dev machine's real models folder, start a real llama-server, or write a pid
@@ -544,3 +589,14 @@ def _no_real_nvml(monkeypatch):
     monkeypatch.setattr(gpu_nvml, "_opener", _refuse)
     yield
     gpu_nvml.reset()
+
+
+@pytest.fixture(autouse=True)
+def _free_memory_never_touches_this_pc():
+    """Free memory can ask programs to close and start them: a test must never reach this PC's real ones by accident. Its own tests give their own system
+    (a fake, or the real reader limited to throwaway programs the test started)."""
+    import free_memory
+    old = free_memory._system_factory
+    free_memory._system_factory = lambda: None
+    yield
+    free_memory._system_factory = old

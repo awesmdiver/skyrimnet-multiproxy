@@ -48,6 +48,13 @@ CACHE: dict = {}                    # provider id -> (when it was read, models)
 KEEP_SECONDS = 30.0                 # a read is used this long; a decision never waits for a re-read
 FIRST_READ_LIMIT = 2.0              # the very first read of a provider may hold a decision this long, once
 _busy: set = set()
+SEEN: set = set()                   # providers that have reported a decision model since MultiProxy started (a program that has since stopped stays on the card)
+
+
+def _keep(pid: str, models: list) -> None:
+    CACHE[pid] = (time.time(), models)
+    if models:
+        SEEN.add(pid)
 
 
 def register(p: DecisionProvider) -> DecisionProvider:
@@ -66,7 +73,7 @@ async def refresh(force: bool = False, wait: bool = True) -> None:
         if wait or not at:
             _busy.add(p.id)
             try:
-                CACHE[p.id] = (time.time(), list(await asyncio.wait_for(p.read(), timeout=FIRST_READ_LIMIT if not wait else 8.0)))
+                _keep(p.id, list(await asyncio.wait_for(p.read(), timeout=FIRST_READ_LIMIT if not wait else 8.0)))
             except Exception:
                 CACHE[p.id] = (time.time(), [])
             finally:
@@ -76,7 +83,7 @@ async def refresh(force: bool = False, wait: bool = True) -> None:
 
             async def go(p=p):
                 try:
-                    CACHE[p.id] = (time.time(), list(await asyncio.wait_for(p.read(), timeout=8.0)))
+                    _keep(p.id, list(await asyncio.wait_for(p.read(), timeout=8.0)))
                 except Exception:
                     CACHE[p.id] = (time.time(), [])
                 finally:

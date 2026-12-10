@@ -91,9 +91,10 @@ async def until(cond, secs=20.0):
     return False
 
 
-async def install(rig, source="gaming-pc"):
-    assert (await rig.client.post("/config/voice/pc/license", json={"id": PC})).status_code == 200
-    r = await rig.client.post("/config/voice/pc/install", json={"id": PC, "source": source})
+async def install(rig, source="gaming-pc", model=None):
+    named = {"model": model} if model else {}
+    assert (await rig.client.post("/config/voice/pc/license", json={"id": PC, **named})).status_code == 200
+    r = await rig.client.post("/config/voice/pc/install", json={"id": PC, "source": source, **named})
     assert r.status_code == 200, r.text
     seen = []
     for _ in range(600):
@@ -302,7 +303,12 @@ class TestRelay:
         after_local = rig.requests()
         assert a1 and any(r["input"] == "Line on this device." for r in after_local), "this device's own engine answered it"
         await move_to(rig, PC)
-        a2, _ = await speak(rig.client, "Line on the laptop.")
+        assert await until(lambda: rig.c_engine.state == "ready", 30)          # moving away had stopped it there: started again
+        for _ in range(100):          # (this device's last report of it catches up a moment later)
+            a2, _ = await speak(rig.client, "Line on the laptop.")
+            if a2:
+                break
+            await asyncio.sleep(0.1)
         assert a2 and any(r["input"] == "Line on the laptop." for r in rig.requests())
         assert (await rig.client.get("/config/voice/location")).json()["location"] == PC
         await move_to(rig, "this")
@@ -480,3 +486,41 @@ async def _noop_then_stop(self, r, job, info):
 def voice_remote_cancel():
     import voice_remote
     return voice_remote._Cancelled()
+
+
+# ---- Breeze run a different way on each device ("How it should sound"; a tester stuck on "Courier version mismatch", 5.1.0-test10) ------------------------
+async def breeze_on(engine, take):
+    """That device's Breeze set to run `take`, nothing installed yet (the choice is only remembered)."""
+    await engine.select_model("breeze")
+    await engine.choose_take(take)
+
+
+class TestTheTwoDevicesRunBreezeDifferently:
+    @pytest.mark.parametrize("here", ["quickest", "more"])
+    async def test_a_second_pc_sets_up_breeze_whichever_way_this_pc_runs_it(self, rig, here):
+        from tests.test_voice_takes import fake_takes                  # (that file imports this one's rig)
+        fake_takes(rig.c_engine, rig.src)
+        fake_takes(rig.g_engine, rig.src)
+        await breeze_on(rig.g_engine, here)
+        job, _ = await install(rig, model="breeze")
+        assert job["state"] == "done", job
+        standard = rig.c_engine.catalog["breeze"].file
+        assert rig.c_engine.take_key == "standard" and rig.c_engine.model.name == standard.name and rig.c_engine.store.has(standard)
+
+    @pytest.mark.parametrize("there", ["quickest", "more"])
+    async def test_a_second_pc_gets_the_file_its_own_way_needs_even_while_it_runs_another_voice(self, rig, there):
+        from tests.test_voice_takes import fake_takes
+        fake_takes(rig.c_engine, rig.src)
+        fake_takes(rig.g_engine, rig.src)
+        await breeze_on(rig.c_engine, there)
+        await rig.c_engine.select_model("higgs")                       # the way Breeze runs there is still remembered
+        await rig.g_engine.select_model("breeze")
+        want = rig.c_engine.catalog["breeze"].with_take(there).file
+        info = await rig.remote.client.voice_get("fit?model=breeze")
+        names = {f["name"] for f in info["files"]}
+        assert want.name in names and rig.c_engine.catalog["breeze"].file.name not in names
+        job, _ = await install(rig, model="breeze")
+        assert job["state"] == "done", job
+        assert rig.c_engine.take_key == there and rig.c_engine.store.has(want)
+        copied = [m for s, m in rig.handles.remote.jobs[PC].trail if s == "copying"]
+        assert sum("voice model" in m for m in copied) >= 1 and sum("voice engine" in m for m in copied) == len(next(iter(rig.c_engine.builds.values())).files), copied

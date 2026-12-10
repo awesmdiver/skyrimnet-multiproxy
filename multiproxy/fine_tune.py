@@ -112,6 +112,19 @@ def sent_settings(*, max_tokens: Any = None, temperature: Any = None, extra: Opt
     return out
 
 
+def request_fields(sent: dict) -> dict:
+    """What SkyrimNet last sent for a job (`sent_settings`), as request fields again: thinking the way SkyrimNet sends it (`reasoning: {enabled}`), the rest as they were.
+    Quick Test asks with these, so a test is answered the way the game's own request would be."""
+    out: dict = {}
+    for k, v in (sent or {}).items():
+        if k == "thinking":
+            if v in ("on", "off"):
+                out["reasoning"] = {"enabled": v == "on"}
+        elif isinstance(k, str):
+            out[k] = v
+    return out
+
+
 class LastSent:
     """The settings of the last real request for each job, kept in memory and saved to a small file (changes only) so they survive a restart."""
 

@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 import aiohttp
 
 import hidden_process
+import disk_reads
 import program_uninstall
 import safe_paths
 import voice_engine as ve
@@ -128,6 +129,13 @@ class LocalStt:
         self.backend = "cpu"                               # what the running program was started on
         self.port = 0
         self.jobs: dict = {}
+        self._from_voice = False             # the running program is the voice engine's own (it stops while those files are replaced or removed)
+        self._resume_key: Optional[str] = None
+        self._resume_task: Optional[asyncio.Task] = None
+        self.let_go_at = 0.0                 # when it was last stopped for that (courier_events.py)
+        users = getattr(engine, "engine_users", None)
+        if users is not None:
+            users.append(self)
         self.last: Optional[dict] = None
         self._lock = asyncio.Lock()
         self._active = 0
@@ -140,6 +148,36 @@ class LocalStt:
 
     def log_tail(self) -> str:
         return "\n".join(self.lines)
+
+    # ---- the voice engine's files are being replaced or removed (voice_engine.engine_files_free) ----
+    async def release_engine_files(self) -> None:
+        """Speech to text that runs the voice engine's program stops until the files are in place again."""
+        if not self._from_voice:
+            return
+        async with self._lock:
+            if self.running_key:
+                self._resume_key, self.let_go_at = self.running_key, time.time()
+            await self._stop_quietly()
+
+    def resume_engine_files(self) -> None:
+        key, self._resume_key = self._resume_key, None
+        if key:
+            self._resume_task = asyncio.ensure_future(self._resume(key))
+
+    async def _resume(self, key: str) -> None:
+        try:
+            if self.chosen() != key or not self.here():
+                return
+            if self.engine_exe() is None:          # the voice was uninstalled with its engine: speech to text unpacks its own copy from the kept downloads
+                build = self._build()
+                if not all(self.store.has(f) for f in list(build.files) + [MODELS[key].file]):          # (never a download nobody asked for)
+                    self.running_key, self.state, self.detail = key, "error", NO_ENGINE
+                    self.log(f"Speech to text: {NO_ENGINE}")
+                    return
+                await self.start_install(key).task
+            await self.start(key)
+        except Exception as e:
+            self.log(f"Speech to text didn't start again ({getattr(e, 'message', e.__class__.__name__)})")
 
     def here(self) -> bool:
         """This device runs speech to text (else the device `remote` names does)."""
@@ -176,6 +214,7 @@ class LocalStt:
     def own_engine_dir(self) -> Path:
         return self.folder / "stt-engine"
 
+    @disk_reads.remembered
     def engine_exe(self) -> Optional[Path]:
         """The voice engine's own program when there is one, else this feature's own copy."""
         for d in (self.engine.engine_dir, self.own_engine_dir):
@@ -184,6 +223,7 @@ class LocalStt:
                     return p
         return None
 
+    @disk_reads.remembered
     def installed(self, key: str) -> bool:
         m = MODELS[key]
         p = self.models_dir / m.file.name
@@ -212,7 +252,7 @@ class LocalStt:
         total = (0 if self.store.has(m.file) else m.file.size) + (sum(f.size for f in build.files if not self.store.has(f)) if build else 0)
         job = Job(key, total)
         self.jobs[key] = job
-        self.log(f"Download started: speech to text model {m.name} ({m.file.size / 1024**3:.1f} GB)")
+        self.log(f"Download started: speech to text model {m.name} ({m.file.size / 1024**3:.1f} GB, {m.file.name})")
         job.task = asyncio.ensure_future(self._install(job, m, build))
         return job
 
@@ -294,6 +334,11 @@ class LocalStt:
             self.log(f"Speech to text: starting {m.name} on port {self.port}")
             began = self.clock()
             extra = {"start_new_session": True} if os.name != "nt" else {}
+            self._from_voice = self.engine.engine_dir in exe.parents
+            if self._from_voice and self.engine.swapping:          # the voice engine is being replaced: started again when it is back
+                self._resume_key = key
+                self.running_key, self.state, self.detail = None, "stopped", ""
+                return
             try:
                 self.proc = hidden_process.popen(self._launcher(exe, cfg), cwd=str(exe.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **extra)
             except OSError as e:
@@ -301,6 +346,8 @@ class LocalStt:
                 self.log(self.detail)
                 return
             hidden_process.tie_to_this_process(self.proc)          # (on a Courier: it ends when the Courier does)
+            if self._from_voice:
+                self.engine.note_helper(self.proc.pid, Path(self._launcher(exe, cfg)[0]).name, "stt")
             if not await self._wait_healthy():
                 return
             try:                                           # a real warm-up request before it reports ready
@@ -340,6 +387,8 @@ class LocalStt:
         proc, self.proc = self.proc, None
         if proc is not None and proc.poll() is None:
             await asyncio.to_thread(kill_tree_sync, proc.pid)        # only the program this started, by its own id
+        if proc is not None and self._from_voice:
+            await asyncio.to_thread(self.engine.forget_ended_helper, proc)
         if not keep_state:
             self.state, self.detail, self.running_key = "stopped", "", None
 
@@ -572,6 +621,7 @@ class LocalStt:
         return out
 
     # ---- the card ----
+    @disk_reads.for_status
     def status(self) -> dict:
         last = {"ago": max(0.0, self.clock() - self.last["at"]), "took": self.last["took"], "ok": self.last["ok"]} if self.last else None
         want = self.chosen()

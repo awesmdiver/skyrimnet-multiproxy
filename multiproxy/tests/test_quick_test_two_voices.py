@@ -22,6 +22,7 @@ function el(tag) {
   const e = { tag: tag, children: [], dataset: {}, hidden: false, disabled: false, value: '', textContent: '', className: '', style: {}, options: [],
     appendChild(c) { this.children.push(c); return c; }, append(...cs) { this.children.push(...cs); }, prepend(...cs) { this.children.unshift(...cs); },
     replaceChildren(...cs) { this.children = cs; }, remove() {}, setAttribute() {}, focus() {}, querySelector() { return { textContent: '' }; },
+    addEventListener() {}, classList: { toggle() {}, contains() { return false; } },
     querySelectorAll(sel) { const out = []; const walk = n => { for (const c of n.children || []) { if (typeof c === 'object') { if (c.tag === sel) out.push(c); walk(c); } } }; walk(this); return out; } };
   return e;
 }
@@ -124,7 +125,7 @@ const sending = qtSendReal('Hi');
 
 def test_scenario_provider_and_model_changes_clear_the_reply_and_the_decision_card_clears_its_answers(test_client):
     html = test_client.get("/").text
-    assert 'onchange="applyScenario(); qtResetReply()"' in html
+    assert 'onchange="qtScenarioChanged()"' in html and "  qtRlLeave();\n  qtRlDrawList();\n  applyScenario();\n  qtResetReply();\n" in html          # (a ready-made scenario; a Recent line opens its own way: recent_lines_ui.py)
     assert "$('testProvider').onchange = () => { fillTestModels(); qtResetReply(); };" in html
     assert "$('testModel').onchange = () => { toggleCustom(); qtResetReply(); };" in html
     assert "speakers: ['Nazeem', 'Carlotta Valentia']" in html and "Start each line with the speaker's name and a colon" in html

@@ -396,6 +396,9 @@ class _LinuxAwake(_AwakeBackend):
 # Start with Windows
 # --------------------------------------------------------------------------------------------
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+# Where Task Manager and Settings > Apps > Startup keep a player's own "off" for a Run entry: a binary value of the same name. An odd first byte is off (3), an even one on
+# (2, 6); no value is on. Windows starts nothing for an "off" entry although the Run entry is still there.
+APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
 
 class StartWithWindows:
@@ -413,32 +416,42 @@ class StartWithWindows:
     def supported(self) -> bool:
         return self._reg is not None
 
-    def is_on(self) -> bool:
+    def _read(self, key: str) -> Any:
+        """This entry's own value under `key`, or None (no key, no value, or it can't be read)."""
         if not self.supported:
-            return False
+            return None
         try:
-            with self._reg.OpenKey(self._reg.HKEY_CURRENT_USER, RUN_KEY, 0, self._reg.KEY_READ) as k:
+            with self._reg.OpenKey(self._reg.HKEY_CURRENT_USER, key, 0, self._reg.KEY_READ) as k:
                 value, _ = self._reg.QueryValueEx(k, self.name)
-                return bool(value)
+                return value
         except OSError:
-            return False
+            return None
+
+    def _marked_off(self) -> bool:
+        mark = self._read(APPROVED_KEY)
+        return isinstance(mark, (bytes, bytearray)) and len(mark) > 0 and mark[0] % 2 == 1
+
+    def is_on(self) -> bool:
+        """What Windows will really do at sign-in: the entry is there and Windows hasn't switched it off."""
+        return bool(self._read(RUN_KEY)) and not self._marked_off()
+
+    def keep_on(self) -> bool:
+        """For a saved setting that says on: make Windows agree (write a missing entry, take away Windows' "off" for this one entry). Writes nothing when it is on already.
+        True when Windows will start it, False when Windows wouldn't allow the change."""
+        return self.is_on() or (self.set(True, clear_windows_off=True) and self.is_on())
 
     def refresh(self, belongs_to: str = "") -> bool:
         """An entry this program made earlier (an older install pointed it at pythonw.exe, which Windows lists as "Python") is rewritten to the current command. Only the entry
-        under this program's own value name, only while it is switched on, and only when its value names `belongs_to` (this program's folder) so another install's entry is
-        never taken over. True when it rewrote it."""
-        if not self.supported or not self.is_on():
-            return False
-        try:
-            with self._reg.OpenKey(self._reg.HKEY_CURRENT_USER, RUN_KEY, 0, self._reg.KEY_READ) as k:
-                value, _ = self._reg.QueryValueEx(k, self.name)
-        except OSError:
-            return False
-        if str(value) == self.command or (belongs_to and belongs_to.lower() not in str(value).lower()):
+        under this program's own value name, only while it is there, and only when its value names `belongs_to` (this program's folder) so another install's entry is
+        never taken over. Windows' own "off" for it is left as it is. True when it rewrote it."""
+        value = self._read(RUN_KEY)
+        if not value or str(value) == self.command or (belongs_to and belongs_to.lower() not in str(value).lower()):
             return False
         return self.set(True)
 
-    def set(self, enabled: bool) -> bool:
+    def set(self, enabled: bool, clear_windows_off: bool = False) -> bool:
+        """Write or remove the Run entry. `clear_windows_off` also takes away Windows' "off" mark for this one entry: for the player's own click, and for `keep_on` (the saved
+        setting says on). False when Windows wouldn't allow the change."""
         if not self.supported:
             return False
         try:
@@ -450,6 +463,9 @@ class StartWithWindows:
                         self._reg.DeleteValue(k, self.name)
                     except FileNotFoundError:
                         pass
+            if enabled and clear_windows_off and self._marked_off():          # no mark means on, so removing it is enough
+                with self._reg.OpenKey(self._reg.HKEY_CURRENT_USER, APPROVED_KEY, 0, self._reg.KEY_SET_VALUE) as k:
+                    self._reg.DeleteValue(k, self.name)
             return True
         except OSError:
             return False

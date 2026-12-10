@@ -15,7 +15,8 @@ CSS = r"""
   .qs-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:0 0 8px }
   .qs-bar input[type=search] { width:14rem }
   .qs-page { padding:16px 18px }
-  .qs-kick { font-size:0.68rem; letter-spacing:0.14em; text-transform:uppercase; color:var(--accent); font-weight:700; margin:0 0 4px }
+  .qs-wait { min-height:1.8rem } .qs-wait .mp-wl { margin:0 }
+  .qs-kick { font-size:0.68rem; letter-spacing:0.14em; text-transform:uppercase; color:var(--accent-text, var(--accent)); font-weight:700; margin:0 0 4px }
   .qs-h { font-size:1.2rem; font-weight:600; margin:0 0 12px }
   .qs-slim { display:flex; justify-content:space-between; align-items:center; gap:10px 14px; flex-wrap:wrap; margin:0 0 10px }
   .qs-slim .qs-l, .qs-slim .qs-r { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
@@ -26,24 +27,32 @@ CSS = r"""
   .qs-tw { background:color-mix(in srgb, var(--accent) 3%, var(--panel)); border:1px solid var(--line); border-radius:10px; overflow-x:auto }
   .qs-tw .ov-table { margin:0; border:0 }
   .qs-table td, .qs-table th { vertical-align:middle }
-  .qs-table th { background:color-mix(in srgb, var(--accent) 12%, var(--panel2)); color:var(--accent); font-size:0.68rem; letter-spacing:0.1em; text-transform:uppercase; padding:8px 14px; white-space:nowrap }
+  .qs-table th { background:color-mix(in srgb, var(--accent) 12%, var(--panel2)); color:var(--accent-text, var(--accent)); font-size:0.68rem; letter-spacing:0.1em; text-transform:uppercase; padding:8px 14px; white-space:nowrap }
   .qs-table td { padding:9px 14px }
+  /* Task, Service and Model have their own narrow widths; the empty last column takes the rest, so a task and its model sit close together (design/mockup-quick-switch-grouping.html) */
   .qs-table { min-width:36rem }          /* narrow screens scroll the table sideways (the page's own rule for tables) instead of squeezing a column to one letter */
-  .qs-table th:nth-child(1) { width:26% } .qs-table th:nth-child(2) { width:24% }
-  .qs-table tr.qs-head td { background:color-mix(in srgb, var(--accent) 6%, var(--panel)); color:var(--accent); font-size:0.7rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; padding:7px 14px }
-  .qs-count { margin-left:8px; font-size:0.72rem; padding:1px 9px; border-radius:99px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); color:var(--accent); letter-spacing:0 }
+  .qs-table th:nth-child(1) { width:26% } .qs-table th:nth-child(2) { width:24% }          /* (the tables without a colgroup: presets, the welcome pop-up) */
+  .qs-tw .qs-table { table-layout:fixed } .qs-tw .qs-table th:nth-child(n) { width:auto }
+  .qs-table col.t { width:17rem } .qs-table col.s { width:14rem } .qs-table col.m { width:24rem }
+  .qs-tw { container-type:inline-size }
+  @container (width <= 58rem) { .qs-table col.t { width:30% } .qs-table col.s { width:26% } .qs-table col.m { width:44% } .qs-table col.r { width:0 } .qs-table th:last-child, .qs-table tr > td.qs-rest { padding:0 } }
+  .qs-table tr.qs-head td { background:color-mix(in srgb, var(--accent) 3%, var(--panel)); color:var(--accent-text, var(--accent)); font-size:0.7rem; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; padding:7px 14px }
+  .qs-n { margin-left:8px; color:var(--muted); font-weight:600; letter-spacing:0 }
+  .qs-slug { display:block; color:var(--muted); font:400 0.74rem/1.3 ui-monospace, Consolas, monospace; overflow-wrap:anywhere }
+  .qs-tn .qs-chev ~ small { padding-left:18px }
+  .qs-table tr.qs-kid td:first-child { padding-left:34px }
   .qs-tn small { display:block; color:var(--muted); font-size:0.78rem; font-weight:400 }
-  .qs-static { display:inline-block; color:var(--muted); background:color-mix(in srgb, var(--text) 5%, transparent); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:0.84rem }
+  .qs-static { display:inline-block; color:var(--muted); background:color-mix(in srgb, var(--text) 3%, transparent); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:0.84rem }
   .qs-table tr.qs-flash td { background:color-mix(in srgb, var(--accent) 10%, var(--panel)) }
   .qs-ok { color:var(--ok); font-weight:600; font-size:0.85rem; margin-left:12px; white-space:nowrap }
   .qs-modelcell { display:flex; align-items:center; flex-wrap:wrap; gap:4px }
-  .qs-modelcell .qs-sel { flex:1 1 12rem }
+  .qs-modelcell .qs-sel { flex:1 1 12rem } .qs-modelcell .qs-plain:first-child { flex:1 1 10rem }
   .qs-modelcell button.ghost { font-size:0.78rem; padding:3px 12px; margin-left:auto }
   #qsSetupCard, #qsJobBox { margin:0 0 12px }          /* (the look is steps_ui.py's: mp-card) */
   .qs-job { display:flex; align-items:center; gap:8px 10px; flex-wrap:wrap; margin-top:10px }
   .qs-job select { min-width:16rem }
   .qs-sel { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; padding:7px 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; font-size:0.88rem; text-align:left; cursor:pointer }
-  .qs-sel:hover { border-color:var(--accent) }
+  .qs-sel:hover { border-color:var(--accent); background:var(--bg) }          /* an outline only: the page's own button:hover would fill it with the accent */
   /* A task with two or more models (2026-11-28, design/mockup-quick-switch-two-model-row.html): a line and Change; opened, one line per model with its own menus */
   .qs-multiline { display:flex; justify-content:space-between; align-items:center; gap:8px 12px; flex-wrap:wrap }
   .qs-table tr.qs-multi td { background:color-mix(in srgb, var(--text) 3%, var(--panel)) }
@@ -57,12 +66,13 @@ CSS = r"""
   .qs-seg { display:inline-flex; gap:2px; flex-wrap:wrap; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:3px }
   .qs-seg button { border:1px solid transparent; background:transparent; color:var(--body, var(--text)); border-radius:6px; padding:4px 12px; font:inherit; font-size:0.84rem; cursor:pointer }
   .qs-seg button.on { border-color:var(--accent); font-weight:600; color:var(--text) }
+  .qs-seg button:hover { background:transparent; border-color:var(--accent) }
   .qs-seg button:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
   .qs-sel:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-  .qs-sel span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .qs-sel span:first-child { min-width:0; overflow-wrap:anywhere }          /* a long name wraps: nothing in a row is cut off */
   .qs-sel .m { color:var(--muted); flex:0 0 auto }
   .qs-sel.qs-gone span:first-child { color:var(--warn-text) }
-  .qs-plain { padding:7px 13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }          /* starts where the text inside a drop-down starts: 1px border + 12px padding */
+  .qs-plain { padding:7px 13px; color:var(--muted); min-width:0; overflow-wrap:anywhere }          /* starts where the text inside a drop-down starts: 1px border + 12px padding */
   .qs-now { color:var(--muted); font-size:0.85rem }
   .qs-sub { color:var(--muted); font-size:0.78rem; margin-top:2px; white-space:normal }
   .qs-table tr.qs-pick td, .qs-table tr.qs-line td, .qs-table tr.qs-detail td { background:color-mix(in srgb, var(--text) 3%, var(--panel)) }
@@ -89,29 +99,26 @@ CSS = r"""
   .qs-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:6px 14px }
   .qs-grid label { display:flex; align-items:center; gap:7px; font-size:0.86rem; min-width:0 }
   .qs-grid label span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-  .qs-grid.qs-mono label { color:var(--body, var(--text)); font-family:ui-monospace, Consolas, monospace; font-size:0.8rem }
   .qs-table tr.qs-srow td { padding:8px 14px 12px; background:color-mix(in srgb, var(--accent) 3%, var(--panel)) }
   /* the Tasks heading carries the two table buttons (2026-12-04) */
   .qs-hbar { display:flex; justify-content:space-between; align-items:center; gap:6px 12px; flex-wrap:wrap }
   .qs-hbar > span { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap }
-  .qs-hbar .qs-count { margin-left:0; text-transform:none }          /* "4 of 33", not "4 OF 33" */
+  .qs-hbar .qs-n { margin-left:0 }
   .qs-hbtns { letter-spacing:0; text-transform:none; font-weight:400 }
   .qs-hbtns button.ghost { font-size:0.8rem; padding:3px 12px }
-  .qs-hbtns button.ghost.on { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent) }
+  .qs-hbtns button.ghost.on { border-color:var(--accent); color:var(--text); font-weight:600; background:color-mix(in srgb, var(--accent) 10%, transparent) }
   .qs-vd { width:1px; height:22px; background:var(--line); margin:0 4px; flex:none }          /* the small gap between the save buttons and Undo */
-  /* Custom routes: one row, opened like the Overview's closed section (.ov-idle) */
+  /* a mod family's twisty, like the Overview's closed section (.ov-idle) */
   .qs-chev { display:inline-flex; align-items:center; background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer }
   .qs-chev:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
   .qs-chevmark { display:inline-block; width:6px; height:6px; margin:0 9px 2px 3px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); transform:rotate(-45deg); transition:transform 0.15s }
   .qs-chev[aria-expanded="true"] .qs-chevmark { transform:rotate(45deg) }
   @media (prefers-reduced-motion: reduce) { .qs-chevmark { transition:none } }
-  .qs-table tr.qs-csub td:first-child { padding-left:38px }
   .qs-pair { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start; margin:6px 0 }
   .qs-pair > div { flex:1 1 14rem }
   .qs-act { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:8px 0 0 }
-  @media (max-width:760px) { .qs-table th:nth-child(n) { width:auto } }
   /* the task-name warning is as wide as what shows, and stays there while the table is scrolled sideways: its lines wrap instead of being cut off */
-  @media (max-width:760px) { .qs-tw { container-type:inline-size } .qs-line .mp-plainline { position:sticky; left:16px; box-sizing:border-box; width:calc(100cqi - 32px); white-space:normal } }
+  @media (max-width:760px) { .qs-line .mp-plainline { position:sticky; left:16px; box-sizing:border-box; width:calc(100cqi - 32px); white-space:normal } }
 """
 
 JS = r"""// ---------------- Quick switch card (2026-11-22) ----------------
@@ -122,7 +129,8 @@ const QS_WORDS = {
   search: 'Search tasks...', several: 'Set several at once', tasks: 'Tasks', decisions: 'Decisions', voice: 'Voice', everything: 'Everything else',
   everythingNow: 'for any task without its own choice',
   cols: ['Task', 'Service', 'Model'], fallback: 'Fallback', everythingSub: 'Handles any task without its own choice', voiceLocal: 'Managed locally', voiceOn: w => 'Managed on ' + w,
-  kick: 'Quick Switch', heading: 'Choose the model for each task', showAll: n => 'Show all ' + n + ' tasks', showInUse: n => 'Show only the ' + n + ' in use', countOf: (n, all) => n + ' of ' + all, nowAnswers: t => '\u2713 Now answers ' + t,
+  kick: 'Quick Switch', heading: 'Choose the model for each task', inUse: 'In use only', noneAsked: 'No tasks asked for lately.', viewsLabel: 'How tasks are listed', views: { section: 'By section', service: 'By service', az: 'A\u2013Z' },
+  core: 'Core SkyrimNet', mods: 'Mod tasks', routed: 'Routed or more than one', noService: 'No model yet', allTasks: n => 'all ' + n + ' tasks', nowAnswers: t => '\u2713 Now answers ' + t,
   clashMore: n => 'And ' + n + ' more', clashShowAll: 'Show all',          // two SkyrimNet tasks sending one MultiProxy name: the lines are the server's (task_choices.name_clashes)
   jobTitle: l => 'Choose a job for ' + l, jobChoose: 'Choose a job', use: 'Use', jobSeveral: 'set several at once', setupTitle: 'Set SkyrimNet up once',
   jobNoService: s => 'Service not set up · ' + s + ' isn\u2019t set up yet, so nothing changed. Set it up in **Providers** first.', jobNoModel: (m, t) => 'Model not available · `' + m + '` isn\u2019t available for ' + t + ', so nothing changed.', choose: 'Choose...', decisionsTab: 'Open the Decisions tab', swap: 'Swap the order', chooseFirst: 'Choose the first model', useFirstOf: m => 'Use ' + m + ' first', details: 'Details', hideDetails: 'Hide details',
@@ -140,10 +148,13 @@ const QS_WORDS = {
   handled: 'Handled', worked: 'First choice worked', stepped: 'Backup stepped in', backups: 'Backups', routing: 'Open in the Routing tab',
   turnsBetween: n => ' between ' + n + ' models', ordered: n => ', ' + n + ' models', change: 'Change',
   inRouting: 'Set in Routing', andMore: n => ' and ' + n + ' more', editRouting: 'Edit in Routing', notThere: m => 'Model not available · `' + m + '` isn\u2019t available right now.', howUsed: 'How they are used', takeTurns: 'Take turns', firstOne: 'First one, the other as backup',
-  firstMany: 'First one, the others as backup', justOne: 'Use just one model', remove: 'Remove', reading: 'Reading your choices...', failed: 'Change not saved · That change couldn\u2019t be made.',
+  firstMany: 'First one, the others as backup', justOne: 'Use just one model', remove: 'Remove', reading: 'Reading your choices...', readFail: 'Couldn’t read your choices', failed: 'Change not saved · That change couldn\u2019t be made.',
 };
-const QS_SHORT = 4;
-let qs = { d: null, tq: '', all: false, open: null, multi: null, prep: {}, detail: {}, manage: {}, several: null, opts: {}, err: {}, note: '', items: [], busy: false };
+function qsStored(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v === null ? fallback : v; } catch (e) { return fallback; } }
+function qsStore(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+// `all` false is "In use only" pressed; the page opens with everything showing (director, 2026-12-07). `view` and `openFams` (family id: open) are remembered.
+let qs = { d: null, tq: '', all: true, view: ['section', 'service', 'az'].indexOf(qsStored('qsView', '')) >= 0 ? qsStored('qsView', '') : 'section', openFams: qsStored('qsFamilies', {}) || {}, famRows: {},
+  open: null, multi: null, prep: {}, detail: {}, manage: {}, several: null, opts: {}, err: {}, note: '', items: [], busy: false };
 let qsReg = [];
 
 function qsRecent() { try { return JSON.parse(localStorage.getItem('qsRecent') || '[]') || []; } catch (e) { return []; } }
@@ -152,12 +163,17 @@ async function qsLoad() {
   try {
     const r = await fetch('/config/task-choices');
     if (r.ok) qs.d = await r.json();
+    qs.readFail = !r.ok;
     if (typeof qpLoad === 'function') await qpLoad();
     if (typeof wcLoad === 'function') await wcLoad();          // whether Quick switch is turned on (welcome_ui.py)          // the preset line's own data (quick_switch_presets_ui.py)
-  } catch (e) {}
+  } catch (e) { if (!qs.d) qs.readFail = true; }
 }
+// Before the first read: "Reading...", or the warning in its place once a read has failed (the next tick tries again). One box for both, so nothing moves.
+function qsWaiting() { return '<div class="qs-wait">' + (qs.readFail ? mpWarn(QS_WORDS.readFail, { cls: 'lm-warn ov-warnline' }) : '<div class="lm-muted">' + esc(QS_WORDS.reading) + '</div>') + '</div>'; }
 function qsRef(x) { qsReg.push(x); return qsReg.length - 1; }
-function qsCounts(key) { return (((ovLast || {}).v2 || {}).tasks || []).find(t => t.key === key) || null; }
+// "In use only": SkyrimNet asked for it in the window the page's own counts cover (the Overview's last hour or today).
+function qsAsked(key) { return ((((ovLast || {}).v2 || {}).asked) || []).indexOf(key) >= 0; }
+function qsFresh(t) { return typeof ntPending === 'function' && !!ntPending(t.key); }          // a task SkyrimNet just added that still needs a decision (new_tasks_ui.py)
 function qsSideRow(t) {          // the Voice row's own Overview row (one source), only to know which device the voice runs on (and, for Voice and Decisions, whether SkyrimNet uses its own)
   if (!t || (t.key !== 'voice' && t.key !== 'decisions')) return null;
   const r = (((ovLast || {}).v2 || {}).models || []).find(m => m.key === t.key);
@@ -166,6 +182,7 @@ function qsSideRow(t) {          // the Voice row's own Overview row (one source
 function qsVoiceWhere(t) {          // the Service cell of the Voice row: a muted label, never a list
   const side = qsSideRow(t), w = side && side.location;
   if (side && side.own) return side.own;          // SkyrimNet speaks with its own engine: the words come from the server (skyrimnet_voice_use.own_voice_words)
+  if (t.first && t.first.ai === 'inworld') return 'Inworld';          // the cloud voice is the service: no device speaks
   return !w || w === 'This device' ? QS_WORDS.voiceLocal : QS_WORDS.voiceOn(w);
 }
 function qsSelBtn(ri, which, text, label, gone) {
@@ -207,6 +224,7 @@ function qsHowSet(ri, how) { const t = qsReg[ri]; if (t && t.how !== how) qsList
 function qsJustOne(ri) { const t = qsReg[ri]; if (t) qsListChange(t.key, [t.first.ai], 'order'); }          // keeps the first one: a normal row again
 async function qsListChange(key, ais, how) {
   if (qs.busy) return;
+  qsKeepOpen(key);
   qs.busy = true;
   delete qs.err[key];
   try {
@@ -220,7 +238,7 @@ async function qsListChange(key, ais, how) {
 }
 function qsMultiPanel(ri, t) {
   const list = qsList(t);
-  let h = '<tr class="qs-multi"><td colspan="3"><div class="qs-panel">';
+  let h = '<tr class="qs-multi"><td colspan="4"><div class="qs-panel">';
   list.forEach((a, i) => {
     const gone = a.state === 'unreachable';
     h += '<div class="qs-mrow"><span class="n">' + (i + 1) + '</span>' + qsEntryBtn(ri, i, 'service', a.service, QS_WORDS.pickService + ' ' + (i + 1) + ' for ' + t.label, false) +
@@ -267,16 +285,19 @@ function qsRow(t, i, opts) {
   }
   const flash = qs.flash && qs.flash.key === t.key;
   if (flash) mod = '<div class="qs-modelcell">' + mod + '<span class="qs-ok">' + esc(QS_WORDS.nowAnswers(qs.flash.label)) + '</span></div>';
-  const sub = t.key === 'everything_else' ? '<small>' + esc(QS_WORDS.everythingSub) + '</small>' : '';
-  let h = '<tr' + (flash ? ' class="qs-flash"' : '') + '><td class="ov-wrap"><div class="qs-tn"><b>' + esc(t.label) + '</b>' + (typeof ntRowNote === 'function' ? ntRowNote(t) : '') + sub + '</div></td><td>' + svc + '</td><td>' + mod + '</td></tr>';
-  if (t.plainName) h += '<tr class="qs-line"><td colspan="3"><div class="lm-warn ov-warnline mp-plainline">' + mpPlainName(t.plainName) + '</div></td></tr>';
+  const sub = t.key === 'everything_else' ? '<small>' + esc(QS_WORDS.everythingSub) + '</small>' : t.addon && t.label !== t.key ? '<span class="qs-slug">' + esc(t.key) + '</span>' : '';
+  const name = t.members ? '<button type="button" class="qs-chev" aria-expanded="' + !!opts.famOpen + '" onclick="qsFamily(' + ri + ')"><span class="qs-chevmark" aria-hidden="true"></span><b>' + esc(t.label) + '</b></button><small>' + esc(QS_WORDS.allTasks(t.members.length)) + '</small>'
+    : '<b>' + esc(t.label) + '</b>' + (typeof ntRowNote === 'function' ? ntRowNote(t) : '') + sub;
+  const cls = [flash ? 'qs-flash' : '', opts.kid ? 'qs-kid' : ''].filter(Boolean).join(' ');
+  let h = '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="ov-wrap"><div class="qs-tn">' + name + '</div></td><td>' + svc + '</td><td>' + mod + '</td><td class="qs-rest"></td></tr>';
+  if (t.plainName) h += '<tr class="qs-line"><td colspan="4"><div class="lm-warn ov-warnline mp-plainline">' + mpPlainName(t.plainName) + '</div></td></tr>';
   if (locked) {          // a model that is missing shows here too: a backup that is gone gets its own line (the first one says so in its own cell)
-    for (const a of qsList(t).slice(1).filter(a => a.state === 'unreachable')) h += '<tr class="qs-line"><td colspan="3">' + mpWarn(QS_WORDS.notThere(a.model), { cls: 'lm-warn ov-warnline' }) + '</td></tr>';
+    for (const a of qsList(t).slice(1).filter(a => a.state === 'unreachable')) h += '<tr class="qs-line"><td colspan="4">' + mpWarn(QS_WORDS.notThere(a.model), { cls: 'lm-warn ov-warnline' }) + '</td></tr>';
   }
-  if (qs.err[t.key]) h += '<tr class="qs-line"><td colspan="3"><div class="lm-warn ov-warnline">' + mpWarnBody(qs.err[t.key]) + '</div></td></tr>';
-  if (qs.manage[t.key]) h += '<tr class="qs-line"><td colspan="3">' + mpSteps(qsManageSteps(t)) + '<a class="lm-link" onclick="qsManage(' + ri + ')">' + esc(QS_WORDS.close) + '</a></td></tr>';
+  if (qs.err[t.key]) h += '<tr class="qs-line"><td colspan="4"><div class="lm-warn ov-warnline">' + mpWarnBody(qs.err[t.key]) + '</div></td></tr>';
+  if (qs.manage[t.key]) h += '<tr class="qs-line"><td colspan="4">' + mpSteps(qsManageSteps(t)) + '<a class="lm-link" onclick="qsManage(' + ri + ')">' + esc(QS_WORDS.close) + '</a></td></tr>';
   if (opened) h += qsMultiPanel(ri, t);
-  if (qs.open && qs.open.ri !== undefined && qs.open.key === t.key) h += qsPickRow(3, t);
+  if (qs.open && qs.open.ri !== undefined && qs.open.key === t.key) h += qsPickRow(4, t);
   return h;
 }
 function qsEditRouting(ri) {
@@ -309,7 +330,7 @@ function qsServiceShown(key, service) {
   const s = od && od.services.find(x => x.service === service);
   return s ? s.shown : service;
 }
-function qsOptKey(key) { return key === '*' ? 'dialogue' : (/^[pwr]:/.test(String(key))) ? key.slice(2) : key; }
+function qsOptKey(key) { return key === '*' ? 'dialogue' : (/^[pwrf]:/.test(String(key))) ? key.slice(2) : key; }
 function qsHost() { if (typeof fmAddDraw === 'function') fmAddDraw(); }          // (the Routing map draws its own open picker: routing_map_ui.py)
 function qsItems() {
   const o = qs.open;
@@ -325,7 +346,7 @@ function qsItems() {
     const s = e.data.services.find(x => x.service === qs.prep[o.key]);
     const rec = qsRecent();
     items = ((s && s.models) || []).map(m => ({ id: m.ai, name: m.name, right: m.canRun === false ? (m.why || '') : [rec.indexOf(m.ai) >= 0 ? QS_WORDS.recent : '', m.downloaded === false ? QS_WORDS.notDownloaded : '', m.paymentWords].filter(Boolean).join(' \u00b7 '),
-      hay: (m.name + ' ' + m.ai).toLowerCase(), recent: m.downloaded === false ? -1 : rec.indexOf(m.ai), get: m.downloaded === false, off: m.canRun === false }));          // (the Voice row lists every voice: get = not downloaded yet, off = that device cannot run it)
+      hay: (m.name + ' ' + m.ai).toLowerCase(), recent: m.downloaded === false ? -1 : rec.indexOf(m.ai), get: m.downloaded === false, off: m.canRun === false, ask: !!m.ask }));          // (the Voice row lists every voice: get = not downloaded yet, off = that device cannot run it)
     items.sort((a, b) => (a.recent >= 0 ? 0 : 1) - (b.recent >= 0 ? 0 : 1) || (a.recent >= 0 && b.recent >= 0 ? a.recent - b.recent : 0));
     if (o.skip) items = items.filter(x => o.skip.indexOf(x.id) < 0);          // (a model already in the flow cannot be added again)
   }
@@ -361,6 +382,7 @@ function currentAi() {
 function qsRowByKey(key) {
   const d = qs.d;
   if (!d) return null;
+  if (String(key).indexOf('f:') === 0) return qs.famRows[key] || null;
   return key === 'decisions' ? d.decisions : key === 'voice' ? d.voice : key === 'everything_else' ? d.everythingElse : d.tasks.find(t => t.key === key) || null;
 }
 function qsPaintList() {
@@ -497,9 +519,20 @@ function qsPick(i) {
   if (it.off) return;          // a voice that device cannot run: shown, never picked
   if (it.get && o.key === 'voice') { qsClose(false); if (typeof vcChangeTo === 'function') vcChangeTo(it.id); return; }          // not downloaded: the Voice tab's Change voice (model) step, this voice chosen; it asks before anything stops or downloads
   if (o.entry !== undefined) { qsEntryPicked(o.key, o.entry, it.id); return; }
-  qsCommit(o.key, qs.prep[o.key], it.id, o.useFirst);
+  if (it.ask && o.key === 'voice') { const service = qs.prep[o.key]; qsClose(false); qsAskInworld(service, it.id); return; }          // the first time: the same question as everywhere (voice_ui.py); Cancel changes nothing
+  const fam = qs.famRows[o.key];          // a family row: every task in it, as one change (one Undo step), the way "Set several at once" does it
+  qsCommit(o.key, qs.prep[o.key], it.id, o.useFirst, fam ? fam.members : undefined);
 }
 // ---- changing ----
+function qsAskInworld(service, ai) {
+  vcModal = { type: 'iw', then: async () => {
+    const r = await qsPost('/config/voice/inworld', { confirm: true, words: 2 }).catch(() => null);
+    if (!r || !r.ok) { qs.err.voice = (r && r.data.detail) || QS_WORDS.failed; ovRepaint(); return; }
+    delete qs.opts[qsOptKey('voice')];
+    qsCommit('voice', service, ai);
+  } };
+  vcModalDraw();
+}
 async function qsPost(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   let data = {};
@@ -511,6 +544,7 @@ async function qsCommit(key, service, ai, useFirst, tasks) {
   if (qs.busy) return;
   qs.busy = true;
   delete qs.err[key];
+  if (!tasks) qsKeepOpen(key);
   try {
     const r = await qsPost('/config/task-choices/set', { stamp: qs.d.stamp, tasks: list, service: service, model: ai, useFirst: !!useFirst });
     if (r.ok) { qs.d = r.data; qs.note = r.data.note || ''; qsRemember(ai); qs.open = null; qs.several = key === '*' ? null : qs.several; delete qs.prep[key]; if (qs.job && qs.job.go === key) { qs.job = null; qsFlashRow(key); } }
@@ -577,12 +611,12 @@ function qsSeveralHtml() {
   const tasks = qs.d.tasks.filter(t => t.card !== 'skyrimnet');
   const az = (a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' });          // each group A to Z, for an easier find (director, 2026-12-04)
   const ours = tasks.filter(t => !t.addon).sort(az), addons = tasks.filter(t => t.addon).sort(az);
-  const box = t => '<label title="' + esc(t.label) + '"><input type="checkbox" onchange="qsTick(\'' + mpJsq(t.key) + '\', this.checked)"' + (s.ticked[t.key] ? ' checked' : '') + '><span>' + esc(t.label) + '</span></label>';
+  const box = t => '<label title="' + esc(t.addon ? t.key : t.label) + '"><input type="checkbox" onchange="qsTick(\'' + mpJsq(t.key) + '\', this.checked)"' + (s.ticked[t.key] ? ' checked' : '') + '><span>' + esc(t.label) + '</span></label>';
   const link = (call, words) => '<a class="lm-link" role="button" tabindex="0" onclick="' + call + '" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();' + call + ';}">' + esc(words) + '</a>';
   let h = '<div class="qs-several" role="group" aria-label="' + esc(QS_WORDS.severalTitle) + '"><b>' + esc(QS_WORDS.severalTitle) + '</b>' +
     '<div class="qs-sstep"><span>' + esc(QS_WORDS.severalPick) + '</span><span>' + link('qsTickAll(true)', QS_WORDS.selectAll) + ' <span class="qs-sdot">\u00b7</span> ' + link('qsTickAll(false)', QS_WORDS.clear) + '</span></div>' +
     (ours.length ? '<div class="qs-sgl">' + esc(QS_WORDS.severalOurs) + '</div><div class="qs-grid">' + ours.map(box).join('') + '</div>' : '') +
-    (addons.length ? '<div class="qs-sgl">' + esc(QS_WORDS.severalAddons(addons.length)) + '</div><div class="qs-grid qs-mono">' + addons.map(box).join('') + '</div>' : '') +
+    (addons.length ? '<div class="qs-sgl">' + esc(QS_WORDS.severalAddons(addons.length)) + '</div><div class="qs-grid">' + addons.map(box).join('') + '</div>' : '') +
     '<div class="qs-sstep"><span>' + esc(QS_WORDS.severalChoose) + '</span></div><div class="qs-pair"><div><button type="button" class="qs-sel" aria-haspopup="listbox" aria-label="' + esc(QS_WORDS.pickService) + '" onclick="qsSeveralOpen(\'service\')"><span>' + esc(s.service ? qsServiceShown('*', s.service) : QS_WORDS.chooseService) +
     '</span><span class="m">▾</span></button></div><div><button type="button" class="qs-sel" aria-haspopup="listbox" aria-label="' + esc(QS_WORDS.pickModel) + '" onclick="qsSeveralOpen(\'model\')"><span>' + esc(s.model ? qsModelName(s.model) : QS_WORDS.chooseModel) + '</span><span class="m">▾</span></button></div></div>';
   if (qs.open && qs.open.key === '*') h += '<table class="ov-table qs-table"><tbody>' + qsPickRow(1, null) + '</tbody></table>';
@@ -595,56 +629,112 @@ function qsModelName(ai) {
   return m ? m.name : ai;
 }
 // ---- the card ----
+function qsAz(a, b) { return String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }); }          // A to Z, capitals aside (director, 2026-12-07)
 function qsOrdered() {
   const d = qs.d, q = qs.tq.toLowerCase();
   const rows = d.tasks.filter(t => !q || (t.label + ' ' + t.key + ' ' + (t.first ? t.first.model + ' ' + t.first.service : '') + ' ' + (t.sentModel || '')).toLowerCase().indexOf(q) >= 0);
-  const used = t => { const c = qsCounts(t.key); return c && c.handled ? c.handled : 0; };
-  const fresh = t => (typeof ntPending === 'function' && ntPending(t.key)) ? 1 : 0;          // a task SkyrimNet just added that still needs a decision is shown first (new_tasks_ui.py)
-  return rows.map((t, i) => ({ t: t, i: i })).sort((a, b) => (fresh(b.t) - fresh(a.t)) || (used(b.t) - used(a.t)) || (a.i - b.i)).map(x => x.t);          // a new task that needs a decision first, then the busiest, the rest as the Routing tab lists them
+  return rows.sort((a, b) => (qsFresh(b) - qsFresh(a)) || qsAz(a, b));          // a new task that still needs a decision is shown first
 }
+// ---- mod families: 2 or more tasks of one family on the same service and model are one row ----
+function qsFolding() { return !qs.tq && qs.all && qs.view !== 'az'; }          // never while searching, in "In use only" or in A to Z: nothing is changed that cannot be seen
+function qsFamilyMembers(id) { return qs.d.tasks.filter(t => t.family && t.family.id === id); }
+function qsFoldable(members) {
+  const one = members[0];
+  return members.length > 1 && !!one.first && members.every(t => t.first && t.first.ai === one.first.ai && !t.setInRouting && !qsIsMulti(t) && t.card !== 'skyrimnet' && !t.plainName && !qs.manage[t.key] && !qsFresh(t));
+}
+function qsKeepOpen(key) {          // one task of a family is being changed on its own: its rows stay on screen, even when that makes the family match again
+  const t = qs.d && qs.d.tasks.find(x => x.key === key);
+  if (t && t.family && qsFolding()) { qs.openFams[t.family.id] = true; qsStore('qsFamilies', qs.openFams); }
+}
+function qsReveal(key) { const t = qs.d && qs.d.tasks.find(x => x.key === key); if (t && t.family) qs.openFams[t.family.id] = true; }
+function qsFamily(ri) {
+  const t = qsReg[ri];
+  if (!t) return;
+  qsDismissOthers('none');
+  if (qs.openFams[t.famId]) delete qs.openFams[t.famId]; else qs.openFams[t.famId] = true;
+  qsStore('qsFamilies', qs.openFams);
+  ovRepaint();
+}
+function qsItemsOf(tasks) {          // the band's rows, A to Z: a task, or a family row with its tasks
+  const out = [], done = {};
+  for (const t of tasks) {
+    const id = qsFolding() && t.family && t.family.id;
+    const members = id ? qsFamilyMembers(id) : [];
+    if (!id || !qsFoldable(members)) { out.push({ label: t.label, task: t }); continue; }
+    if (done[id]) continue;
+    done[id] = true;
+    const row = { key: 'f:' + members[0].key, label: t.family.name, famId: id, members: members.map(m => m.key), first: members[0].first, backups: [], state: members[0].state, hasRoute: true, how: 'order' };
+    qs.famRows[row.key] = row;
+    out.push({ label: row.label, task: row, kids: members.slice().sort(qsAz) });
+  }
+  return out.sort(qsAz);
+}
+function qsRowsOf(tasks) {
+  return qsItemsOf(tasks).map(x => {
+    if (!x.kids) return qsRow(x.task, 0);
+    const open = !!qs.openFams[x.task.famId] || x.kids.some(t => qs.err[t.key] || (qs.open && qs.open.key === t.key) || (qs.flash && qs.flash.key === t.key) || qs.multi === t.key);
+    return qsRow(x.task, 0, { famOpen: open }) + (open ? x.kids.map(t => qsRow(t, 0, { kid: true })).join('') : '');
+  }).join('');
+}
+// ---- the bands of each view ----
+function qsServiceBands(tasks) {
+  const by = new Map(), routed = [], none = [];
+  for (const t of tasks) {
+    const service = t.card === 'skyrimnet' ? (t.skyrimnetUsing || {}).service : t.first && t.first.service;
+    if (t.first && (t.setInRouting || qsIsMulti(t))) routed.push(t);
+    else if (!service) none.push(t);
+    else { if (!by.has(service)) by.set(service, []); by.get(service).push(t); }
+  }
+  const bands = [...by.keys()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map(name => ({ name: name, tasks: by.get(name) }));
+  return bands.concat([{ name: QS_WORDS.noService, tasks: none }, { name: QS_WORDS.routed, tasks: routed }]);
+}
+function qsBands(tasks) {
+  if (qs.view === 'service') return qsServiceBands(tasks);
+  if (qs.view === 'az') return [{ name: QS_WORDS.tasks, tasks: tasks }];
+  return [{ name: QS_WORDS.core, tasks: tasks.filter(t => !t.addon) }, { name: QS_WORDS.mods, tasks: tasks.filter(t => t.addon) }];
+}
+// A band's heading; the first one carries the view switch and the two table buttons.
+function qsHead(name, count, tools) {
+  const words = esc(name) + (count === null ? '' : '<span class="qs-n">' + count + '</span>');
+  return '<tr class="qs-head"><td colspan="4">' + (tools ? '<div class="qs-hbar"><span>' + words + '</span>' + qsTools() + '</div>' : words) + '</td></tr>';
+}
+function qsTools() {
+  const seg = v => '<button type="button" class="' + (qs.view === v ? 'on' : '') + '" aria-pressed="' + (qs.view === v) + '" onclick="qsView(\'' + v + '\')">' + esc(QS_WORDS.views[v]) + '</button>';
+  return '<span class="qs-hbtns"><span class="qs-seg" role="group" aria-label="' + esc(QS_WORDS.viewsLabel) + '">' + seg('section') + seg('service') + seg('az') + '</span>' +
+    '<button type="button" class="ghost' + (qs.several ? ' on' : '') + '" aria-pressed="' + !!qs.several + '" onclick="qsSeveralToggle()">' + esc(QS_WORDS.several) + '</button>' +
+    '<button type="button" class="ghost' + (qs.all ? '' : ' on') + '" aria-pressed="' + !qs.all + '" onclick="qsAll()">' + esc(QS_WORDS.inUse) + '</button></span>';
+}
+function qsView(v) { qs.view = v; qsStore('qsView', v); qsDismissOthers('none'); ovRepaint(); }
 function qsBody() {
   const d = qs.d;
-  if (!d) return '<div class="lm-muted">' + esc(QS_WORDS.reading) + '</div>';
-  const ordered = qsOrdered(), searching = !!qs.tq;
-  const shown = searching || qs.all ? ordered : ordered.slice(0, QS_SHORT);
-  const all = d.customRoutes || [], q = qs.tq.toLowerCase(), routes = searching ? all.filter(c => String(c.name).toLowerCase().indexOf(q) >= 0) : all;
-  const total = d.tasks.length + (all.length ? 1 : 0), rows = shown.length + (routes.length ? 1 : 0);          // the Custom routes row counts as one row
-  const head = name => '<tr class="qs-head"><td colspan="3">' + esc(name) + '</td></tr>';
-  let h = '<div class="qs-tw"><table class="ov-table qs-table" aria-label="' + esc(QS_WORDS.title) + '"><tr>' + QS_WORDS.cols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>';
-  h += qsTasksHead(rows, total);
-  if (qs.several) h += '<tr class="qs-srow"><td colspan="3">' + qsSeveralHtml() + '</td></tr>';          // it opens right under the Tasks heading
-  shown.forEach((t, i) => { h += qsRow(t, i); });
-  if (routes.length) h += qsCustomRows(all, routes, searching);
-  if (!shown.length && !routes.length) h += '<tr><td colspan="3" class="soft">' + esc(QS_WORDS.noMatch.replace('models', 'tasks')) + '</td></tr>';
-  h += head(QS_WORDS.decisions) + qsRow(d.decisions, 0);
-  h += head(QS_WORDS.voice) + qsRow(d.voice, 0);
-  h += head(QS_WORDS.fallback) + qsRow(Object.assign({}, d.everythingElse, { label: QS_WORDS.everything }), 0) + '</table></div>';
-  return h;
+  if (!d) return qsWaiting();
+  qs.famRows = {};
+  const searching = !!qs.tq, every = searching || qs.all, q = qs.tq.toLowerCase();
+  const tasks = qsOrdered().filter(t => every || qsFresh(t) || qsAsked(t.key));
+  const routes = (d.customRoutes || []).filter(c => searching ? String(c.name).toLowerCase().indexOf(q) >= 0 : every || qsAsked(c.key)).sort((a, b) => qsAz({ label: a.name }, { label: b.name }));
+  let h = '<div class="qs-tw"><table class="ov-table qs-table" aria-label="' + esc(QS_WORDS.title) + '"><colgroup><col class="t"><col class="s"><col class="m"><col class="r"></colgroup><tr>' + QS_WORDS.cols.map(c => '<th>' + esc(c) + '</th>').join('') + '<th></th></tr>';
+  h += tasks.filter(qsFresh).map(t => qsRow(t, 0)).join('');          // new tasks needing a decision: at the very top in every view
+  let first = true;
+  const band = (name, count, rows) => {
+    h += qsHead(name, count, first);
+    if (first && qs.several) h += '<tr class="qs-srow"><td colspan="4">' + qsSeveralHtml() + '</td></tr>';          // it opens right under the heading that has its button
+    first = false;
+    h += rows;
+  };
+  for (const b of qsBands(tasks.filter(t => !qsFresh(t)))) if (b.tasks.length) band(b.name, b.tasks.length, qsRowsOf(b.tasks));
+  if (routes.length) band(QS_WORDS.custom, routes.length, qsCustomRows(routes));
+  if (first) band(QS_WORDS.tasks, null, tasks.length ? '' : '<tr><td colspan="4" class="soft">' + esc(searching ? QS_WORDS.noMatch.replace('models', 'tasks') : QS_WORDS.noneAsked) + '</td></tr>');
+  band(QS_WORDS.decisions, 1, qsRow(d.decisions, 0));
+  band(QS_WORDS.voice, 1, qsRow(d.voice, 0));
+  band(QS_WORDS.fallback, 1, qsRow(Object.assign({}, d.everythingElse, { label: QS_WORDS.everything }), 0));
+  return h + '</table></div>';
 }
-// ---- the Tasks heading (2026-12-04 tidy-up): the count of the rows shown ("4 of 33" while the list is cut down or searched, "33" when all show), then Set several at once and the toggle ----
-function qsTasksHead(rows, total) {
-  const n = qs.d.tasks.length;
-  const pill = '<span class="qs-count">' + esc(rows < total ? QS_WORDS.countOf(rows, total) : String(total)) + '</span>';
-  const several = '<button type="button" class="ghost' + (qs.several ? ' on' : '') + '" aria-pressed="' + !!qs.several + '" onclick="qsSeveralToggle()">' + esc(QS_WORDS.several) + '</button>';
-  const toggle = n > QS_SHORT ? '<button type="button" class="ghost" aria-pressed="' + !!qs.all + '" onclick="qsAll()">' + esc(qs.all ? QS_WORDS.showInUse(Math.min(QS_SHORT, n)) : QS_WORDS.showAll(n)) + '</button>' : '';
-  return '<tr class="qs-head"><td colspan="3"><div class="qs-hbar"><span>' + esc(QS_WORDS.tasks) + pill + '</span><span class="qs-hbtns">' + several + toggle + '</span></div></td></tr>';
-}
-// ---- Custom routes (2026-12-04): one row, closed by default, made and changed only in Routing; opened (or found by a search), one read-only row each with its own Edit ----
+// ---- Custom routes: made and changed only in Routing, one read-only row each ----
 function qsRouteModels(c) { const m = c.models || []; return m.length ? m[0] + (m.length > 1 ? QS_WORDS.andMore(m.length - 1) : '') : QS_WORDS.noModels; }
-function qsCustomRows(all, routes, searching) {
-  const open = searching || !!qs.customOpen, names = all.map(c => c.name);
-  const first = names.slice(0, 3).join(', ') + (names.length > 3 ? QS_WORDS.andMore(names.length - 3) : '');
-  let h = '<tr class="qs-crow"><td class="ov-wrap"><div class="qs-tn"><button type="button" class="qs-chev" aria-expanded="' + open + '" onclick="qsCustomToggle()"><span class="qs-chevmark" aria-hidden="true"></span><b>' + esc(QS_WORDS.custom) + '</b></button><span class="qs-count">' + all.length + '</span></div></td>' +
-    '<td><span class="qs-static">' + esc(QS_WORDS.inRouting) + '</span></td><td><div class="qs-modelcell"><div class="qs-plain" title="' + esc(names.join(', ')) + '">' + (open ? '' : esc(first)) + '</div>' +
-    '<button type="button" class="ghost" aria-label="' + esc(QS_WORDS.editRouting + ': ' + QS_WORDS.custom) + '" onclick="qsEditCustom(\'' + mpJsq(all[0].key) + '\')">' + esc(QS_WORDS.editRouting) + '</button></div></td></tr>';
-  if (!open) return h;
-  for (const c of routes) {
-    h += '<tr class="qs-csub"><td class="ov-wrap"><div class="qs-plain" title="' + esc(c.name) + '">' + esc(c.name) + '</div></td><td><div class="qs-plain">' + esc(QS_WORDS.inRouting) + '</div></td>' +
-      '<td><div class="qs-modelcell"><div class="qs-plain" title="' + esc((c.models || []).join(', ')) + '">' + esc(qsRouteModels(c)) + '</div><button type="button" class="ghost" aria-label="' + esc(QS_WORDS.editRouting + ': ' + c.name) + '" onclick="qsEditCustom(\'' + mpJsq(c.key) + '\')">' + esc(QS_WORDS.edit) + '</button></div></td></tr>';
-  }
-  return h;
+function qsCustomRows(routes) {
+  return routes.map(c => '<tr class="qs-crow"><td class="ov-wrap"><div class="qs-tn"><b>' + esc(c.name) + '</b></div></td><td><span class="qs-static">' + esc(QS_WORDS.inRouting) + '</span></td>' +
+    '<td><div class="qs-modelcell"><div class="qs-plain" title="' + esc((c.models || []).join(', ')) + '">' + esc(qsRouteModels(c)) + '</div><button type="button" class="ghost" aria-label="' + esc(QS_WORDS.editRouting + ': ' + c.name) + '" onclick="qsEditCustom(\'' + mpJsq(c.key) + '\')">' + esc(QS_WORDS.editRouting) + '</button></div></td><td class="qs-rest"></td></tr>').join('');
 }
-function qsCustomToggle() { qs.customOpen = !qs.customOpen; ovRepaint(); }
 function qsEditCustom(key) { showMainTab('routing'); if (typeof fmOpenTask === 'function') fmOpenTask(key); }          // that route's map in Routing (its CUSTOM group in the task list)
 // ---- the page's one slim line: search and the presets (the two table buttons sit on the Tasks heading) ----
 function qsSlim(d) {
@@ -671,7 +761,7 @@ function qsCard(d) {
   qsReg = []; qsPopN = 0;
   if (typeof wcOff === 'function' && wcOff()) return wcPanel();          // Quick switch is off: one short panel instead of the card (welcome_ui.py)
   let h = '<div class="card qs-page"><div class="qs-kick">' + esc(QS_WORDS.kick) + '</div><h2 class="qs-h" id="qsTitle">' + esc(QS_WORDS.heading) + '</h2><div class="qs-note"><span class="hp-how"><a onclick="openHelp(\'quick-switch\')">How do I set this up?</a></span></div>';
-  if (!qs.d) return h + '<div class="lm-muted">' + esc(QS_WORDS.reading) + '</div></div>';
+  if (!qs.d) return h + qsWaiting() + '</div>';
   h += qsClashHtml(qs.d) + qsJobHtml() + qsSetupCard(qs.d);
   if (qs.note) h += '<div class="qs-note">' + mpWarnSoft(qs.note) + '</div>';
   h += qsSlim(qs.d);
@@ -688,12 +778,13 @@ async function qsChooseJobFor(x) {
   if (!qs.d && typeof qsLoad === 'function') await qsLoad();
   qsDismissOthers('none');
   qs.flash = null;
-  qs.job = { service: String(x.service || ''), model: String(x.model || ''), label: String(x.label || x.model || ''), task: '', warn: '', go: null };
+  qs.job = { service: String(x.service || ''), model: String(x.model || ''), label: String(x.label || x.model || ''), decisions: !!x.decisions, task: x.decisions ? 'decisions' : '', warn: '', go: null };
   ovRepaint();
   setTimeout(() => { const e = document.getElementById('qsJobBox'); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'nearest' }); }, 30);
 }
-function qsJobTasks() {          // every task, in the table's order, Everything else last
+function qsJobTasks() {          // every task, in the table's order, Everything else last; a decision model has the one job
   if (!qs.d) return [];
+  if (qs.job && qs.job.decisions) return [{ key: 'decisions', label: QS_WORDS.decisions }];
   const mark = (t, label) => label + (t && t.setInRouting ? ' (' + QS_WORDS.inRouting + ')' : '');
   return qsOrdered().map(t => ({ key: t.key, label: mark(t, t.label) })).concat([{ key: 'everything_else', label: mark(qs.d.everythingElse, QS_WORDS.everything) }]);
 }
@@ -703,7 +794,7 @@ function qsJobHtml() {
   const opts = '<option value="">' + esc(QS_WORDS.jobChoose) + '</option>' + qsJobTasks().map(t => '<option value="' + esc(t.key) + '"' + (j.task === t.key ? ' selected' : '') + '>' + esc(t.label) + '</option>').join('');
   return '<div class="mp-card" id="qsJobBox" role="group" aria-label="' + esc(QS_WORDS.jobTitle(j.label)) + '"><b>' + esc(QS_WORDS.jobTitle(j.label)) + '</b> <span class="lm-muted">' + esc(j.model) + (j.service ? ' \u00b7 ' + esc(j.service) : '') + '</span>' +
     '<div class="qs-job"><select id="qsJobSel" aria-label="' + esc(QS_WORDS.jobChoose) + '" onchange="qsJobPick(this.value)">' + opts + '</select><button type="button" class="primary"' + (j.task ? '' : ' disabled') + ' onclick="qsJobUse()">' + esc(QS_WORDS.use) + '</button><button type="button" class="ghost" onclick="qsJobCancel()">' + esc(QS_WORDS.cancel) + '</button>' +
-    '<span class="qs-note" style="margin:0">or <a class="lm-link" role="button" tabindex="0" onclick="qsJobSeveral()">' + esc(QS_WORDS.jobSeveral) + '</a></span></div>' +
+    (j.decisions ? '' : '<span class="qs-note" style="margin:0">or <a class="lm-link" role="button" tabindex="0" onclick="qsJobSeveral()">' + esc(QS_WORDS.jobSeveral) + '</a></span>') + '</div>' +
     (j.warn ? mpWarn(j.warn, { cls: 'lm-warn ov-warnline', attrs: 'style="margin-top:8px"' }) : '') + '</div>';
 }
 function qsJobPick(v) { if (qs.job) { qs.job.task = v; qs.job.warn = ''; ovRepaint(); } }
@@ -713,8 +804,9 @@ function qsJobResolve(j, task) {          // the service and exact model name th
   const e = qs.opts[qsOptKey(task)], list = e && e.data && e.data.services;
   if (!list) return { err: 'service' };
   const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
-  for (const s of list) {
-    const m = s.models.find(x => same(x.ai, j.model) || same(x.name, j.model) || same(String(x.ai).split('/').slice(1).join('/'), j.model));
+  const bare = j.decisions && String(j.model).indexOf(j.service + '/') === 0 ? String(j.model).slice(j.service.length + 1) : j.model;
+  for (const s of j.decisions ? list.filter(s => same(s.service, j.service)) : list) {          // (two services can offer a decision model of the same name)
+    const m = s.models.find(x => same(x.ai, bare) || same(x.ai, j.model) || same(x.name, j.model) || same(String(x.ai).split('/').slice(1).join('/'), j.model));
     if (m) return { service: s.service, ai: m.ai };
   }
   const bySvc = list.find(s => same(s.service, j.service) || same(s.shown, j.service));

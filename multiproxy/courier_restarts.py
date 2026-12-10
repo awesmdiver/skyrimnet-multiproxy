@@ -4,7 +4,9 @@ An update restarts the Courier, and since Courier 36 every engine closes with th
 "start the voice there" went out while the update was finishing; the voice did come back (Most natural, the 16-bit Breeze, loads slowly), but for minutes nothing
 said what was going on. This keeps it in one place, on the main device only (no Courier file changes):
 
-  * Just before the update is applied, what runs there is noted (voice, decision model, speech to text, models in the built-in llama.cpp).
+  * Just before the update is applied, what runs there is noted (voice, decision model, speech to text, models in the built-in llama.cpp). It was running, so it comes back
+    whatever "Start other devices' models myself" says (2026-12-07): that switch is only about what starts when MultiProxy starts. What the person stops meanwhile stays
+    stopped (`note_stopped`).
   * While it is applied, nothing is sent to that device: a start asked for meanwhile (a device coming online starts its voice and decisions by itself) is held, and added.
   * When the update ends, each one that is not running is started again (one log line each, naming the device) and followed until it is ready (one log line, with how long
     it took). The Overview's machine row and the Other devices row say so on the "Updating Courier" line (`line`).
@@ -18,6 +20,8 @@ import logging
 import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Optional
+
+import manual_start
 
 UP = ("ready", "too_slow")                                          # running (too_slow is running, only slow)
 STARTING = ("starting", "getting_ready", "loading")
@@ -45,6 +49,7 @@ class Plan:
     phase: str = "before"                         # before (the update is being applied) | restarting (it ended: they are starting again)
     at: float = field(default_factory=time.time)
     left: set = field(default_factory=set)        # keys still being followed in the restarting phase
+    held: set = field(default_factory=set)        # keys that were NOT running: a start asked for by itself during the update (the switch still counts for these)
 
 
 def line_words(keys) -> str:
@@ -65,6 +70,8 @@ class Restarts:
         self.remotes, self.log = remotes, log or logging.getLogger("multiproxy")
         self.poll, self.settle, self.stuck, self.give_up = poll, settle, stuck, give_up
         self.kinds: dict = {}
+        self.by_hand: Callable[[], bool] = lambda: False          # "Start other devices' models myself" (set by multiproxy, read live): nothing that was not running starts
+        self._off: set = set()                    # {(device id, key)} the person stopped it there: not brought back, not sent again
         self.plans: dict = {}                     # {device id: Plan}
         self._follows: dict = {}                  # {(device id, key): task}
 
@@ -88,9 +95,12 @@ class Restarts:
         """The update is about to be applied on that device: note what runs there now, and hold every start until it ends."""
         running = {k: (w, a) for k, (w, s, a) in self.services(r.report).items() if s in WAS_RUNNING}
         old = self.plans.get(r.id)
+        held: set = set()
         if old is not None and old.phase == "before":
+            held = old.held - set(running)
             running = {**old.services, **running}
-        self.plans[r.id] = Plan(running)
+        self._off = {x for x in self._off if x[0] != r.id}
+        self.plans[r.id] = Plan(running, held=held)
 
     def not_applied(self, r) -> None:
         """The device said it is busy: the update was not applied. Nothing restarts, nothing is held (a start held meanwhile goes now)."""
@@ -111,9 +121,33 @@ class Restarts:
         """A start for that device while its update is being applied: kept, and sent when the update ends. True when it was held (do not send it now)."""
         if not self.holding(pc):
             return False
-        self.plans[pc].services.setdefault(key, (word, arg))
+        plan = self.plans[pc]
+        if key not in plan.services:
+            plan.services[key] = (word, arg)
+            plan.held.add(key)
+        self._off.discard((pc, key))
         self.log.info(f"Starting the {word} on {self._label(pc)} after its Courier update (it is updating now)")
         return True
+
+    def coming_back(self, pc: str, key: str) -> bool:
+        """That one was running there when its update began and is still to be started again or followed."""
+        plan = self.plans.get(pc)
+        return plan is not None and key not in plan.held and key in (plan.services if plan.phase == "before" else plan.left)
+
+    def stopped(self, pc: str, key: str) -> None:
+        """The person stopped it on that device (or moved it away): it is not brought back and no start is sent again. "model:*" is every model there."""
+        plan = self.plans.get(pc)
+        keys = [key]
+        if key == "model:*":
+            known = list(plan.services if plan else []) + [k for d, k in self._follows if d == pc]
+            keys = [k for k in known if str(k).startswith("model:")]
+        for k in keys:
+            self._off.add((pc, k))
+            if plan is not None:
+                if plan.phase == "before":
+                    plan.services.pop(k, None)
+                else:
+                    plan.left.discard(k)
 
     def after_update(self, r) -> None:
         """The update ended (whatever the result): start again what ran there before and is not running now, and follow each until it is ready."""
@@ -138,20 +172,27 @@ class Restarts:
 
     async def _bring_back(self, r, plan: Plan, key: str, word: str, arg) -> None:
         try:
+            if (r.id, key) in self._off:
+                return
+            was_running = key not in plan.held
             state = (self.services(r.report).get(key) or (word, None, arg))[1]
             if state in WAS_RUNNING:
                 sent = None                           # (it came back by itself, or is coming: followed, not started twice)
+            elif not was_running and self.by_hand():  # (it was not running, and the switch was turned on while the update ran)
+                self.log.info(f"{manual_start.OTHER_TITLE} is on: not restarting the {word} on {r.label}")
+                return
             else:
                 self.log.info(f"Restarting the {word} on {r.label} after the Courier update")
                 await self._send(r, key, word, arg)
                 sent = time.time()
-            await self._follow(r, key, word, arg, sent, after_update=True)
+            await self._follow(r, key, word, arg, sent, after_update=True, was_running=was_running)
         finally:
             plan.left.discard(key)
 
     # ---- any start sent to a device -----------------------------------------------------------------------------------------------------------
     def watch(self, r, key: str, word: str, arg=None) -> None:
         """A start was just sent to that device: follow it (sent again once if it was lost, asked afresh if it stays "starting")."""
+        self._off.discard((r.id, key))
         old = self._follows.get((r.id, key))
         if old is not None and not old.done():
             return
@@ -183,13 +224,13 @@ class Restarts:
             r.report = rep
         return True
 
-    async def _follow(self, r, key: str, word: str, arg, sent: Optional[float], after_update: bool) -> None:
+    async def _follow(self, r, key: str, word: str, arg, sent: Optional[float], after_update: bool, was_running: bool = False) -> None:
         t0, resent = time.time(), False
         why = "after the Courier update" if after_update else "after it was started"
         while True:
             await asyncio.sleep(self.poll)
             now = time.time()
-            if now - t0 > self.give_up:
+            if now - t0 > self.give_up or (r.id, key) in self._off:
                 return
             if not await self._ask(r):
                 continue                                  # (not answering: the Courier may still be restarting)
@@ -211,6 +252,8 @@ class Restarts:
                 return
             if sent is not None and now - sent < self.settle:
                 continue                                  # (the device may not have taken the start in yet)
+            if (r.id, key) in self._off or (not was_running and self.by_hand()):
+                return                                    # (stopped by the person, or it was not running and the switch is on: never sent again)
             if resent:
                 self.log.warning(f"The {word} on {r.label} still isn't running {why}, even after it was started again. Its row shows Stopped, with Start")
                 return
@@ -251,6 +294,13 @@ def of(remotes) -> Optional[Restarts]:
         except Exception:
             return rs
     return rs
+
+
+def note_stopped(remotes, pc: str, key: str) -> None:
+    """For the routes behind a person's Stop or move: see `Restarts.stopped`."""
+    rs = of(remotes)
+    if rs is not None:
+        rs.stopped(pc, key)
 
 
 def note_text(line: Optional[dict]) -> str:

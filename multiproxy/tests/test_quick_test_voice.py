@@ -215,7 +215,7 @@ async def test_a_test_line_changes_none_of_the_engines_figures(tmp_path):
         await engine.close()
 
 
-@pytest.mark.parametrize("model,places", [("qwen3tts", 4), ("chatterbox", 4), ("breeze", 128)])
+@pytest.mark.parametrize("model,places", [("qwen3tts", 128), ("chatterbox", 4), ("breeze", 128)])
 def test_while_the_game_talks_a_test_line_never_takes_the_places_it_needs(tmp_path, model, places):
     svc = service_with(tmp_path, Recorder(model))
     assert svc.quick_places_problem("newcomer") == "", "no game line yet: nothing to push out"
@@ -231,7 +231,7 @@ def test_while_the_game_talks_a_test_line_never_takes_the_places_it_needs(tmp_pa
 
 
 def test_the_voices_prepared_at_start_count_as_the_games_and_a_program_without_places_has_no_limit(tmp_path):
-    svc = service_with(tmp_path, Recorder("qwen3tts"))
+    svc = service_with(tmp_path, Recorder("chatterbox"))
     svc.note_game_voice(None)
     svc.prep.done = {"a": "1", "b": "2", "c": "3", "d": "4"}
     assert svc.quick_places_problem("newcomer") == vs.QUICK_PLACES_FULL and svc.quick_places_problem("a") == ""
@@ -512,10 +512,10 @@ def test_the_page_has_the_switch_the_voice_block_above_it_and_the_approved_words
     html = test_client.get("/").text
     pane = html[html.index('id="userMsg"'):html.index('id="qtPane"')]
     assert pane.index('id="qtVoiceBox"') < pane.index('id="qtSeg"') < pane.index('id="testBtn"')
-    for words in (">Show only</button>", ">Show and speak</button>", ">Voice</label>", "Open Voice tab →"):
+    for words in (">Show only</button>", ">Show and speak</button>", ">Voice</label>", 'title="Open Voice tab" aria-label="Open Voice tab"'):
         assert words in pane, words
     for words in ("'Preparing voice...'", "'■ Stop'", "'Speaking'", "'▶ Play again'", "'First sound: '", "' · Whole reply ready: '", "'Ready in '", "'What the voice hears'",
-                  "'No moods'", "'Mood: '", "'Moods: '", "'Words'", "'How to say it'", "'Speak changes'", "'Reset'", "'Start voice'", "'Using '"):
+                  "'No moods'", "'Mood: '", "'Moods: '", "'Words'", "'How to say it'", "'Speak changes'", "'Reset'", "'Start voice'", "'Voices · '"):
         assert words in qvu.JS, words
     assert qv.NOT_RUNNING == "Voice not running · The voice program isn't running."
     assert "qtVoiceOpened()" in html
@@ -551,6 +551,36 @@ console.log(JSON.stringify(out));
     assert out == {"show": True, "none": True, "system": "You are Lydia.\n\nMOODS", "rest": 2, "untouched": True,
                    "tags": ["No moods", "Mood: fear", "Moods: determination, fear", "Moods: determination, fear +2"], "wav": [48, "RIFF"]}
 
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_hovering_the_moods_pill_shows_every_mood_in_order():
+    script = qvu.JS + r"""
+global.document = {createElement: tag => ({tag: tag, textContent: ''})};
+const many = qtMoodPill(['contemplation', 'contentment', 'awe', 'pride']), one = qtMoodPill(['fear']);
+console.log(JSON.stringify({text: many.textContent, title: many.title, one: one.title || ''}));
+"""
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(script)
+    out = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    assert out == {"text": "Moods: contemplation, contentment +2", "title": "contemplation, contentment, awe, pride", "one": ""}
+
+
+def test_a_removed_tag_never_joins_two_sentences():
+    """The tester's line (2026-12-05): "current. [emotion-contentment]Draconic" was spoken as "current.Draconic"."""
+    breeze = next(m for m in ve.VOICE_MODELS.values() if m.directions and not m.uses_tags)
+    conv = vs.convert_tags("a... deep... current. [emotion-contentment][prosody-speed_slow]Draconic... breath... [prosody-speed_very_slow]", sounds=False)[0]
+    words, _how = ve.spoken_parts(breeze, conv)
+    assert words == "a... deep... current. Draconic... breath..."
+    assert ve.remove_tags("Well<|emotion:fear|>, fine.<|emotion:awe|>") == "Well, fine." and ve.remove_tags("a <|emotion:awe|> b") == "a b"
+
+
+def test_the_way_to_say_it_never_repeats_a_word():
+    """The tester's line (2026-12-05): "Speak thoughtfully and slowly, slowly, very slowly." """
+    line = "<|emotion:contemplation|>The wind.<|emotion:contentment|><|prosody:speed_slow|>Draconic.<|prosody:speed_very_slow|>"
+    assert ve.direction_from_tags(line) == "Speak thoughtfully and slowly, calm and content, very slowly."
+    assert ve.direction_from_tags("<|emotion:contemplation|>Hm.<|prosody:speed_slow|>") == "Speak thoughtfully and slowly."
+    assert ve.direction_from_tags("<|prosody:speed_fast|>Go<|prosody:speed_very_fast|>!") == "Speak very quickly."
 
 @pytest.mark.skipif(NODE is None, reason="Node isn't installed")
 def test_a_marked_name_is_shown_bold_and_every_piece_goes_in_as_text():
@@ -682,3 +712,537 @@ const shown = () => ({ seg: !els.qtSeg.hidden, box: !els.qtVoiceBox.hidden, opts
         assert out["options"] == {"seg": True, "box": True, "opts": ["Loading voices…"], "disabled": True}, "the switch and the Voice row before the list, the wait in the picker"
     assert out["list"] == {"seg": True, "box": True, "opts": ["Breeze: lydia", "Breeze: built-in voice"], "disabled": False}
     assert [v["id"] for v in out["kept"]] == ["lydia", ""]
+
+
+# ---- What the voice hears: edits are a test until Use in the game (2026-12-05) ---------------------------------------------------------
+@pytest.mark.asyncio
+async def test_a_test_line_carries_the_speakers_strength_or_its_own_and_saves_nothing(app_here, monkeypatch):
+    await install(app_here)
+    app_here.engine.set_person_strength("Nazeem", 6)
+    got = []
+    service = app_here.handles.service
+    own = service.quick_line
+
+    async def spy(text, voice, exact=None, guidance_scale=None):
+        got.append(guidance_scale)
+        return await own(text, voice, exact, guidance_scale=guidance_scale)
+    monkeypatch.setattr(service, "quick_line", spy)
+    for body in ({"who": "nazeem"}, {"who": "Nazeem", "strength": 9}, {"who": "Lydia"}, {}):
+        r = await speak(app_here, text="Hello there, traveller.", **body)
+        assert r.status_code == 200, r.text
+    assert got == [6, 9, 4, None]          # the speaker's own, this test's own, Everyone's, and none for a line with no speaker
+    assert app_here.engine.emotion_people == {"Nazeem": 6}
+
+
+@pytest.mark.asyncio
+async def test_this_tests_mood_words_change_what_the_voice_hears_and_are_never_saved(app_here):
+    await install(app_here)
+    app_here.engine.model_key = "breeze"
+    app_here.engine.catalog = {**app_here.engine.catalog, "breeze": ve.VOICE_MODELS["breeze"]}
+
+    async def hears(**body):
+        return (await app_here.client.post("/quicktest/voice/hears", json={"text": "[emotion-anger]Get out of my shop.", **body})).json()
+    assert (await hears())["how"] == "Speak angrily."
+    assert (await hears(moods={"emotion:anger": "furiously, through gritted teeth"}))["how"] == "Speak furiously, through gritted teeth."
+    assert (await hears(moods={"emotion:anger": "", "emotion:nonsense": "x"}))["how"] == "Speak angrily."
+    assert app_here.engine.mood_words == {} and (await hears())["how"] == "Speak angrily."
+
+
+HEARS_PAGE = r"""
+function mk(tag) {
+  const el = { tag: tag, children: [], className: '', own: '', hidden: false, dataset: {}, attrs: {}, value: '', disabled: false, listeners: {}, title: '', style: {}, scrollHeight: 0 };
+  Object.defineProperty(el, 'textContent', { get() { return this.own + this.children.map(c => c.textContent).join(''); }, set(t) { this.own = String(t); this.children = []; } });
+  Object.defineProperty(el, 'classList', { get() { const self = el; return {
+    toggle(c, on) { const s = new Set(self.className.split(' ').filter(Boolean)); if (on === undefined ? !s.has(c) : on) s.add(c); else s.delete(c); self.className = Array.from(s).join(' '); },
+    contains(c) { return self.className.split(' ').indexOf(c) >= 0; } }; } });
+  Object.defineProperty(el, 'firstChild', { get() { return this.children[0]; } });
+  el.append = (...k) => { for (const c of k) el.children.push(typeof c === 'string' ? { textContent: c, children: [] } : c); };
+  el.replaceChildren = (...k) => { el.own = ''; el.children = []; el.append(...k); };
+  el.setAttribute = (k, v) => { el.attrs[k] = v; };
+  el.addEventListener = (t, f) => { (el.listeners[t] = el.listeners[t] || []).push(f); };
+  return el;
+}
+global.document = { createElement: mk, querySelector: () => null };
+global.$ = () => null;
+function all(el, pred, out) { out = out || []; if (pred(el)) out.push(el); for (const c of el.children || []) all(c, pred, out); return out; }
+function one(el, pred) { return all(el, pred)[0]; }
+const byText = (root, tag, t) => one(root, e => e.tag === tag && e.textContent === t);
+const has = (e, c) => (' ' + (e.className || '') + ' ').indexOf(' ' + c + ' ') >= 0;
+function type(el, value) { el.value = value; for (const f of el.listeners.input || []) f(); }
+const rowOf = (box, mood) => all(box, e => e.tag === 'tr').find(tr => { const n = one(tr, c => has(c, 'qt-mn')); return n && n.textContent === mood; });
+const tick = (box, mood, n) => all(rowOf(box, mood), e => has(e, 'qt-tk'))[n || 0];          // a mood's tick box for speaker n (0 = the first)
+const pillOf = (box, label) => one(box, e => e.tag === 'button' && has(e, 'qt-pre') && (e.textContent === label || e.textContent === label + ' \u00d7'));
+const MOODS = [{ key: 'emotion:pride', name: 'pride', words: 'proudly', builtIn: 'proudly' }, { key: 'emotion:anger', name: 'anger', words: 'angrily', builtIn: 'angrily' },
+               { key: 'emotion:fear', name: 'fear', words: 'fearfully, with a shaky voice', builtIn: 'fearfully, with a shaky voice' },
+               { key: 'style:whispering', name: 'whispering', words: 'in a whisper', builtIn: 'in a whisper' }];
+let saved = { everyone: 1, people: [{ name: 'Nazeem', strength: 4 }], moods: MOODS };
+const posts = [];
+const HEARD = { ok: true, words: 'By the Nine, out of my way.', how: 'Speak proudly, angrily.', takesHow: true, moods: ['pride', 'anger'] };
+global.fetch = async (url, opts) => {
+  const body = opts && opts.body ? JSON.parse(opts.body) : null;
+  if (opts && opts.method === 'POST' && url !== '/quicktest/voice/hears' && url !== '/quicktest/voice/sentences') posts.push([url, body]);
+  if (url === '/config/voice/emotion-people' && body) saved = { ...saved, people: [{ name: body.name, strength: body.strength }] };
+  if (url === '/config/voice/mood-words') saved = { ...saved, moods: MOODS.map(m => m.key === body.key ? { ...m, words: body.words, changed: true } : m) };
+  const data = url === '/quicktest/voice/hears' ? HEARD : saved;
+  return { ok: true, json: async () => JSON.parse(JSON.stringify(data)) };
+};
+const spoke = [];
+qtSpeak = v => { spoke.push(JSON.parse(JSON.stringify(v.ask))); };
+qtUnlockAudio = () => {};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const out = {};
+  const v = { reply: '[emotion-pride]By the Nine, [emotion-anger]out of my way.', who: 'Nazeem', open: false, fold: mk('div'), ask: { text: 'x' } };
+  qtSpoken.push(v);
+  await qtLoadHears(v);
+  const sum = one(v.fold, e => has(e, 'qt-sum')), box = one(v.fold, e => has(e, 'qt-hears'));
+  out.folded = [box.hidden, sum.textContent];
+  sum.onclick();
+  out.opened = !box.hidden;
+  out.remembered = qtHearsOpen;          // opening one box is remembered for the next reply, which is drawn open (and closing it is remembered too)
+  const next = { reply: 'Hi again.', who: 'Nazeem', open: qtHearsOpen, fold: mk('div'), ask: { text: 'Hi again.' } };
+  qtSpoken.push(next);
+  await qtLoadHears(next);
+  out.nextOpen = !one(next.fold, e => has(e, 'qt-hears')).hidden;
+  one(next.fold, e => has(e, 'qt-sum')).onclick();
+  out.afterClose = [qtHearsOpen, one(next.fold, e => has(e, 'qt-hears')).hidden, !box.hidden];          // (a reply already on the page keeps its own state)
+  one(next.fold, e => has(e, 'qt-sum')).onclick();
+  const tall = one(next.fold, e => e.tag === 'textarea' && e.value === HEARD.how);          // (on the second reply, so the first reply's edit count stays as it was)
+  out.how = [tall.tag, tall.rows];
+  tall.scrollHeight = 90; type(tall, HEARD.how + ' and more words'); out.fitShort = [tall.style.height, tall.style.overflowY];
+  tall.scrollHeight = 400; type(tall, HEARD.how + ' and a very long direction'); out.fitLong = [tall.style.height, tall.style.overflowY];
+  const how = one(box, e => e.tag === 'textarea' && e.value === HEARD.how), slider = one(box, e => e.tag === 'input' && e.type === 'range');
+  const glob = one(box, e => has(e, 'qt-glob')), use = byText(box, 'button', 'Use in the game'), speakBtn = byText(box, 'button', 'Speak changes');
+  out.start = [glob.textContent, use.disabled, speakBtn.className, slider.value, one(box, e => has(e, 'qt-sline')).textContent];
+  out.pills = all(box, e => has(e, 'qt-pre')).map(e => e.textContent);
+  tick(box, 'anger').onclick(); out.angry = how.value;
+  tick(box, 'fear').onclick(); out.afraid = how.value;
+  byText(box, 'button', 'Neutral').onclick(); out.neutral = how.value;
+  byText(box, 'button', 'As written').onclick(); out.asWritten = how.value;
+  out.lit = all(box, e => has(e, 'qt-pre') && has(e, 'on')).map(e => e.textContent);
+  out.afterPreset = [glob.textContent, use.disabled, speakBtn.className];          // a preset is a test of How to say it: nothing to save yet
+  out.moodRows = all(box, e => has(e, 'qt-mn')).map(e => e.textContent);
+  out.moodTicks = all(box, e => has(e, 'qt-tk')).map(e => e.textContent);
+  out.head = [one(box, e => has(e, 'qt-label')).textContent, all(box, e => has(e, 'qt-num')).length, one(box, e => has(e, 'qt-mck')).children.length];
+  type(slider, '7');
+  out.edited = [glob.textContent, use.disabled, speakBtn.className];
+  const anger = one(box, e => e.tag === 'input' && e.value === 'angrily');
+  type(anger, 'furiously');
+  out.twoEdits = glob.textContent;
+  byText(box, 'button', 'Neutral').onclick(); tick(box, 'anger').onclick(); out.angryNow = how.value;
+  speakBtn.onclick(); out.spoke = spoke[0];
+  await qtUseInGame(v);
+  out.posts = posts.splice(0);
+  out.afterUse = [glob.textContent, use.disabled, one(box, e => has(e, 'qt-sline')).textContent];
+  // Reset edits: a fresh reply, one edit, then Reset edits takes it away and draws the box again
+  const w = { reply: 'Hi.', who: 'Carlotta Valentia', open: true, fold: mk('div'), ask: { text: 'Hi.' } };
+  qtSpoken.push(w);
+  await qtLoadHears(w);
+  let wbox = one(w.fold, e => has(e, 'qt-hears'));
+  out.carlotta = one(wbox, e => has(e, 'qt-sline')).textContent;
+  type(one(wbox, e => e.tag === 'input' && e.type === 'range'), '3');
+  out.wEdited = one(wbox, e => has(e, 'qt-glob')).textContent;
+  byText(wbox, 'button', 'Reset edits').onclick();
+  await sleep(20);
+  wbox = one(w.fold, e => has(e, 'qt-hears'));
+  out.wReset = [one(wbox, e => has(e, 'qt-glob')).textContent, byText(wbox, 'button', 'Use in the game').disabled, one(wbox, e => e.type === 'range').value];
+  out.wPosts = posts.length;
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})();
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_what_the_voice_hears_starts_folded_and_edits_stay_a_test_until_use_in_the_game():
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(qvu.JS + HEARS_PAGE)
+    out = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
+    assert out["folded"] == [True, "▸What the voice hearsMoods: pride, anger"] and out["opened"]
+    assert out["start"] == ["", True, "qt-outl", "4", "Just for Nazeem. Use the default (1)"]
+    assert out["pills"] == ["As written", "Neutral", "Pride ×", "Anger ×"], "the pills only show what is picked (no More menu, no wall of moods)"
+    # the ticks in the list are the one truth: unticking anger drops it, ticking fear adds it, Neutral empties it, As written puts the reply's own back
+    assert (out["angry"], out["afraid"], out["neutral"], out["asWritten"]) == ("Speak proudly.", "Speak proudly, fearfully, with a shaky voice.", "", "Speak proudly, angrily.")
+    assert out["lit"] == ["As written", "Pride ×", "Anger ×"] and out["afterPreset"] == ["", True, ""]
+    assert out["moodRows"] == ["anger", "fear", "pride", "whispering"], "every mood the voice has, alphabetical by the shown name; the reply's own are not moved up"
+    assert out["moodTicks"] == ["✓", "", "✓", ""] and out["head"] == ["Pick moods and edit how they sound", 0, 1], "one speaker: one tick column, no numbers"
+    assert (out["remembered"], out["nextOpen"], out["afterClose"]) == (True, True, [False, True, True]) and out["how"] == ["textarea", 2]
+    assert out["fitShort"] == ["92px", "hidden"] and out["fitLong"] == ["200px", "auto"]
+    assert out["edited"] == ["● 1 edit is only in this test so far", False, ""]
+    assert out["twoEdits"] == "● 2 edits are only in this test so far" and out["angryNow"] == "Speak furiously."
+    assert out["spoke"] == {"exact": {"words": "By the Nine, out of my way.", "how": "Speak furiously."}, "strengths": [7]}
+    assert out["posts"] == [["/config/voice/emotion-people", {"name": "Nazeem", "strength": 7}], ["/config/voice/mood-words", {"key": "emotion:anger", "words": "furiously"}]]
+    assert out["afterUse"] == ["", True, "Just for Nazeem. Use the default (1)"]
+    assert out["carlotta"] == "The default. Move it to set one for Carlotta Valentia."
+    assert out["wEdited"] == "● 1 edit is only in this test so far"
+    assert out["wReset"] == ["", True, "1"] and out["wPosts"] == 0
+
+
+# ---- 5.1: moods mix and match (design/mockup-moods-fold-and-more.html) ---------------------------------------------------------------------------
+def test_the_pill_names_cover_the_21_moods_2_styles_and_6_speeds_and_pitches():
+    groups = dict(qvu.MORE_GROUPS)
+    assert list(groups) == ["Moods", "Styles", "Speed and pitch"]
+    assert len(groups["Moods"]) == 21 and groups["Moods"][0] == ("emotion:affection", "Affection") and ("emotion:awe", "Awe") in groups["Moods"]
+    assert groups["Styles"] == [("style:singing", "Singing"), ("style:shouting", "Shouting")]
+    assert [n for _k, n in groups["Speed and pitch"]] == ["Very slow", "Slow", "Fast", "Very fast", "Low pitch", "High pitch"]
+    assert {k for g in groups.values() for k, _n in g} | {"style:whispering"} == set(ve.DIRECTIONS)
+
+
+JOIN_CASES = [["emotion:anger", "emotion:awe"], ["emotion:determination", "emotion:awe", "prosody:pitch_low"], ["emotion:contemplation", "prosody:speed_slow"],
+              ["prosody:speed_slow", "prosody:speed_very_slow"], ["prosody:speed_fast", "emotion:fear", "prosody:speed_very_fast"], ["style:whispering"], []]
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_two_moods_on_at_once_make_one_how_to_say_it_the_way_a_game_lines_tags_do():
+    js = qvu.JS + "\nconst W = " + json.dumps(ve.DIRECTIONS) + ";\nconsole.log(JSON.stringify(" + json.dumps(JOIN_CASES) + ".map(ks => qtJoinMoods(ks, k => W[k]))));\n"
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write("global.document = undefined;\n" + js)
+    got = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
+    assert got == [ve.direction_from_tags("".join(f"<|{k}|>" for k in ks) + "Hi.") for ks in JOIN_CASES]
+    assert got[0] == "Speak angrily, in awe, hushed and amazed."
+
+
+MIX_PAGE = HEARS_PAGE.split("(async () => {")[0].replace(
+    "               { key: 'style:whispering', name: 'whispering', words: 'in a whisper', builtIn: 'in a whisper' }];",
+    "               { key: 'style:whispering', name: 'whispering', words: 'in a whisper', builtIn: 'in a whisper' },\n"
+    "               { key: 'emotion:awe', name: 'awe', words: 'in awe, hushed and amazed', builtIn: 'in awe, hushed and amazed' },\n"
+    "               { key: 'prosody:pitch_low', name: 'pitch low', words: 'deeply', builtIn: 'in a low pitch', changed: true }];") + r"""
+const rowsOn = box => all(box, e => e.tag === 'tr').filter(tr => all(tr, c => has(c, 'qt-tk') && has(c, 'on')).length).map(tr => one(tr, c => has(c, 'qt-mn')).textContent);          // (the moods that are ticked: every other mood is listed too, unticked)
+const litPills = box => all(box, e => has(e, 'qt-pre') && has(e, 'on')).map(e => e.textContent);
+(async () => {
+  const out = {};
+  qtWantMood('emotion:awe');          // the Voice tab's → before any reply: picked once one arrives
+  const v = { reply: '[emotion-pride]By the Nine, [emotion-anger]out of my way.', who: 'Nazeem', open: false, fold: mk('div'), ask: { text: 'x' } };
+  qtSpoken.push(v);
+  await qtLoadHears(v);
+  const box = one(v.fold, e => has(e, 'qt-hears')), how = one(box, e => e.tag === 'textarea' && has(e, 'qt-mono') && e.value.indexOf('Speak') === 0);
+  out.wanted = [v.open, how.value, rowsOn(box), litPills(box)];
+  out.everyMood = all(box, e => has(e, 'qt-mn')).length;
+  const names = () => all(box, e => has(e, 'qt-mn')).map(e => e.textContent);
+  out.order0 = names();
+  byText(box, 'button', 'Neutral').onclick();
+  tick(box, 'anger').onclick(); tick(box, 'whispering').onclick();
+  out.two = [how.value, litPills(box), rowsOn(box)];
+  tick(box, 'pitch low').onclick();
+  out.picked = [how.value, litPills(box), rowsOn(box)];
+  pillOf(box, 'Low pitch').onclick();
+  out.offAgain = [how.value, litPills(box), rowsOn(box)];
+  pillOf(box, 'Anger').onclick();
+  out.angryOff = [how.value, rowsOn(box)];
+  // the tester's bug: the phrase deleted by hand, the mood still ticked. The text is now the player's own; the ticks stay; the next tick rebuilds the text from the ticks.
+  type(how, 'Speak like a pirate.');
+  out.hand = [how.value, litPills(box), rowsOn(box)];
+  tick(box, 'fear').onclick();
+  out.rebuilt = [how.value, litPills(box), rowsOn(box)];
+  type(how, '');
+  tick(box, 'fear').onclick();
+  out.untickAfterHand = [how.value, rowsOn(box)];
+  pillOf(box, 'As written').onclick();
+  out.asWritten = [how.value, litPills(box), rowsOn(box)];
+  out.orderEnd = names();
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})();
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_moods_mix_and_match_in_quick_test():
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(qvu.JS + MIX_PAGE)
+    out = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
+    assert out["wanted"] == [True, "Speak proudly, angrily, in awe, hushed and amazed.", ["anger", "awe", "pride"], ["Pride ×", "Anger ×", "Awe ×"]], "the Voice tab's → before a reply: picked once it arrives"
+    assert out["order0"] == sorted(out["order0"], key=str.lower) and out["orderEnd"] == out["order0"], "alphabetical, and ticking, unticking and hand edits never move a row"
+    assert out["everyMood"] == 6, "every mood the voice has is in the list, not only the ones the reply uses"
+    assert out["two"] == ["Speak angrily, in a whisper.", ["Anger ×", "Whispering ×"], ["anger", "whispering"]], "ticked in the order they were ticked, joined like a game line's tags"
+    assert out["picked"] == ["Speak angrily, in a whisper, deeply.", ["Anger ×", "Whispering ×", "Low pitch ×"], ["anger", "pitch low", "whispering"]]
+    assert out["offAgain"] == ["Speak angrily, in a whisper.", ["Anger ×", "Whispering ×"], ["anger", "whispering"]], "a pill's cross unticks it in the list"
+    assert out["angryOff"] == ["Speak in a whisper.", ["whispering"]]
+    assert out["hand"] == ["Speak like a pirate.", ["Whispering ×"], ["whispering"]], "typed by hand: the text is theirs and the ticks stay as they are"
+    assert out["rebuilt"] == ["Speak in a whisper, fearfully, with a shaky voice.", ["Whispering ×", "Fear ×"], ["fear", "whispering"]], "the next tick rebuilds the text from the ticks"
+    assert out["untickAfterHand"] == ["Speak in a whisper.", ["whispering"]]
+    assert out["asWritten"] == ["Speak proudly, angrily.", ["As written", "Pride ×", "Anger ×"], ["anger", "pride"]]
+
+
+# ---- pick moods by ticking them in the list: two speakers get a tick column each, numbered, one colour in two looks (solid and outline) --------------
+TWO_PAGE = HEARS_PAGE.split("(async () => {")[0] + r"""
+(async () => {
+  const out = {};
+  const v = { reply: 'x', who: 'Nazeem', parts: [{ speaker: 'Nazeem', text: '[emotion-pride]Hi.' }, { speaker: 'Carlotta', text: '[emotion-anger]Go.' }], open: true, fold: mk('div'), ask: { text: 'x' } };
+  qtSpoken.push(v);
+  global.fetch = (f => async (url, opts) => {          // one answer per speaker: the first has pride, the second anger
+    if (url === '/quicktest/voice/hears') { const t = JSON.parse(opts.body).text; return { ok: true, json: async () => (t.indexOf('pride') > 0 ? { ok: true, words: 'Hi.', how: 'Speak proudly.', takesHow: true, moods: ['pride'] } : { ok: true, words: 'Go.', how: 'Speak angrily.', takesHow: true, moods: ['anger'] }) }; }
+    return f(url, opts);
+  })(global.fetch);
+  await qtLoadHears(v);
+  const box = one(v.fold, e => has(e, 'qt-hears'));
+  const nums = all(box, e => has(e, 'qt-num')).map(e => [e.textContent, has(e, 'qt-s1') ? 's1' : has(e, 'qt-s2') ? 's2' : '']);
+  out.numbers = nums;          // two badges before the names, two in the list's header
+  out.cols = [rowOf(box, 'pride'), rowOf(box, 'anger')].map(tr => all(tr, e => has(e, 'qt-tk')).map(e => [e.textContent, e.attrs['aria-label'], has(e, 'qt-s1') ? 's1' : 's2']));
+  const hows = all(box, e => e.tag === 'textarea' && has(e, 'qt-mono') && e.value.indexOf('Speak') === 0);
+  out.hows = hows.map(h => h.value);
+  const pillsOf = n => all(all(box, e => has(e, 'qt-presets'))[n], e => has(e, 'qt-pre') && has(e, 'on')).map(e => [e.textContent, has(e, 'qt-s1') ? 's1' : has(e, 'qt-s2') ? 's2' : '']);
+  out.pills = [pillsOf(0), pillsOf(1)];
+  tick(box, 'fear', 1).onclick();          // fear for the second speaker only
+  out.after = [hows.map(h => h.value), pillsOf(0), pillsOf(1)];
+  tick(box, 'anger', 1).onclick();
+  out.untick = [hows[1].value, pillsOf(1)];
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})();
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_two_speakers_get_a_tick_column_each_numbered_in_one_colour_two_looks():
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(qvu.JS + TWO_PAGE)
+    out = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
+    assert out["numbers"] == [["1", "s1"], ["2", "s2"], ["1", "s1"], ["2", "s2"]], "a number badge before each name and the same two over the tick columns; speaker 1 solid, speaker 2 an outline"
+    assert out["cols"] == [[["✓", "pride, speaker 1", "s1"], ["", "pride, speaker 2", "s2"]], [["", "anger, speaker 1", "s1"], ["✓", "anger, speaker 2", "s2"]]]
+    assert out["hows"] == ["Speak proudly.", "Speak angrily."]
+    assert out["pills"] == [[["As written", ""], ["Pride ×", "s1"]], [["As written", ""], ["Anger ×", "s2"]]], "a ticked mood is a pill in its speaker's look; As written and Neutral stay plain"
+    assert out["after"][0] == ["Speak proudly.", "Speak angrily, fearfully, with a shaky voice."], "each speaker's ticks are separate; the words are shared"
+    assert out["untick"][0] == "Speak fearfully, with a shaky voice."
+
+
+# ---- Speak changes always answers: busy at once, a failure said on the box's own line --------------------------------------------------------------
+SPEAK_PAGE = HEARS_PAGE.split("(async () => {")[0].replace("qtSpeak = v => { spoke.push(JSON.parse(JSON.stringify(v.ask))); };", "") + r"""
+const mk0 = document.createElement;
+document.createElement = t => { const e = mk0(t); e.prepend = (...k) => { e.children.unshift(...k); }; return e; };          // (the stand-in element has no prepend)
+global.mpWarnEl = (t, o) => { const e = mk('span'); e.className = 'mp-wl'; e.textContent = t; return e; };
+global.mpWarnNodes = t => [t];
+const store = { 'quicktest.speak': '1' };
+global.window = { localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } } };
+let opts = { setUp: true, ready: true, voices: [{ id: 'a', label: 'A' }] };
+qtVoiceRefresh = async () => { if (opts.boom) throw new Error('boom'); qtVoiceOpts = opts; return opts; };
+qtVoiceDraw = () => {};
+let ctx = null, sources = [];
+const fakeCtx = () => ({ state: 'running', currentTime: 0, destination: {}, resume: async () => {}, decodeAudioData: async () => ({ duration: 1 }), createBuffer: () => ({ duration: 1, getChannelData: () => [] }),
+  createBufferSource: () => { const s = { start() {}, stop() {}, connect() {} }; sources.push(s); return s; } });
+let speak = null, pieces = 1;
+const wav = Buffer.from([1, 0, 2, 0]).toString('base64');
+const baseFetch = global.fetch;
+global.fetch = async (url, o) => {
+  if (url === '/quicktest/voice/pieces') return { ok: true, json: async () => ({ pieces: JSON.parse(o.body).texts.map(t => Array.from({ length: pieces }, (_, n) => t + n)) }) };
+  if (url === '/quicktest/voice/speak') return speak(o);
+  return baseFetch(url, o);
+};
+const sleep2 = ms => new Promise(r => setTimeout(r, ms));
+const okSpeak = async () => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => ({ wav: wav }) });
+const failSpeak = (status, detail, extra) => async () => ({ ok: false, status: status, headers: { get: () => 'application/json' }, json: async () => Object.assign({ detail: detail }, extra || {}) });
+async function run(name, setup) {
+  opts = { setUp: true, ready: true, voices: [{ id: 'a', label: 'A' }] }; ctx = null; sources = []; pieces = 1; qtAudioCtx = null; qtSpeaking = null; qtVoiceOpts = { setUp: false };
+  setup();
+  const v = { reply: '[emotion-pride]A very long reply.', who: '', open: true, fold: mk('div'), top: mk('div'), ask: { text: 'x' } };
+  qtSpoken.push(v);
+  await qtLoadHears(v);
+  const box = one(v.fold, e => has(e, 'qt-hears')), btn = byText(box, 'button', 'Speak changes'), glob = one(box, e => has(e, 'qt-glob'));
+  btn.onclick();
+  const r = { busy: [btn.disabled, btn.textContent.trim(), v.state] };          // (straight after the press)
+  await sleep2(150);
+  if (sources.length && sources[0].onended) { sources.forEach(s => s.onended && s.onended()); await sleep2(20); }
+  r.after = [v.state, one(box, e => e.tag === 'button' && has(e, 'qt-pre')) ? true : true, btn.disabled, btn.textContent, glob.textContent];
+  out[name] = r;
+}
+const out = {};
+(async () => {
+  await run('works', () => { qtAudioCtx = null; speak = okSpeak; const c = fakeCtx(); global.window.AudioContext = function () { return c; }; qtAudioCtx = c; });
+  await run('notSetUp', () => { opts = { setUp: false }; speak = failSpeak(400, "Voice isn't set up · Open the **Voice** tab."); });
+  await run('engineFails', () => { speak = failSpeak(502, 'Voice failed · The voice program stopped answering.'); });
+  await run('engineOff', () => { speak = failSpeak(503, 'Voice is off · Start it from the **Voice** tab.', { stopped: true }); });
+  await run('hangs', () => { speak = (o) => new Promise((_, rej) => { o.signal.addEventListener('abort', () => rej(new Error('aborted'))); }); });
+  await run('held', () => { speak = okSpeak; });
+  await run('threw', () => { opts = { boom: true }; speak = okSpeak; });
+  await run('long', () => { pieces = 3; speak = okSpeak; const c = fakeCtx(); qtAudioCtx = c; });
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})();
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_speak_changes_is_busy_at_once_and_says_why_it_could_not_speak():
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(qvu.JS.replace("QT_PIECE_WAIT_MS = 120000", "QT_PIECE_WAIT_MS = 60") + SPEAK_PAGE)          # (a hang is given up after 60 ms here, not 2 minutes)
+    out = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
+    busy = [True, "Preparing voice...", "preparing"]
+    assert all(r["busy"] == busy for r in out.values()), "every press answers at once: the button is busy and cannot be pressed twice"
+    assert all(r["after"][2:3] == [False] for r in out.values()), "and is free again when it has answered"
+    assert out["works"]["after"][0] in ("speaking", "ready") and out["works"]["after"][4] == ""
+    assert out["notSetUp"]["after"][4] == "Voice isn't set up · Open the **Voice** tab."
+    assert out["engineFails"]["after"][4] == "Voice failed · The voice program stopped answering."
+    assert out["engineOff"]["after"][4].startswith("Voice is off")
+    assert out["hangs"]["after"][:1] == ["error"] and out["hangs"]["after"][4].startswith("Voice didn't answer")
+    assert out["held"]["after"][4].startswith("Sound held back")
+    assert out["threw"]["after"][4].startswith("Couldn't speak")
+    assert out["long"]["after"][4] == "" and out["long"]["after"][0] in ("speaking", "ready")
+
+
+# ---- Edit by sentence (experiment, 2026-12-06): Quick Test only ---------------------------------------------------------------------------
+TROLLS = ("[emotion-fear]Frost Trolls are terrible beasts. Once saw one bite a merchant's head clean off. "
+          "[emotion-determination]But if we ever encounter one I will protect you.")
+
+
+def test_a_reply_is_cut_into_sentences_without_splitting_titles_initials_ellipses_or_quotes():
+    cut = lambda t: [s["text"] for s in qv.reply_sentences(t)]  # noqa: E731
+    assert cut("Mr. Smith met Dr. Jones. Wait... what? Yes!") == ["Mr. Smith met Dr. Jones.", "Wait... what?", "Yes!"]
+    assert cut("J. R. Tolkien wrote it. He said \"No.\" Then left.") == ["J. R. Tolkien wrote it.", "He said \"No.\"", "Then left."]
+    assert cut("Hmm... and then? Fine.") == ["Hmm... and then?", "Fine."], "an ellipsis followed by a lowercase word goes on"
+    assert cut("One sentence only") == ["One sentence only"] and cut("") == [] and cut("   ") == []
+    assert cut("First line.\nSecond line.") == ["First line.", "Second line."], "a line break ends a sentence too"
+    assert cut("Hello there. [emotion-fear]Run! ") == ["Hello there.", "[emotion-fear]Run!"], "a tag stays with the words after it"
+    assert cut("Done. [emotion-fear]") == ["Done. [emotion-fear]"], "tags at the very end are never a sentence of their own"
+
+
+def test_a_sentence_without_a_mood_tag_carries_the_one_before_and_sounds_never_carry():
+    got = qv.reply_sentences(TROLLS)
+    assert [s["own"] for s in got] == [True, False, True]
+    assert got[1]["send"] == "[emotion-fear]Once saw one bite a merchant's head clean off.", "the untagged middle sentence is spoken afraid"
+    assert got[2]["send"] == got[2]["text"] and got[0]["send"] == got[0]["text"]
+    sounds = qv.reply_sentences("[emotion-fear]Oh no. [sfx-sigh]Haah, fine. Then we go.")
+    assert sounds[0]["send"] == "[emotion-fear]Oh no." and sounds[1]["send"] == "[emotion-fear][sfx-sigh]Haah, fine.", "the sound tag stays where it is"
+    assert sounds[1]["own"] is False and sounds[2]["send"].startswith("[emotion-fear]"), "a sound tag is not a mood: the mood still carries"
+    assert [s["own"] for s in qv.reply_sentences("No tags here. None at all.")] == [False, False]
+    assert qv.reply_sentences("One. Two. Three.")[2]["send"] == "Three.", "no mood, nothing to carry"
+
+
+@pytest.mark.asyncio
+async def test_the_sentences_route_answers_per_turn_and_changes_nothing(app_here):
+    r = await app_here.client.post("/quicktest/voice/sentences", json={"texts": [TROLLS, "Just one."]})
+    turns = r.json()["turns"]
+    assert [len(t) for t in turns] == [3, 1] and turns[0][1]["send"].startswith("[emotion-fear]")
+    assert (await app_here.client.post("/quicktest/voice/sentences", json={"texts": "nope"})).json() == {"turns": []}
+
+
+SENTENCE_PAGE = HEARS_PAGE.split("(async () => {")[0] + r"""
+const TAGS = { 'emotion-fear': ['fear', 'fearfully'], 'emotion-determination': ['determination', 'firmly'] };
+const TEXTS = [
+  { text: '[emotion-fear]Frost Trolls are terrible beasts.', own: true, send: '[emotion-fear]Frost Trolls are terrible beasts.' },
+  { text: "Once saw one bite a merchant's head clean off.", own: false, send: "[emotion-fear]Once saw one bite a merchant's head clean off." },
+  { text: '[emotion-determination]But I will protect you.', own: true, send: '[emotion-determination]But I will protect you.' }];
+const hearsFor = text => {
+  const tags = (text.match(/\[(emotion-[a-z]+)\]/g) || []).map(t => t.slice(1, -1));
+  return { ok: true, words: text.replace(/\[[^\]]+\]/g, ''), how: tags.length ? 'Speak ' + tags.map(t => TAGS[t][1]).join(', ') + '.' : '', takesHow: true, moods: tags.map(t => TAGS[t][0]) };
+};
+let sentenceAnswer = { turns: [TEXTS] };
+global.fetch = async (url, opts) => {
+  const body = opts && opts.body ? JSON.parse(opts.body) : null;
+  const data = url === '/quicktest/voice/sentences' ? sentenceAnswer : url === '/quicktest/voice/hears' ? hearsFor(body.text) : saved;
+  return { ok: true, json: async () => JSON.parse(JSON.stringify(data)) };
+};
+const spoken = [];
+qtSpeak = v => { spoken.push(JSON.parse(JSON.stringify(v.ask))); };
+qtUnlockAudio = () => {};
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const seen = (v) => {
+  const box = one(v.fold, e => has(e, 'qt-hears'));
+  return { box: box, check: one(box, e => e.tag === 'input' && e.type === 'checkbox'), blocks: all(box, e => has(e, 'qt-spk')), line: one(box, e => has(e, 'qt-sentbar')) };
+};
+(async () => {
+  const out = {};
+  const mkv = reply => ({ reply: reply, who: 'Nazeem', open: true, fold: mk('div'), ask: { text: reply } });
+  const v = mkv(TEXTS.map(t => t.text).join(' ')); qtSpoken.push(v);
+  await qtLoadHears(v);
+  let s = seen(v);
+  out.off = [s.check.checked, s.check.disabled, s.line.children[1].textContent, s.blocks.length, all(s.box, e => e.tag === 'button' && e.textContent === 'Speak as one piece').length];
+  s.check.checked = true; s.check.listeners.change.forEach(f => f());
+  await wait(30);
+  s = seen(v);
+  out.on = [s.check.checked, s.blocks.length, s.blocks.map(b => one(b, e => has(e, 'qt-sent')).textContent), s.blocks.map(b => one(b, e => has(e, 'qt-num')).textContent),
+            all(s.box, e => e.tag === 'textarea' && has(e, 'qt-mono')).filter((e, n) => n % 2 === 1).map(e => e.value)];
+  out.remembered = qtBySentence;
+  out.columns = all(s.box, e => e.tag === 'th' && has(e, 'qt-mck'))[0].children.map(c => c.textContent);
+  out.sliders = all(s.box, e => e.tag === 'input' && e.type === 'range').length;
+  type(all(s.box, e => e.tag === 'input' && e.type === 'range')[1], '9');
+  out.edits = [one(s.box, e => has(e, 'qt-glob')).textContent, byText(s.box, 'button', 'Use in the game').disabled];          // (a sentence's strength is only a test, and never counts as something to save)
+  byText(s.box, 'button', 'Speak changes').onclick();
+  out.speak = spoken[0];
+  byText(s.box, 'button', 'Speak as one piece').onclick();
+  await wait(30);
+  out.one = spoken[1];
+  out.bar = [saved.moods.length, posts.length];
+  // a next reply is drawn with the switch on, a one-sentence reply never offers it, and a reply the server could not cut has no switch at all
+  const w = mkv('y'); qtSpoken.push(w); await qtLoadHears(w);
+  out.next = [seen(w).blocks.length, seen(w).check.checked];
+  sentenceAnswer = { turns: [[TEXTS[0]]] };
+  const z = mkv('z'); qtSpoken.push(z); await qtLoadHears(z);
+  out.single = [seen(z).blocks.length, seen(z).check.disabled, seen(z).check.checked, seen(z).line.children[1].textContent];
+  sentenceAnswer = { nothing: 1 };
+  const q = mkv('q'); qtSpoken.push(q); await qtLoadHears(q);
+  out.none = one(one(q.fold, e => has(e, 'qt-hears')), e => has(e, 'qt-sentbar')) === undefined;
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})();
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_speak_by_sentence_gives_each_sentence_its_own_block_mood_and_strength_and_nothing_is_saved():
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(qvu.JS + SENTENCE_PAGE)
+    out = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
+    assert out["off"] == [False, False, "Mood tags: in 2 places in the reply.", 1, 0], "off by default: one block, the tag line, no second button"
+    assert out["on"][0] is True and out["on"][1] == 3 and out["remembered"] is True
+    assert out["on"][2] == ["Frost Trolls are terrible beasts.", "Once saw one bite a merchant's head clean off.", "But I will protect you."]
+    assert out["on"][3] == ["1", "2", "3"] and out["columns"] == ["1", "2", "3"], "a number per sentence, the same over its tick column"
+    assert out["on"][4] == ["Speak fearfully.", "Speak fearfully.", "Speak firmly."], "the sentence with no tag of its own is spoken in the mood before it"
+    assert out["sliders"] == 3 and out["edits"] == ["", True]
+    assert [e["words"] for e in out["speak"]["exact"]] == ["Frost Trolls are terrible beasts.", "Once saw one bite a merchant's head clean off.", "But I will protect you."]
+    assert out["speak"]["strengths"] == [4, 9, 4] and out["speak"]["bySentence"] is True and len(out["speak"]["turns"]) == 3
+    assert [e["how"] for e in out["speak"]["exact"]] == ["Speak fearfully.", "Speak fearfully.", "Speak firmly."]
+    assert "bySentence" not in out["one"] and len(out["one"]["exact"]) == 1, "Speak as one piece is the old way: one text, one direction for all of it"
+    assert out["one"]["exact"][0]["how"] == "Speak fearfully, firmly." and out["one"]["strengths"] == [4]
+    assert out["bar"][1] == 0, "nothing is saved by speaking"
+    assert out["next"] == [3, True], "the switch is remembered for the next reply"
+    assert out["single"] == [1, True, False, "Mood tags: at the start only."], "one sentence: the switch is there but cannot be used"
+    assert out["none"] is True, "a reply the server could not cut gets the box exactly as before"
+
+
+def test_the_tag_line_says_where_the_tags_are():
+    src = qvu.JS
+    for words in ("Mood tags: none in this reply.", "Mood tags: at the start only.", "Mood tags: at the start only, so every sentence would get the same mood.",
+                  "Mood tags: in 1 place in the reply.", "Mood tags: in {n} places in the reply.", "Edit by sentence (experiment)", "Speak as one piece"):
+        assert words in src
+    assert "bySentence" in src and "Per sentence" in src
+
+
+# ---- "Voice not running" looks again by itself and clears when the voice is up (2026-12-06) ---------------------------------------------------
+WATCH_PAGE = HEARS_PAGE.split("(async () => {")[0].replace("qtSpeak = v => { spoke.push(JSON.parse(JSON.stringify(v.ask))); };", "") + r"""
+global.mpWarnEl = (t, o) => { const e = mk('span'); e.className = 'mp-wl'; e.textContent = t; return e; };
+let calls = 0, ready = false;
+qtVoiceRefresh = async () => { calls++; qtVoiceOpts = { setUp: true, ready: ready }; return qtVoiceOpts; };
+const sleep3 = ms => new Promise(r => setTimeout(r, ms));
+const shown = v => ({ state: v.state, warn: v.warn, canStart: v.canStart, texts: all(v.top, e => e.tag === 'button').map(b => b.textContent) });
+(async () => {
+  const out = {};
+  const mkv = () => { const v = { reply: 'Hi.', who: '', open: false, fold: mk('div'), top: mk('div'), ask: { text: 'Hi.' }, state: 'preparing', warn: '', note: '', canStart: false }; qtSpoken.push(v); return v; };
+  out.idle = (await sleep3(80), calls);                                  // no warning on the page: nothing asks
+  const v = mkv();
+  v.warn = "Voice not running · The voice program isn't running."; v.canStart = true; qtState(v, 'stopped');
+  out.warned = shown(v);
+  await sleep3(100); out.stillStopped = [v.state, calls > 0];
+  global.document.hidden = true; const before = calls; await sleep3(100); out.hidden = calls === before;          // (a hidden tab asks for nothing)
+  global.document.hidden = false;
+  ready = true; await sleep3(100);
+  out.cleared = shown(v);
+  const after = calls; await sleep3(100); out.quiet = calls === after;                                           // (the warning is gone: the asking stops)
+  const w = mkv(); ready = false; qtState(w, 'stopped'); await qtWatchCheck(); out.focus = [calls > after, w.state];     // (looked at again: asked at once)
+  const t0 = calls; await sleep3(200); out.cap = calls - t0 <= 8;
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})();
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="Node isn't installed")
+def test_voice_not_running_checks_again_by_itself_and_clears_when_the_voice_is_up():
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(qvu.JS.replace("QT_WATCH_MS = 5000", "QT_WATCH_MS = 40") + WATCH_PAGE)
+    out = json.loads(subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
+    assert out["idle"] == 0, "no warning showing: nothing is asked"
+    assert out["warned"]["state"] == "stopped" and "Voice not running" in out["warned"]["warn"]
+    assert out["stillStopped"] == ["stopped", True] and out["hidden"] is True
+    assert out["cleared"] == {"state": "ready", "warn": "", "canStart": False, "texts": ["\u25b6 Play again"]}, "the warning and its buttons go, the reply can be played"
+    assert out["quiet"] is True and out["focus"][1] == "stopped" and out["focus"][0] is True
+    assert out["cap"] is True, "no request storm"

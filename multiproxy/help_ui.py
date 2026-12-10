@@ -11,7 +11,7 @@ HELP_HOW_LINK = """<span class="hp-how"><a onclick="openHelp('%s')">How do I set
 HELP_CSS = r"""
   /* Help tab (2026-10-01) -- hp-* classes */
   .hp { display:grid; grid-template-columns:230px 1fr; gap:22px; align-items:start }
-  .hp-nav { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:0 14px 14px; position:sticky; top:16px; max-height:calc(100vh - 40px); overflow-y:auto }
+  .hp-nav { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:0 14px 14px; position:sticky; top:calc(var(--pin-h, 0px) + 16px); max-height:calc(100vh - var(--pin-h, 0px) - 40px); overflow-y:auto }
   .hp-search { position:sticky; top:0; z-index:2; background:var(--panel); margin:0 -14px 6px; padding:14px 14px 10px; border-bottom:1px solid var(--line) }          /* stays at the top of the list while it scrolls: solid, so the pages never show through */
   .hp-search input { width:100%; box-sizing:border-box; margin:0; font-size:0.82rem }
   .hp-grp { font-size:0.68rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); margin:14px 0 4px }
@@ -63,7 +63,7 @@ HELP_CSS = r"""
   .hp-page td:first-child { white-space:nowrap }
   .hp-link { color:var(--accent-text); cursor:pointer; text-decoration:underline }
   /* the Glossary: a split list (the term on the left, the meaning on the right, the full width of the page), with a filter and an A to Z strip that stay at the top */
-  .hp-glbar { position:sticky; top:0; z-index:2; background:var(--panel); display:flex; align-items:center; justify-content:space-between; gap:12px 16px; flex-wrap:wrap; padding:12px 0; margin:6px 0 0; border-bottom:1px solid var(--line) }
+  .hp-glbar { position:sticky; top:var(--pin-h, 0px); z-index:2; background:var(--panel); display:flex; align-items:center; justify-content:space-between; gap:12px 16px; flex-wrap:wrap; padding:12px 0; margin:6px 0 0; border-bottom:1px solid var(--line) }
   .hp-glbar input { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 10px; font:inherit; font-size:0.9rem; width:240px; max-width:100% }
   .hp-alpha { display:flex; flex-wrap:wrap; gap:3px }
   .hp-alpha button { background:transparent; border:1px solid transparent; color:var(--muted); font:inherit; font-size:0.78rem; font-weight:600; width:24px; height:24px; padding:0; border-radius:6px; cursor:pointer }
@@ -183,7 +183,7 @@ MORE_LEAD = "Free tools for a smoother modded Skyrim."
 MORE_TOOLS = [
     {"name": "Vortex Collection Tools", "desc": "Everything you need to run massive Vortex collections without the friction.",
      "url": "https://github.com/awesmdiver/vortex-collection-tools", "here": False},
-    {"name": "SkyrimNet MultiProxy", "desc": "Connect any AI to SkyrimNet—cloud or local, paid or free.",
+    {"name": "SkyrimNet MultiProxy", "desc": "More ways to run, route, and watch every AI behind SkyrimNet.",
      "url": "https://fateless.ai/plugins/awesmdiver/skyrimnet-multiproxy", "label": "Plugins page", "here": True},
     {"name": "ModPacer", "desc": "Automatic version checking and downloads for SkyrimNet Hub add-ons.",
      "url": "https://fateless.ai/plugins/awesmdiver/modpacer", "label": "Plugins page", "here": False},
@@ -361,7 +361,7 @@ function glJump(c) {
   setTimeout(() => r.classList.remove('hit'), 1400);
 }
 function helpSearch(v) { helpAnchor = null; helpQuery = v; helpRender(); }
-function helpGoSetup(id) { showMainTab('setup'); selectProvider(id); }
+function helpGoSetup(id) { const from = typeof curMainTab === 'undefined' ? '' : curMainTab; showMainTab('setup'); selectProvider(id, { from: from }); }
 // One helper for every "Add your ... key" link: the Providers tab on THAT provider (not the last one shown), the cursor in its key box (2026-11-23)
 function goProviderKey(id) {
   helpGoSetup(id);

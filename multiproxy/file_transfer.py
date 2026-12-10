@@ -50,6 +50,9 @@ BAD_FILE = "MultiProxy doesn't send files with that name."
 UPDATE_KIND = "courier-update"            # a signed Courier update package (courier_update.py): one fixed file, at most MAX_UPDATE_BYTES
 UPDATE_FILE = "courier-update.zip"
 MAX_UPDATE_BYTES = 64 * 1024 ** 2
+OWN_KIND = "voice-own"                    # a player's own voice model file (voice_own.KIND): only into the voice models folder's `own` folder
+OWN_KINDS = (OWN_KIND, "voice-profile")   # both are checked by the device before they take their name, and leave nothing behind when they fail
+OWN_IDLE_SECONDS = 20 * 60                # longer than a sender keeps trying (send_file retry_for): after that nobody is coming back for it
 
 
 def valid_gguf_name(name) -> bool:
@@ -101,6 +104,7 @@ class Incoming:
     _t: float = 0.0
     _b: int = 0
     finished_at: float = 0.0
+    touched: float = 0.0            # when data last arrived (expire)
     lock: Optional[asyncio.Lock] = field(default=None, repr=False)
 
     @property
@@ -119,11 +123,13 @@ class TransferReceiver:
                  on_file_done: Callable[[Incoming], None] = lambda i: None, resolve_voice: Optional[Callable[[dict], Path]] = None,
                  on_voice_done: Callable[[Incoming], None] = lambda i: None, resolve_decision: Optional[Callable[[dict], Path]] = None,
                  on_decision_done: Callable[[Incoming], None] = lambda i: None, resolve_update: Optional[Callable[[dict], Path]] = None,
-                 on_update_done: Callable[[Incoming], None] = lambda i: None):
+                 on_update_done: Callable[[Incoming], None] = lambda i: None, resolve_own: Optional[Callable[[dict], Path]] = None,
+                 check_own: Callable[[Incoming], str] = lambda i: "", on_own_done: Callable[[Incoming], None] = lambda i: None):
         self.resolve_dest, self.log, self.changed, self.on_file_done = resolve_dest, log, changed, on_file_done
         self.resolve_voice, self.on_voice_done = resolve_voice, on_voice_done      # the voice files (engine builds, the voice model): see voice_courier.py
         self.resolve_decision, self.on_decision_done = resolve_decision, on_decision_done      # the local decision model's files (model, add-on, engine): see decision_courier.py
         self.resolve_update, self.on_update_done = resolve_update, on_update_done      # a signed Courier update package (courier_update.py): bytes only, one fixed file, checked there
+        self.resolve_own, self.check_own, self.on_own_done = resolve_own, check_own, on_own_done      # a player's own voice file (voice_own.py): checked before it takes its name
         self.items: dict[str, Incoming] = {}
         self._last_signal = 0.0
 
@@ -142,6 +148,10 @@ class TransferReceiver:
             group, file = UPDATE_KIND, UPDATE_FILE          # one fixed name: nothing in the request chooses where an update package goes
             if not self.resolve_update:
                 raise TransferError(400, "MultiProxy doesn't send files with that name.")
+        elif kind in OWN_KINDS:
+            group = kind
+            if not self.resolve_own or not _FILE.match(file):
+                raise TransferError(400, BAD_FILE)
         elif kind != "model" or not _ID.match(group) or not _FILE.match(file):
             raise TransferError(400, BAD_FILE)
         custom = spec.get("custom")
@@ -157,7 +167,7 @@ class TransferReceiver:
             raise TransferError(400, "File details missing · The file's size or safety check is missing.")
         if size > (MAX_UPDATE_BYTES if kind == UPDATE_KIND else MAX_FILE_BYTES):
             raise TransferError(413, TOO_BIG)
-        dest = Path(self.resolve_voice(spec) if kind == "voice" else self.resolve_decision(spec) if kind == "decision" else self.resolve_update(spec) if kind == UPDATE_KIND else self.resolve_dest(spec))      # raises TransferError (no folder yet, a bad name, no license...)
+        dest = Path(self.resolve_voice(spec) if kind == "voice" else self.resolve_decision(spec) if kind == "decision" else self.resolve_update(spec) if kind == UPDATE_KIND else self.resolve_own(spec) if kind in OWN_KINDS else self.resolve_dest(spec))      # raises TransferError (no folder yet, a bad name, no license...)
         tid = f"{group}__{file}"
         cur = self.items.get(tid)
         if cur and cur.state in ("receiving", "verifying"):
@@ -181,6 +191,7 @@ class TransferReceiver:
         if free < need:
             raise TransferError(507, f"Not enough disk space · `{{pc}}` needs {gb(size - have + SPACE_MARGIN_BYTES)} more room, and only has {gb(free)} free.")
         inc.done = have
+        inc.touched = time.monotonic()
         inc._t, inc._b = time.monotonic(), have
         inc.sidecar.write_text(json.dumps({"size": size, "sha256": sha}), encoding="utf-8")
         if not inc.partial.exists():
@@ -233,6 +244,7 @@ class TransferReceiver:
 
     def _tick(self, inc: Incoming) -> None:
         now = time.monotonic()
+        inc.touched = now
         if now - inc._t >= 1.0:
             rate = (inc.done - inc._b) / (now - inc._t)
             inc.speed = rate if not inc.speed else inc.speed * 0.6 + rate * 0.4
@@ -257,13 +269,21 @@ class TransferReceiver:
             inc.state, inc.error = "error", f"{inc.file} didn't pass its safety check, so the copy was thrown away. Try again."
             self.changed()
             raise TransferError(422, inc.error)
+        if inc.kind in OWN_KINDS:
+            wrong = await asyncio.to_thread(self.check_own, inc)
+            if wrong:
+                for p in (inc.partial, inc.sidecar):
+                    p.unlink(missing_ok=True)
+                inc.state, inc.error = "error", wrong
+                self.changed()
+                raise TransferError(422, wrong)
         os.replace(inc.partial, inc.dest)
         inc.sidecar.unlink(missing_ok=True)
         inc.state, inc.finished_at = "done", time.time()
         self.log.info(f"Received {inc.file} ({gb(inc.size)}) from the main device")
         try:
             (self.on_voice_done if inc.kind == "voice" else self.on_decision_done if inc.kind == "decision" else self.on_update_done if inc.kind == UPDATE_KIND
-             else self.on_file_done)(inc)
+             else self.on_own_done if inc.kind in OWN_KINDS else self.on_file_done)(inc)
         finally:
             self.changed()
         return {"state": "done"}
@@ -272,15 +292,24 @@ class TransferReceiver:
         inc = self.items.get(tid)
         if not inc:
             return
-        if inc.state in ("receiving", "verifying"):
-            inc.state = "cancelled"
+        if inc.state in ("receiving", "verifying") or (inc.kind in OWN_KINDS and inc.state == "error"):          # (a failed own file leaves nothing behind)
+            inc.state, inc.finished_at = "cancelled", time.time()
             for p in (inc.partial, inc.sidecar):
                 p.unlink(missing_ok=True)
             self.changed()
 
+    def expire(self, kind: str, idle_seconds: float) -> None:
+        """Throw away a copy of `kind` that has had no data for a long time (its sender is gone and could not cancel it)."""
+        now = time.monotonic()
+        for tid, i in list(self.items.items()):
+            if i.kind == kind and i.state in ("receiving", "error") and now - i.touched > idle_seconds:
+                self.cancel(tid)
+
     # ---- what the report says ------------------------------------------------------------------------------------
     def voice_json(self) -> dict:
         """The voice files being copied right now: {state, done, total, percent, speed_bps, error} or {} when none."""
+        for k in OWN_KINDS:
+            self.expire(k, OWN_IDLE_SECONDS)          # (asked for with every report, so an abandoned own file goes by itself)
         files = [i for i in self.items.values() if i.kind == "voice" and i.state in ("receiving", "verifying", "error")]
         if not files:
             return {}
@@ -306,7 +335,7 @@ class TransferReceiver:
             self.items.pop(tid, None)
         groups: dict[str, list[Incoming]] = {}
         for i in self.items.values():
-            if i.state in ("receiving", "verifying", "error") and i.kind not in ("voice", "decision", UPDATE_KIND):      # (the voice and decision files report in their own blocks instead)
+            if i.state in ("receiving", "verifying", "error") and i.kind not in ("voice", "decision", UPDATE_KIND) + OWN_KINDS:      # (the voice and decision files report in their own blocks instead)
                 groups.setdefault(i.group, []).append(i)
         out = []
         for g, files in groups.items():

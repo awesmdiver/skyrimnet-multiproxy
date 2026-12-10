@@ -109,6 +109,8 @@ class FakeRegistry:
         class K:
             def __enter__(s): return s
             def __exit__(s, *a): return False
+        if path == cs.APPROVED_KEY:
+            raise FileNotFoundError(path)          # Windows has no "off" mark for anything here
         assert root == "HKCU" and path == cs.RUN_KEY
         return K()
     def SetValueEx(self, k, name, res, typ, value): self.values[name] = value

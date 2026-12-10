@@ -11,6 +11,7 @@
 """
 import asyncio
 import base64
+import hashlib
 import json
 import secrets
 import shutil
@@ -28,7 +29,7 @@ import file_transfer
 import other_pcs
 from voice_downloads import DownloadStore, InternetSource
 from local_models import LocalModelError, clean_text
-from voice_engine import DEFAULT_VOICE_MODEL, ENGINE_VERSION, LICENSE_VERSION, VOICE_MODELS, SpeechResult, VoiceEngineError, damaged_file, gb
+from voice_engine import DEFAULT_VOICE_MODEL, EMOTION_STRENGTH_DEFAULT, ENGINE_VERSION, LICENSE_VERSION, VOICE_MODELS, SpeechResult, VoiceEngineError, damaged_file, gb
 import readable_json
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -37,10 +38,14 @@ import readable_json
 class RemoteVoiceEngine:
     """The engine that is on another device. Same face as `voice_engine.VoiceEngine` for what the voice service uses: `status()`, `synthesize()`, `waiting_fn`."""
 
-    def __init__(self, remotes, pc_fn: Callable[[], str], work_dir_fn: Callable[[], Path], log=lambda m: None, strength_fn: Callable[[], int] = lambda: 1):
+    def __init__(self, remotes, pc_fn: Callable[[], str], work_dir_fn: Callable[[], Path], log=lambda m: None, strength_fn: Callable[[], int] = lambda: EMOTION_STRENGTH_DEFAULT,
+                 moods_fn: Callable[[], dict] = lambda: {}, volume_fn: Optional[Callable[[Optional[str]], dict]] = None):
         self.remotes, self._pc_fn, self._work_dir_fn, self.log = remotes, pc_fn, work_dir_fn, log
         self._strength_fn = strength_fn          # the emotion strength chosen on this device: sent with every line, so the Breeze on that device uses it too
+        self._moods_fn = moods_fn                # the player's own mood words (voice_engine.clean_moods): sent with every line and preview, so that device says them too
+        self._volume_fn = volume_fn              # a voice's key -> {"on", "step"}: Voice volume as set here for that voice, sent with every line so the Courier evens the sample the same way
         self.waiting_fn: Callable[[], int] = lambda: 0
+        self.blocklist = None          # voice_blocklist.Devices: that device is told SkyrimNet's blocklist before its next line
         self.last_relay_ms: Optional[float] = None          # what the relay added on top of the engine's own time, for the last line
         self._freeing: Optional[asyncio.Future] = None      # asking that device to free its voice after a line took too long (free_after_timeout)
 
@@ -87,17 +92,70 @@ class RemoteVoiceEngine:
             raise VoiceEngineError(409, QUICK_OLD.format(device=self.pc))
         return {**({"exact": exact} if exact is not None else {}), **({"test": True} if test else {})}
 
-    async def hears(self, text: str) -> dict:
-        """What that device's engine would be given for this (already converted) line: its own `spoken_parts`, for its own voice. Works while its voice is stopped."""
+    async def hears(self, text: str, moods: Optional[dict] = None) -> dict:
+        """What that device's engine would be given for this (already converted) line: its own `spoken_parts`, for its own voice. Works while its voice is stopped.
+        `moods`: the mood words to use instead of the saved ones (a Quick Test's own edits, already merged)."""
         r = self._remote()
         if r is None or not self._reachable():
             raise VoiceEngineError(503, self.not_ready_message())
         if not self.can_quick_test():
             raise VoiceEngineError(409, QUICK_OLD.format(device=self.pc))
         try:
-            return await r.client.voice_post("preview", {"text": text}, timeout=15)
+            body = self._with_moods({"text": text}) if moods is None else {"text": text, **({"moods": dict(moods)} if moods else {})}
+            return await r.client.voice_post("preview", body, timeout=15)
         except Exception as e:
             raise VoiceEngineError(getattr(e, "status", 502), getattr(e, "message", f"Can't reach `{self.pc}` · `{self.pc}` didn't answer."))
+
+    def _with_moods(self, body: dict) -> dict:
+        """`body` plus the player's own mood words, when there are any. A Courier too old to know them ignores the field and keeps its built-in words."""
+        try:
+            moods = self._moods_fn() or {}
+        except Exception:
+            moods = {}
+        if moods:
+            body["moods"] = dict(moods)
+        return body
+
+    def _with_volume(self, body: dict, voice: Optional[str]) -> dict:
+        """`body` plus Voice volume for this line's voice. A Courier too old to know it ignores the field and sends the sample as it is."""
+        try:
+            v = self._volume_fn(voice) if self._volume_fn is not None else None
+        except Exception:
+            v = None
+        if v:
+            body["volume"] = {"on": bool(v.get("on")), "step": int(v.get("step"))}
+        return body
+
+    def _strength(self, guidance_scale) -> int:
+        """The line's own number (its speaker's, from the voice service) when it came with one, else this device's Everyone number."""
+        return int(guidance_scale) if guidance_scale is not None else self._strength_fn()
+
+    # ---- a new voice from a written description, made on that device (NPC voices) ----
+    def can_design(self) -> bool:
+        """The Courier on that device has the design request. An older one reports no `voiceDesign`."""
+        return self._voice().get("voiceDesign") is True
+
+    @property
+    def design_can_stop(self) -> bool:
+        return self.streaming_entry          # (as on this device: only a streamed design ends when we hang up)
+
+    async def design_clip(self, description: str, sentence: str, seed: int, timeout: float = 90) -> bytes:
+        """The same as the local engine's `design_clip`, made by that device's engine (a real line goes first there too)."""
+        r = self._remote()
+        if r is None or not self._reachable() or not self.status().get("ready"):
+            raise VoiceEngineError(503, self.not_ready_message())
+        if not self.can_design():
+            raise VoiceEngineError(409, DESIGN_OLD.format(device=self.pc))
+        try:
+            return await r.client.voice_design({"description": description, "sentence": sentence, "seed": int(seed)}, timeout=timeout + 210)          # (a clip that came out wrong is made again there)
+        except VoiceEngineError:
+            raise
+        except asyncio.TimeoutError:
+            raise
+        except (aiohttp.ClientError, OSError) as e:
+            raise VoiceEngineError(503, f"Can't reach `{self.pc}` · `{self.pc}` stopped answering ({e.__class__.__name__}). Make sure it's turned on.")
+        except Exception as e:          # (CourierTooOld and anything else the client says)
+            raise VoiceEngineError(getattr(e, "status", 409), getattr(e, "message", DESIGN_OLD.format(device=self.pc)))
 
     # ---- streaming voice through this device (voice_inworld.py, voice_streaming.py) ----
     async def clip_rows(self) -> list:
@@ -105,10 +163,16 @@ class RemoteVoiceEngine:
         r = self._remote()
         if r is None or not self._reachable():
             raise VoiceEngineError(503, self.not_ready_message())
+        await self._tell()
         try:
             return list((await r.client.voice_get("clips")).get("clips") or [])
         except Exception as e:
             raise VoiceEngineError(getattr(e, "status", 502), getattr(e, "message", f"Can't reach `{self.pc}` · `{self.pc}` didn't answer."))
+
+    async def _tell(self) -> None:
+        """Before a line or a list from that device. Never stops either."""
+        if self.blocklist is not None:
+            await self.blocklist.tell(self.pc)
 
     def can_relay_stream(self) -> bool:
         """The Courier on that device passes a streamed line on as it is made. An older Courier has none of the fields it reports for this (`streamRelay`)."""
@@ -147,11 +211,14 @@ class RemoteVoiceEngine:
             raise VoiceEngineError(503, f"Courier can't stream yet · `{self.pc}` has an older MultiProxy Courier that can't stream. Update it.")
         body = {"text": text, "temperature": temperature, "top_p": top_p, "seed": seed, "busy_timeout_ms": busy_timeout_ms, "timeout": timeout, "voice": voice, "stream": bool(stream),
                 **self._quick_fields(exact, test)}
-        strength = self._strength_fn()
-        if strength and strength > 1:
-            body["guidance_scale"] = strength
+        strength = self._strength(guidance_scale)
+        if strength:
+            body["guidance_scale"] = strength          # (1 too: left out, that device would use its own number, which starts higher)
+        self._with_moods(body)
+        self._with_volume(body, voice)
         if ref_wav is not None:
             body["ref_b64"] = base64.b64encode(ref_wav).decode("ascii")
+        await self._tell()
         try:
             async with self._remote().client.voice_speak_open(body, timeout=timeout + 10) as r:
                 yield r
@@ -205,7 +272,8 @@ class RemoteVoiceEngine:
         reachable = self._reachable()
         if not reachable:
             return {"state": "unreachable", "label": "Not ready", "detail": self.not_ready_message(), "ready": False, "installed": bool(v.get("installed")),
-                    "pc": pc, "linesWaiting": self.waiting_fn(), "relayMs": self.last_relay_ms}
+                    "pc": pc, "linesWaiting": self.waiting_fn(), "relayMs": self.last_relay_ms,
+                    "model": v.get("model"), "take": v.get("take")}          # (from its last report, as the decision model's: the Overview still names the voice set up there)
         s = {**v, "pc": pc, "relayMs": self.last_relay_ms}
         waiting = self.waiting_fn()
         s["linesWaiting"] = waiting
@@ -215,7 +283,7 @@ class RemoteVoiceEngine:
 
     async def synthesize(self, text: str, ref_wav: Optional[bytes] = None, *, temperature: Optional[float] = None, seed: Optional[int] = None,
                          top_p: Optional[float] = None, busy_timeout_ms: Optional[int] = None, timeout: float = 60, voice: Optional[str] = None,
-                         exact: Optional[dict] = None, test: bool = False) -> SpeechResult:
+                         guidance_scale: Optional[int] = None, exact: Optional[dict] = None, test: bool = False) -> SpeechResult:
         if not self.status().get("ready"):
             raise VoiceEngineError(503, self.not_ready_message())
         r = self._remote()
@@ -224,11 +292,14 @@ class RemoteVoiceEngine:
         dest = folder / f"relay-{secrets.token_hex(6)}.wav"
         body = {"text": text, "temperature": temperature, "top_p": top_p, "seed": seed, "busy_timeout_ms": busy_timeout_ms, "timeout": timeout, "voice": voice,
                 **self._quick_fields(exact, test)}
-        strength = self._strength_fn()
-        if strength and strength > 1:
-            body["guidance_scale"] = strength          # (a Courier that is older than this simply ignores it; the device only uses it for a line that carries a direction)
+        strength = self._strength(guidance_scale)
+        if strength:
+            body["guidance_scale"] = strength          # (1 too, as in open_speech; a Courier that is older than this simply ignores it; the device only uses it for a line that carries a direction)
+        self._with_moods(body)
+        self._with_volume(body, voice)
         if ref_wav is not None:
             body["ref_b64"] = base64.b64encode(ref_wav).decode("ascii")
+        await self._tell()
         t0 = time.time()
         try:
             headers = await r.client.voice_speak(body, dest, timeout=timeout + 5)
@@ -344,6 +415,7 @@ class RemoteInstall:
 
 QUICK_OLD = "Courier needs update · Update `{device}`'s Courier before using **What the voice hears**. Open **Overview**, press **Update Courier**, then try again."          # Gemini's words (2026-12-04)
 STREAMING_OLD = "Courier needs update · Update Courier on `{device}` before it can stream. Press Update Courier in Overview, then try again."
+DESIGN_OLD = "Update needed · Update {device} on Other devices first."
 TAKES_OLD = "Courier needs update · Update Courier on `{device}` before changing how Breeze sounds. Press Update Courier in Overview, then try again."
 
 
@@ -351,6 +423,13 @@ TAKES_OLD = "Courier needs update · Update Courier on `{device}` before changin
 # (`VoiceRemote.update_fixes`); a newer one, or one we can't tell about, gets the second. (Both are shown as plain text: the red line has no bold.)
 SETUP_OLD = "Courier needs update · Update Courier on `{device}` before setting up this voice. Press Update Courier in Overview, then try again."
 SETUP_OTHER = "Courier version mismatch · Update MultiProxy Courier on `{device}` with the newest download, then try again."
+# The cases where neither of those is true (`VoiceRemote.update_facts` says which): an update already on its way, a Courier newer than this MultiProxy, and one that is already
+# on this MultiProxy's own build (nothing newer to get, so the log is what helps).
+SETUP_UPDATING = "Courier updating · `{device}` is updating. Try again when done."
+SETUP_WAITING = "Courier update waiting · `{device}` is busy and will update when free."
+SETUP_NEWER = "MultiProxy needs update · MultiProxy on your main device needs to be updated."
+SETUP_SAME = "Voice files don't match · `{device}`'s Courier is up to date. Press **Get log** and send the file."
+SETUP_WORDS = {"update": SETUP_OLD, "updating": SETUP_UPDATING, "waiting": SETUP_WAITING, "newer": SETUP_NEWER, "same": SETUP_SAME}          # anything else: SETUP_OTHER
 
 
 def takes_supported(report: Optional[dict]) -> Optional[bool]:
@@ -368,8 +447,10 @@ class VoiceRemote:
         self.remotes, self.engine, self.store, self._folder_fn, self._this_pc_fn, self.log = remotes, engine, store, voice_folder_fn, this_pc_fn, log
         self._source_factory = source_factory or InternetSource          # where files come from when this device doesn't have them yet
         self.jobs: dict[str, RemoteInstall] = {}
+        self.words = None          # voice_service.VoiceService, for the words remembered by sound (set by voice_wiring)
         self.clips_cache = clips_cache.RemoteClips()          # each device's clips list between refreshes (clips_cache.py: making it took 8 to 11 s on a device with many voices)
         self.update_fixes: Callable[[Any], bool] = lambda r: False          # would Update Courier fix that device? multiproxy.py hands in UpdateSender.fixes_older; until then: can't tell
+        self.update_facts: Callable[[Any], dict] = lambda r: {"state": "update" if self.update_fixes(r) else "other"}          # UpdateSender.facts: what the lines and the log say about it
 
     # ---- the license record on this side (the Courier keeps its own) ------------------------------------------------------------------
     @property
@@ -398,6 +479,9 @@ class VoiceRemote:
         return LICENSE_VERSION if model == DEFAULT_VOICE_MODEL else vm.license_version
 
     def license_ok(self, pc: str, model: str = DEFAULT_VOICE_MODEL) -> bool:
+        vm = VOICE_MODELS.get(model)
+        if vm is not None and vm.custom:
+            return True          # (the player's own file: there is no license to ask about)
         rec = self._licenses(model).get(pc.lower())
         return bool(rec) and rec.get("license_version") == self._version(model)
 
@@ -411,8 +495,16 @@ class VoiceRemote:
             return True                                       # nothing known about it yet: ask it, and let its own answer say
         return model in other_pcs.courier_voice_models(r.report)
 
+    def _log_courier(self, r, why: str) -> dict:
+        """Every time a "needs an update" or "mismatch" line is given, the log says why (so the next report answers itself). Returns `update_facts`."""
+        f = self.update_facts(r)
+        self.log(f"Courier line shown for {r.label}: {why}. Device Courier build {other_pcs.courier_build_of(r.report)}, update carried here {f.get('carried')}, "
+                 f"this MultiProxy's Courier {f.get('need')} ({f.get('state')})")
+        return f
+
     def needs_newer_text(self, pc: str, model: str) -> str:
         r = self.remotes._courier(pc)
+        self._log_courier(r, f"it does not list the voice '{model}'")
         return f"Courier needs update · Courier on `{r.label}` needs an update."
 
     async def accept_license(self, pc: str, model: str = DEFAULT_VOICE_MODEL) -> dict:
@@ -526,12 +618,20 @@ class VoiceRemote:
         except OSError:
             return None
 
+    async def _tell_setup_end(self, r, reason: str, cancelled: bool = False) -> None:
+        """This device stopped a setup before asking that one to install: tell it why, for its own log. An older Courier has no such request: ignored."""
+        try:
+            await r.client.voice_post("setup-end", {"reason": clean_text(reason, 300), "cancelled": cancelled}, timeout=5)
+        except Exception:
+            pass
+
     async def _run(self, r, job: RemoteInstall) -> None:
+        asked_install = False          # once that device is asked to install, it knows how the setup ends
         try:
             try:
-                info = await r.client.voice_get(f"fit?model={job.model}")
+                info = await r.client.voice_get(f"fit?model={job.model}&setup={job.source}")          # (`setup`: it writes this one in its log; a look is not)
             except Exception:
-                raise VoiceEngineError(502, f"Can't reach `{r.label}` · Turn `{r.label}` on, then press Next: Download to continue.")
+                raise VoiceEngineError(502, f"Can't reach `{r.label}` · Turn `{r.label}` on, then press Try again.")
             fit = info["fit"]
             if fit["verdict"] == "refuse":
                 raise VoiceEngineError(400, " ".join(fit["reasons"]).replace("this device", r.id))
@@ -539,6 +639,7 @@ class VoiceRemote:
                 await self._get_files_over(r, job, info)
             else:
                 job.note("installing", f"{r.label} is downloading the voice files itself…")
+            asked_install = True
             await self._install_there(r, job, "kept" if job.source == "gaming-pc" else "internet")
             job.state, job.stage, job.message = "done", "done", ""
             self.log(f"{VOICE_MODELS[job.model].name} is installed on {r.label}")
@@ -547,6 +648,8 @@ class VoiceRemote:
             raise
         except _Cancelled:
             job.state, job.message = "cancelled", ""
+            if not asked_install:
+                await self._tell_setup_end(r, "", cancelled=True)
             try:
                 await r.client.voice_post("cancel")
             except Exception:
@@ -566,6 +669,8 @@ class VoiceRemote:
             self.log(f"{VOICE_MODELS[job.model].name} install on {r.label} failed: {e.__class__.__name__}: {clean_text(e, 200)}")
         if job.state == "error":
             self.log(f"{VOICE_MODELS[job.model].name} install on {r.label} failed: {clean_text(job.error, 200)}")
+            if not asked_install:
+                await self._tell_setup_end(r, job.error)
         await self._refresh(r)
 
     async def engine_check(self, pc: str) -> dict:
@@ -585,23 +690,29 @@ class VoiceRemote:
                 old = any((f["name"], f["size"], f["sha256"]) not in ours for f in info["files"] if f.get("role") == "engine")
         except Exception as e:
             raise VoiceEngineError(getattr(e, "status", 502), getattr(e, "message", f"Can't reach `{r.label}` · `{r.label}` didn't answer."))
-        return {"installed": have, "newest": ENGINE_VERSION, "upToDate": have == ENGINE_VERSION, "courierOld": old, "courierFix": old and self.update_fixes(r)}
+        out = {"installed": have, "newest": ENGINE_VERSION, "upToDate": have == ENGINE_VERSION, "courierOld": old, "courierFix": old and self.update_fixes(r)}
+        if old:
+            state = self._log_courier(r, f"it asks for other engine files than {ENGINE_VERSION}").get("state")
+            if state not in ("update", "other"):
+                out["courierSays"] = SETUP_WORDS[state].format(device=r.label)
+        return out
 
     async def _get_files_over(self, r, job: RemoteInstall, info: dict) -> None:
         """The files this device needs: fetched here first when they aren't kept yet (once), then copied to that device."""
         specs = {f.name: f for b in self.engine.builds.values() for f in b.files}
-        for k, vm in self.engine.catalog.items():
-            for mf in vm.model_files():
-                specs[mf.name] = mf
-            specs[vm.file.name] = self.engine.model if k == self.engine.model_key else vm.file
-            for extra in vm.extra_files():
-                specs[extra.name] = extra
-        model_names = {self.engine.catalog[job.model].file.name} | {f.name for f in self.engine.catalog[job.model].extra_files()}
+        for vm in self.engine.catalog.values():
+            for f in vm.model_files() + vm.extra_files():
+                specs[f.name] = f
+        specs[self.engine.model.name] = self.engine.model          # the file this device runs now, under ITS OWN name (tests hand the engine a stand-in): it may be another way's file than the voice's first
+        model_names = {f.name for f in self.engine.catalog[job.model].model_files() + self.engine.catalog[job.model].extra_files()}
         wanted = []
         for f in info["files"]:
             spec = specs.get(f["name"])
             if spec is None or spec.size != f["size"] or spec.sha256 != f["sha256"]:
-                raise VoiceEngineError(409, (SETUP_OLD if self.update_fixes(r) else SETUP_OTHER).format(device=r.label))
+                await self._refresh(r)          # judge the Courier on what it says now, not on a report from before it restarted
+                mine = "none of that name" if spec is None else f"size {spec.size}, sha {spec.sha256[:12]}"
+                state = self._log_courier(r, f"'{f['name']}' differs (the device: size {f['size']}, sha {str(f['sha256'])[:12]}; here: {mine})").get("state")
+                raise VoiceEngineError(409, SETUP_WORDS.get(state, SETUP_OTHER).format(device=r.label))
             if not f["have"]:
                 wanted.append(spec)
         if not wanted:
@@ -665,16 +776,26 @@ class VoiceRemote:
             await asyncio.sleep(1.0)
 
     # ---- the rest of the engine's actions, on that device -------------------------------------------------------------------------------------
-    async def act(self, pc: str, action: str, body: Optional[dict] = None) -> dict:
-        if action not in ("start", "stop", "restart", "uninstall", "cancel", "select", "take", "streaming"):
+    async def act(self, pc: str, action: str, body: Optional[dict] = None, answer_now: bool = False) -> dict:
+        """`answer_now` (a start or restart a person asked for): that device answers as soon as it is starting; how it ends arrives in its reports. An older Courier ignores
+        it and answers when the loading is done."""
+        if action not in ("start", "stop", "restart", "uninstall", "cancel", "select", "take", "design-file", "streaming", "own-remove", "profile-use", "profile-remove", "profile-dismiss"):
             raise VoiceEngineError(400, "Unknown action")
         r = self.remotes._courier(pc)
         if action == "streaming" and r.online is not False and (r.report or {}).get("voice", {}).get("streamRelay") is not True:
+            await self._refresh(r)          # (it may have been updated since its last report)
+        if action == "streaming" and r.online is not False and (r.report or {}).get("voice", {}).get("streamRelay") is not True:
+            self._log_courier(r, "it can't stream")
             raise VoiceEngineError(409, STREAMING_OLD.format(device=r.label))          # (never sent: the older Courier has no such route)
         if action == "take" and r.online is not False and takes_supported(r.report) is False:
+            await self._refresh(r)
+        if action == "take" and r.online is not False and takes_supported(r.report) is False:
+            self._log_courier(r, "it can't change how Breeze sounds")
             raise VoiceEngineError(409, TAKES_OLD.format(device=r.label))          # (never sent: the older Courier has no such route)
         try:
-            out = await r.client.voice_post(action, body or {}, timeout=300 if action in ("start", "restart", "take", "streaming") else 60)
+            if answer_now and action in ("start", "restart"):
+                body = {**(body or {}), "answerNow": True}
+            out = await r.client.voice_post(action, body or {}, timeout=600 if action in ("take", "profile-use") else 300 if action in ("start", "restart", "streaming", "own-remove", "profile-remove") else 60)
         except Exception as e:
             raise VoiceEngineError(getattr(e, "status", 502), getattr(e, "message", f"Can't reach `{r.label}` · `{r.label}` didn't answer."))
         await self._refresh(r)
@@ -705,7 +826,11 @@ class VoiceRemote:
         r = self.remotes._courier(pc)
 
         async def ask() -> list:
-            return (await self._clip_call(r, r.client.voice_get("clips"))).get("clips", [])
+            told = await self._told(pc)
+            rows = (await self._clip_call(r, r.client.voice_get("clips"))).get("clips", [])
+            if told:
+                return rows
+            return [{**row, "hasSkyrimNet": False} for row in rows if row.get("source") == "yours"]          # (its old SkyrimNet clips are never taken or shown)
         if fresh or r.online is False:
             self.clips_cache.forget(pc)
             return await ask()
@@ -715,6 +840,8 @@ class VoiceRemote:
     async def clips_audio(self, pc: str, voice: str, which: str = "") -> Optional[bytes]:
         from urllib.parse import quote
         r = self.remotes._courier(pc)
+        if not await self._told(pc) and which != "yours":
+            return None
         try:
             d = await r.client.voice_get(f"clips/audio?voice={quote(voice)}&which={quote(which)}")
         except Exception as e:
@@ -726,8 +853,13 @@ class VoiceRemote:
     async def clips_add(self, pc: str, voice: str, data: bytes, kind: str = "yours", words: Optional[str] = None, replace: bool = False) -> dict:
         """`replace` (kind "skyrimnet"): a voice SkyrimNet registered again replaces the clip kept there (Courier 40; an older one ignores it and answers without "replaced")."""
         r = self.remotes._courier(pc)
+        await self._told(pc)          # (before the clip goes there: telling it afterwards would set the new one aside too)
         return await self._clip_change(pc, r, r.client.voice_post("clips/add", {"voice": voice, "kind": kind, "dataB64": base64.b64encode(data).decode("ascii"), **({"words": words} if words is not None else {}),
                                                                                 **({"replace": True} if replace else {})}, timeout=120))
+
+    async def _told(self, pc: str) -> bool:
+        """That device knows SkyrimNet's blocklist as it is now (it is told here if not)."""
+        return self.blocklist is None or await self.blocklist.tell(pc)
 
     async def clips_words(self, pc: str, voice: str, words: str) -> Optional[dict]:
         r = self.remotes._courier(pc)
@@ -736,6 +868,11 @@ class VoiceRemote:
     async def clips_remove(self, pc: str, voice: str) -> dict:
         r = self.remotes._courier(pc)
         return await self._clip_change(pc, r, r.client.voice_post("clips/remove", {"voice": voice}))
+
+    async def clips_forget(self, pc: str, voice: str, everything: bool) -> dict:
+        """A deleted voice: SkyrimNet's clip of it goes from that device, or all its files. A Courier too old for it refuses (nothing else is removed instead)."""
+        r = self.remotes._courier(pc)
+        return await self._clip_change(pc, r, r.client.voice_post("clips/forget", {"voice": voice, "all": bool(everything)}))
 
     async def _clip_change(self, pc: str, r, coro) -> dict:
         """A clip changes on that device: its remembered list is forgotten before and after, so the next refresh shows the change (never a list asked for in between)."""
@@ -781,13 +918,21 @@ class VoiceRemote:
                 data = await audio(source, row["voice"], which)
                 if not data:
                     continue
+                words = (row.get("words") or "") if row["source"] == kind else ""          # (the list's words are the ones of the clip in use)
                 if target == "this":
                     if kind == "yours":
-                        self.engine.clips.add(row["voice"], data)
+                        self.engine.clips.add(row["voice"], data, words or None)
                     else:
                         self.engine.clips.keep_skyrimnet(row["voice"], data)
                 else:
-                    await self.clips_add(target, row["voice"], data, kind)
+                    await self.clips_add(target, row["voice"], data, kind, words or None if kind == "yours" else None)
+                if kind == "skyrimnet" and self.words is not None:
+                    if words:
+                        self.words.words_memory.put(hashlib.sha256(data).hexdigest(), row["voice"], words, typed=row.get("wordsFrom") == "typed")
+                    if target == "this":
+                        self.words.restore_words(self.engine.clips, row["voice"], data)
+                    else:
+                        await self.words.restore_remote_words(self, target, row["voice"], data)
                 copied += 1
         return copied
 

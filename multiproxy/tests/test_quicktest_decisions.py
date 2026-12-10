@@ -74,7 +74,7 @@ def test_answers_read_the_way_a_person_reads_them():
 def test_unavailable_choices_say_why_and_a_press_does_nothing(proxy_module, test_client, no_keys):
     o = test_client.get("/quicktest/decision/options").json()
     by = {c["id"]: c for c in o["choices"]}
-    assert [c["id"] for c in o["choices"]] == ["local", "typesafe", "nanogpt", "ollama", "perplexity", "google", "inworld", "setup"] and len(o["scenarios"]) == 4
+    assert [c["id"] for c in o["choices"]] == ["local", "typesafe", "nanogpt", "ollama", "perplexity", "google", "inworld", "qwen", "setup"] and len(o["scenarios"]) == 4
     assert by["google"]["reason"] == "Google key needed · No Google (Gemini) key is added, so this choice is turned off."
     assert by["typesafe"]["reason"] == "TypeSafe key needed · No TypeSafe key is added, so this choice is turned off."
     assert by["nanogpt"]["reason"] == "Nano-GPT key needed · No Nano-GPT key is added, so this choice is turned off."
@@ -177,5 +177,127 @@ def test_the_card_is_on_the_quick_test_tab_with_its_words_and_the_cost_line(test
         assert w in decision_test_ui.PANE_HTML, w
     assert "Start here" not in decision_test_ui.PANE_HTML and "dqWhoHint" not in decision_test_ui.PANE_HTML
     assert "const DQ_COST = 'This sends one real request.';" in decision_test_ui.JS
-    assert "'What was asked'" in decision_test_ui.JS and "'Answers'" in decision_test_ui.JS and "if (which === 'quick') dqOpened();" in h
+    assert "if (which === 'quick') dqOpened();" in h
     assert "innerHTML" not in decision_test_ui.JS, "what the server sent goes in as text"
+
+
+# ---- Custom (write your own) (5.1) ------------------------------------------------------------------------------------------------------------------
+def custom(**k):
+    base = {"scene": "A wolf blocks the road at dusk.", "question": "What does the courier do?", "kind": "choice", "choices": " run , fight,hide ", "from": "1", "to": "10"}
+    base.update(k)
+    return base
+
+
+def test_a_custom_pick_one_score_and_yes_or_no_build_the_right_typed_question():
+    state, q, asked = decision_test.custom_request(custom())
+    assert state == "A wolf blocks the road at dusk." and asked == [{"name": "your_question", "text": "What does the courier do?"}]
+    assert q == {"your_question": {"type": "choice", "instructions": "What does the courier do?", "criteria": {"run": None, "fight": None, "hide": None}}}, "choices as typed, trimmed"
+    _, q, _ = decision_test.custom_request(custom(kind="score", **{"from": "1", "to": "5"}))
+    assert q["your_question"] == {"type": "score", "instructions": "What does the courier do?", "criteria": ["1", "2", "3", "4", "5"]}
+    _, q, _ = decision_test.custom_request(custom(kind="score", **{"from": "1", "to": "25"}))
+    assert len(q["your_question"]["criteria"]) == 10 and q["your_question"]["criteria"][0] == "1-2" and q["your_question"]["criteria"][-1] == "23-25", "banded, and the top numbers are kept"
+    assert decision_test.levels(1, 100) == decision_test.request("stealth")[1]["alertness_score"]["criteria"] == [f"{i}-{i + 9}" for i in range(1, 100, 10)], "1 to 100 is unchanged"
+    _, q, _ = decision_test.custom_request(custom(kind="noul"))
+    assert q == {"your_question": {"type": "noul", "instructions": "What does the courier do?"}}
+
+
+BAD = [
+    (dict(scene="  "), "Scene missing · Write the scene."),
+    (dict(scene="x" * 4001), "Scene too long · Keep the scene under 4,000 characters."),
+    (dict(question=""), "Question missing · Write the question."),
+    (dict(question="x" * 301), "Question too long · Keep the question under 300 characters."),
+    (dict(kind="poem"), "Answer type not valid · Pick an answer type."),
+    (dict(choices="run"), "Choices not valid · Give 2 to 10 different choices, separated by commas."),
+    (dict(choices="run, Run"), "Choices not valid · Give 2 to 10 different choices, separated by commas."),
+    (dict(choices=",".join(f"c{i}" for i in range(11))), "Choices not valid · Give 2 to 10 different choices, separated by commas."),
+    (dict(choices="run, " + "x" * 41), "Choice too long · Keep each choice under 40 characters."),
+    (dict(kind="score", **{"from": "5", "to": "5"}), "Score range not valid · Use whole numbers from -1000 to 1000, with From smaller than To."),
+    (dict(kind="score", **{"from": "1.5", "to": "9"}), "Score range not valid · Use whole numbers from -1000 to 1000, with From smaller than To."),
+    (dict(kind="score", **{"from": "1", "to": "1001"}), "Score range not valid · Use whole numbers from -1000 to 1000, with From smaller than To."),
+]
+
+
+@pytest.mark.parametrize("change,line", BAD)
+def test_each_bad_custom_input_is_refused_with_its_line(change, line):
+    assert decision_test.custom_request(custom(**change)) == (None, line, None)
+
+
+def test_the_route_sends_a_custom_question_down_the_same_path_and_refuses_a_bad_one(proxy_module, test_client, nano, monkeypatch):
+    not_installed(proxy_module, monkeypatch)
+    nano.body = {"model": "x", "answers": {"your_question": {"type": "choice", "choice": "hide", "confidence": 0.7}}, "usage": {}}
+    r = test_client.post("/quicktest/decision", json={"who": "nanogpt", "scenario": "custom", "custom": custom()}).json()
+    sent = nano.calls[0]["body"]
+    assert r["ok"] and sent["state"] == "A wolf blocks the road at dusk." and sent["questions"] == decision_test.custom_request(custom())[1]
+    assert r["asked"] == [{"name": "your_question", "text": "What does the courier do?"}] and r["answers"] == [{"name": "your_question", "text": "hide", "confidence": 0.7}]
+    bad = test_client.post("/quicktest/decision", json={"who": "nanogpt", "scenario": "custom", "custom": custom(choices="run")})
+    assert bad.status_code == 400 and bad.json()["error"]["message"] == "Choices not valid · Give 2 to 10 different choices, separated by commas." and len(nano.calls) == 1
+    nano.body = {"model": "x", "answers": COMBAT_ANSWERS, "usage": {}}
+    assert run(test_client, "nanogpt")["ok"] and nano.calls[1]["body"]["questions"] == decision_test.request("combat")[1], "a canned scene still works"
+
+
+def test_the_card_offers_custom_last_with_the_chat_cards_fields_and_lines_up_with_the_answers(test_client):
+    o = test_client.get("/quicktest/decision/options").json()
+    assert o["custom"]["name"] == "Custom (write your own)" and o["custom"]["purpose"] == "Tests your own scene and question." and o["custom"]["words"] == decision_test.CHECK_WORDS
+    assert "dqData.scenarios.concat(dqData.custom ? [dqData.custom] : [])" in decision_test_ui.JS, "Custom comes last"
+    p = decision_test_ui.PANE_HTML
+    for w in ('>Scene</label><textarea id="dqScene" rows="3">', '>Question</label><input id="dqQuestion" type="text">', ">Answer type</label>",
+              '<option value="choice">Pick one</option><option value="score">Score</option><option value="noul">Yes or no</option>',
+              '>Choices <span class="dq-note">(comma-separated)</span>', 'placeholder="attack, flee, surrender"', 'id="dqFrom" type="number" step="1" value="1"',
+              'id="dqTo" type="number" step="1" value="10"', 'class="qc-row r2 dq-pick"'):
+        assert w in p, w
+    assert ".qc-row.r2.dq-pick { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); column-gap:14px; margin-bottom:20px }" in decision_test_ui.CSS, "20 px under the pickers"
+    assert "dqPurpose" not in p and "qsPurpose('decision', custom ? dqData.custom.purpose : '')" in decision_test_ui.JS
+
+
+def test_the_decision_page_has_the_scene_box_the_questions_table_and_the_answers_table():
+    p = decision_test_ui.PANE_HTML
+    assert p.index('id="dqSceneField"') < p.index('id="dqState"') < p.index('id="dqQsField"') < p.index('>Questions<') < p.index('id="dqQs"') < p.index('id="dqBtn"')
+    assert 'class="qc-actions dq-acts"' in p and ".dq-acts { justify-content:flex-end; margin-top:auto; padding-top:10px; border-top:1px solid var(--line) }" in decision_test_ui.CSS, \
+        "Send at the right, in Try a provider's actions row with the thin line above it"
+    assert "min-height:360px" not in decision_test_ui.CSS and "dq-ans { min-height" not in decision_test_ui.CSS, "no fixed height on Answers: both panes stretch to the taller one"
+    assert p.index('id="dqOut"') < p.index('id="dqBy"') and ".qt-timing.dq-by { margin-top:auto;" in decision_test_ui.CSS, "the answered-by line at the bottom of the pane"
+    assert "min-height:200px" in decision_test_ui.CSS and "#dqScene { min-height:160px }" in decision_test_ui.CSS
+    js = decision_test_ui.JS
+    assert "(s && s.questions) || []).flatMap(q => [dqCell('name', q.name), dqCell('', q.text)])" in js
+    assert "dqCell('name', name), dqCell('ans', text), dqCell('conf'" in js and "'% sure'" in js and ".dq-row .ans { color:var(--text); font-weight:700 }" in decision_test_ui.CSS
+    assert "What was asked" not in js
+
+
+@pytest.mark.skipif(__import__("tests.test_other_pcs_screen", fromlist=["NODE"]).NODE is None, reason="Node isn't installed")
+def test_the_page_checks_the_same_as_the_server():
+    import subprocess
+    import tempfile
+    import os
+    from tests.test_other_pcs_screen import NODE
+    js = ("const dqData = { custom: " + json.dumps(decision_test.custom_info()) + " };\n" + decision_test_ui.JS.split("// The same checks as the server")[1].split("// A check that didn't pass")[0].split("\n", 1)[1]
+          + "\nconsole.log(JSON.stringify(" + json.dumps([custom(**c) for c, _ in BAD] + [custom(), custom(kind="noul"), custom(kind="score")]) + ".map(dqCheck)));\n")
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(js)
+    try:
+        out = subprocess.run([NODE, f.name], capture_output=True, timeout=30)
+    finally:
+        os.unlink(f.name)
+    assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
+    assert json.loads(out.stdout.decode("utf-8")) == [line for _, line in BAD] + ["", "", ""]
+
+
+def test_the_answers_header_holds_the_time_and_the_bottom_line_only_who_answered(proxy_module, test_client, nano, monkeypatch):
+    """(2026-12-05) As Try a provider's Reply header: the measured time is a small tag at the right of the Answers header; the line at the bottom says who answered."""
+    p = decision_test_ui.PANE_HTML
+    assert '<div class="qc-rh"><span>Answers</span><span class="qc-tags" id="dqTags"></span></div>' in p
+    js = decision_test_ui.JS
+    assert "$('dqBy').textContent = r.by || r.line || '';" in js and "dqSetTime(typeof r.seconds === 'number' ? r.seconds.toFixed(1) + ' s' : '');" in js
+    assert "tag.className = 'qc-tag'" in js and "$('dqBy').textContent = ''; dqSetTime('');" in js, "the time goes with the answers"
+    not_installed(proxy_module, monkeypatch)
+    nano.body = {"model": "typesafe/jev-latest", "answers": COMBAT_ANSWERS, "usage": {"input_tokens": 5, "output_tokens": 0}}
+    r = run(test_client, "nanogpt")
+    assert r["ok"] and r["by"] == "Answered by Nano-GPT (jev-latest)" and r["line"] == r["by"] + " in " + str(r["seconds"]) + " s"
+
+
+def test_the_tests_line_sits_under_the_pickers_on_both_cards(test_client):
+    """(2026-12-05) "Tests ..." just under the pickers, above the panes, on Try a provider and on Try a Quick decision."""
+    h = test_client.get("/").text
+    prov = h[h.index('<div id="qsBody-provider">'):]
+    assert prov.index('class="qc-row r4"') < prov.index('<div class="qc-purp-line" id="qsPurp-provider" hidden></div>') < prov.index('class="qc-split"')
+    p = decision_test_ui.PANE_HTML
+    assert p.index('class="qc-row r2 dq-pick"') < p.index('<div class="qc-purp-line" id="qsPurp-decision" hidden></div>') < p.index('class="qc-split"')

@@ -105,8 +105,8 @@ def test_a_take_is_swapped_in_and_put_back_exactly(w):
     t = w.run(w.fv.make_takes("Nord woman, warm"))[0]
     out = w.run(w.fv.use("Gisli", "femaleeventoned", {"kind": "take", "id": t["id"]}))
     assert out["ok"] and out["state"] == "done", out
-    assert w.fake.overrides[w.key]["Entity"]["voice_id"] == "npc_1"
-    assert (w.key, "npcVoice") in w.fake.recordings
+    assert w.fake.overrides[w.key]["Entity.yaml"]["voice_id"] == "npc_1"
+    assert w.fake.file_of(w.key) in w.fake.recordings
     op = w.fv.journal.get(out["opId"])
     assert op["who"] == "Gisli" and op["voiceWas"] == "femaleeventoned" and op["source"] == "take" and op["playthrough"] is None
     rows = fix_voice.annotate([{"who": "Gisli"}, {"who": "Ysolda"}], w.fv.journal)
@@ -120,16 +120,16 @@ def test_a_take_is_swapped_in_and_put_back_exactly(w):
 def test_one_of_the_players_clips_is_swapped_in_with_its_words(w):
     out = w.run(w.fv.use("Gisli", "femaleeventoned", {"kind": "clip", "voice": "nord_innkeeper"}))
     assert out["ok"], out
-    assert w.fake.recordings[(w.key, "npcVoice")]["transcript"] == "Welcome, traveller."
+    assert w.fake.recordings[w.fake.file_of(w.key)]["transcript"] == "Welcome, traveller."
     assert w.fv.journal.get(out["opId"])["clip"] == "nord_innkeeper"
 
 
 def test_a_voice_the_player_chose_is_kept(w):
-    w.fake.overrides[w.key] = {"Entity": {"voice_id": "femalenord"}}
+    w.fake.overrides[w.key] = {"Entity.yaml": {"voice_id": "femalenord"}}
     assert w.fv.open("Gisli", "femalenord")["blocked"] == "Chosen voice kept · `Gisli` already has a chosen voice, so MultiProxy kept it."
     out = w.run(w.fv.use("Gisli", "femalenord", {"kind": "clip", "voice": "nord_innkeeper"}))
     assert (out["ok"], out["detail"]) == (False, "Chosen voice kept · `Gisli` already has a chosen voice, so MultiProxy kept it.")
-    assert w.writes() == [] and w.fake.overrides[w.key] == {"Entity": {"voice_id": "femalenord"}}
+    assert w.writes() == [] and w.fake.overrides[w.key] == {"Entity.yaml": {"voice_id": "femalenord"}}
 
 
 def test_an_unknown_reply_stops_with_nothing_written(w):
@@ -141,10 +141,10 @@ def test_an_unknown_reply_stops_with_nothing_written(w):
 
 def test_put_back_asks_first_when_the_voice_was_changed_since(w):
     out = w.run(w.fv.use("Gisli", "femaleeventoned", {"kind": "clip", "voice": "nord_innkeeper"}))
-    w.fake.overrides[w.key]["Entity"]["voice_id"] = "malebrute"          # the player changed it in SkyrimNet afterwards
+    w.fake.overrides[w.key]["Entity.yaml"]["voice_id"] = "malebrute"          # the player changed it in SkyrimNet afterwards
     ask = w.run(w.fv.restore(out["opId"]))
     assert ask["state"] == "needs-answer" and ask["detail"] == "This voice was changed after MultiProxy set it. Put the earlier voice back anyway?"
-    assert w.fake.overrides[w.key]["Entity"]["voice_id"] == "malebrute"
+    assert w.fake.overrides[w.key]["Entity.yaml"]["voice_id"] == "malebrute"
     assert w.run(w.fv.restore(out["opId"], anyway=True))["state"] == "restored"
 
 
@@ -163,9 +163,9 @@ def test_make_voice_writes_for_that_uuid_and_put_back_leaves_no_voice(w):
     assert other in w.fake.overrides and w.key not in w.fake.overrides, "only that character"
     assert told == ["00CC01"] and w.fv.owner(dash, npc) == {"kind": "ours", "voice": "npc_1"}
     back = w.run(w.fv.restore(out["opId"]))
-    assert back["state"] == "restored" and other not in w.fake.overrides and not any(k[0] == other for k in w.fake.recordings), "back to no custom voice"
+    assert back["state"] == "restored" and other not in w.fake.overrides and w.fake.file_of(other) not in w.fake.recordings, "back to no custom voice"
     assert told[-1] is None and w.fv.owner(dash, npc) == {"kind": "none"}
-    w.fake.overrides[other] = {"Entity": {"voice_id": "malebrute"}}
+    w.fake.overrides[other] = {"Entity.yaml": {"voice_id": "malebrute"}}
     assert w.fv.owner(dash, npc) == {"kind": "skyrimnet"}, "a voice set in SkyrimNet is the player's: never replaced"
 
 
@@ -249,7 +249,7 @@ def test_the_dialog_tabs_use_button_and_empty_states(tmp_path):
     assert ">Fix voice<" in out["cells"][0] and ">Put back the old voice<" in out["cells"][1] and out["cells"][2] == ""
     d = text_of(out["describe"])
     assert "A new voice for Gisli" in d and "Gisli shares femaleeventoned with 23 others. This changes only Gisli." in d
-    assert "Now femaleeventoned ▶ Play" in d and "Describe a voice" in d and "Pick one of your clips" in d and "Make takes" in d
+    assert "Now femaleeventoned ▶ Play" in d and "Describe a voice" in d and "Pick one of your clips" in d and "Generate takes" in d
     assert re.search(r'id="fvUseBtn" disabled[^>]*>Use<', out["describe"]), "greyed out until a take or a clip is picked; Now can't be picked"
     assert "Take 1" in text_of(out["takes"]) and "Take 2" in text_of(out["takes"]) and re.search(r'id="fvUseBtn" disabled', out["takes"])
     assert re.search(r'id="fvUseBtn" onclick="fvUse\(\)">Use Take 1<', out["picked"])

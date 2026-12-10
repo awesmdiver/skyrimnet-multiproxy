@@ -1,11 +1,11 @@
 """Quick switch presets (2026-11-22, part 3): save the whole "what answers each task" picture under a name, and put it back in one step.
 
 A preset is exactly `TaskChoices.picture()` (task_choices.py): for every task its first choice, backups and way of choosing, Everything else, and the Decisions and Voice choices.
-Nothing else is ever saved: no key, no token, not the "Start local models myself" switch, no readiness or running state. It lives in `task-presets.json` in the settings folder, on
+Nothing else is ever saved: no key, no token, not the "Start ... models myself" switches, no readiness or running state. It lives in `task-presets.json` in the settings folder, on
 this PC only. Models are named the way a route names them (a model id, `<device id>/<model>`), never by a display name alone.
 
 Applying is checked first (`check`): what the preset needs that is not there now (a model not installed, a device offline, a key gone) and what would stay in use instead.
-`apply` puts the whole preset in together (one save, so a request never sees half of it) and leaves one Undo entry. It never starts a model: with "Start local models myself" on
+`apply` puts the whole preset in together (one save, so a request never sees half of it) and leaves one Undo entry. It never starts a model: with "Start this PC's models myself" on
 the row says Off with its Start button, and with it off the model starts the way it always does, when a request needs it.
 """
 import json
@@ -16,6 +16,7 @@ import time
 import uuid
 from typing import Callable, Optional
 
+import one_settings
 import readable_json
 import routing
 import routing_view
@@ -52,8 +53,7 @@ class PresetBook:
         if not self.path:
             return self._mem
         try:
-            with open(self.path, encoding="utf-8") as f:
-                raw = json.load(f)
+            raw = one_settings.load(self.path)
         except (OSError, ValueError):
             return {"presets": [], "current": None}
         if not isinstance(raw, dict):
@@ -65,6 +65,8 @@ class PresetBook:
     def _save(self, data: dict) -> None:
         if not self.path:
             self._mem = data
+            return
+        if one_settings.save(self.path, data):
             return
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:

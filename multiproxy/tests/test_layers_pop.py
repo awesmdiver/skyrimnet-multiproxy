@@ -42,6 +42,28 @@ def test_no_icon_when_nothing_runs():
     assert draw(0) == ""
 
 
+def test_the_list_is_placed_on_the_screen_so_no_card_can_clip_it():
+    rule = re.search(r"\.bm-svc-pop \{[^}]*\}", layers_pop_ui.CSS).group(0)
+    assert "position:fixed" in rule
+    for css in (benchmarks_ui.BENCHMARKS_CSS, other_pcs_ui.OTHER_PCS_CSS):
+        assert ".bm-svc-pop" not in css, "only the shared piece says where the list opens"
+
+
+@needs_node
+def test_every_pill_places_its_list_and_it_stays_inside_the_window():
+    h = draw(2)
+    assert 'onmouseenter="lpPlace(this)"' in h and 'onfocus="lpPlace(this)"' in h
+    src = ESC + "const window = { innerWidth: 800, innerHeight: 600 };\n" + layers_pop_ui.JS + """
+const at = (top, h) => { const p = { offsetWidth: 200, offsetHeight: h, style: {} };
+  lpPlace({ querySelector: () => p, getBoundingClientRect: () => ({ top: top, bottom: top + 20, left: 700 }) }); return [p.style.top, p.style.left]; };
+console.log(JSON.stringify([at(100, 150), at(550, 150), at(300, 560)]));
+"""
+    out = subprocess.run([NODE, "-"], input=src.encode("utf-8"), capture_output=True, timeout=30)
+    assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
+    below, above, neither = json.loads(out.stdout)
+    assert below == ["126px", "592px"] and above[0] == "394px" and neither[0] == "32px"
+
+
 def test_a_long_list_stops_at_about_eight_lines_and_scrolls():
     ul = re.search(r"\.bm-svc-pop ul \{[^}]*\}", layers_pop_ui.CSS).group(0)
     assert "max-height:12.5rem" in ul and "overflow-y:auto" in ul and "scrollbar-width:thin" in ul

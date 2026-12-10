@@ -55,6 +55,13 @@ _LONG = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 _QUERY = re.compile(r"(https?://[^\s?#]+)\?[^\s]*")
 
 _CREDITS = re.compile(r"credits?\b.{0,30}(deplet|exhaust|run out|ran out|insufficient|low)|insufficient.{0,12}(quota|balance|funds|credit)|prepayment|out of credit|payment required", re.S)
+# Does the service's answer CLEARLY say the account has no credits left (the Overview's "Out of credits", 2026-12-07)? Stricter than the reason words above: never on "quota" alone
+# (OpenAI, Gemini and Qwen use "You exceeded your current quota" for limits too), nor on a spending limit, a plan's usage window or a missing subscription.
+_NO_CREDITS = re.compile(r"credit balance is (too low|exhausted)|(no|insufficient) (available [\w ]{0,20})?credits?\b(?! card)|no credits remaining|(out of|run out of|ran out of) (usage )?credits"
+                         r"|insufficient balance|insufficient_balance|balance (is |has been )?(too low|empty|exhausted|depleted)|credits? (are |is |have been )?(depleted|exhausted)|billing_wallet_depleted", re.I)
+_NOT_CREDITS = re.compile(r"subscription to access|need a subscription to|subscription_required|spending limit|monthly quota|no quota|daily free allocation|session limit|weekly limit", re.I)
+_402_IS_NOT_CREDITS = ("Claude", "Copilot", "Continuum")          # their 402 is a payment problem, a plan's allowance or a missing plan
+
 _SIGNED_OUT = re.compile(r"signed out|sign(ed)? in again|not signed in|log(ged)? out|token (has )?(been )?revoked|login (expired|required)|session (expired|has expired)")
 _KEY = re.compile(r"invalid.{0,20}(key|credential)|incorrect.{0,12}key|(api )?key.{0,30}(missing|invalid|not valid|wrong|incorrect|expired)|unauthori[sz]ed|authentication|no api key")
 _REFUSED = re.compile(r"content[ _-]?(policy|filter)|safety|blocked|moderation|prohibited")
@@ -149,6 +156,19 @@ def status_words(status: Optional[int], message: str = "") -> Optional[str]:
         if _TIMEOUT.search(text):
             return "No answer in time"
     return None
+
+
+def out_of_credits(row) -> bool:
+    """Does this failed row's own answer clearly say the account has no credits? `row` holds speed_history's columns by name."""
+    row = dict(row)
+    if fail_facts_of(row).get("why") not in (None, STREAM_ERROR):          # a failure MultiProxy itself knows about, not the service's answer
+        return False
+    message = clean_message(row.get("fail_message")) or ""
+    if _NOT_CREDITS.search(message):
+        return False
+    if _NO_CREDITS.search(message):
+        return True
+    return row.get("fail_status") == 402 and row.get("provider") not in CLI_SERVICES + _402_IS_NOT_CREDITS
 
 
 _OLD_CATEGORY = {"busy": "Too busy", "timeout": "No answer in time", "auth": "It refused the login", "server": SERVER_WORDS, "empty": EMPTY_WORDS,

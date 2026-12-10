@@ -37,6 +37,12 @@ FixNpcTags = true
 ; this on, each becomes a plain hyphen before SkyrimNet sees the reply.
 ReplaceFancyDashes = true
 
+; Set to true to drop stray foreign letters from NPC lines. It's off by default. Some models now and
+; then slip one Chinese, Japanese or Korean character into an English line, which the voice then tries
+; to say. With this on, those characters are removed from dialogue that is mostly English letters; a
+; line mostly in one of those languages is left alone, and so are tags.
+DropStrayLetters = false
+
 ; Set to false to stop the proxy from fixing or retrying a broken JSON reply. It's on by default.
 ; Some AI jobs (like memory-writing) need a reply shaped as JSON, and every so often a model wraps
 ; it in something extra (code fences are the big one) or gets it wrong outright. With this on, the
@@ -85,6 +91,8 @@ Mistral = 2
 Groq = 2
 ; Inworld allows a few requests at once (5 on its free tier, more on its plans): it starts at 4. Raise it if your plan allows more. Chat and the Inworld voice each use it.
 Inworld = 4
+; Qwen Cloud (Alibaba): no limit from MultiProxy by default.
+Qwen = 0
 Ollama = 0
 LMStudio = 0
 

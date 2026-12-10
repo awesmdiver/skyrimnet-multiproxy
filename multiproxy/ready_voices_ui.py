@@ -10,6 +10,10 @@ Around you shows everyone (Revision 5): a character whose voice isn't known has 
 this voice window, fix_voice_ui.py's fvOpen with the character's uuid) beside **Pin**; "Your SkyrimNet voice" rows have Pin only. The action column (`rv-act2`) is wide enough for
 both buttons on every row, so nothing moves. Someone already pinned has no Pin there (2026-12-04): the button is hidden (`rv-gone`), its space kept.
 Pinned's Why says "Companion" or "Following you" for the player's real followers (from the Skyrim mod) and "Pinned by you" for the player's own pins.
+
+**Ranges ⚙** opens a pop-up over the Voice tab (2026-12-07) with the Settings section's own form (`rvSetInner`): the same fields, saving, warnings and reset. The two copies share the
+numbers; the pop-up's element ids end in "Pop" so both can be on the page. The pop-up is on the page's body, so the Voice tab's refresh never touches it, and its form is only
+drawn again when what it shows has changed and nothing in it is being typed.
 """
 
 CSS = r"""
@@ -49,6 +53,9 @@ CSS = r"""
   .rv-set .rv-def { color:var(--muted) }
   .rv-set .rv-line { margin:6px 0 0 }
   .rv-set button:disabled { opacity:0.45; cursor:default }
+  /* the Ranges pop-up: .op-modal + .vc-dialog, the form is Settings' */
+  .rv-dialog { width:min(600px, 100%); max-height:92vh; overflow:auto }
+  .rv-dialog .rv-set .st-row { max-width:none }
 """
 
 JS = r"""// ---------------- Ready voices (ready_voices_ui.py) ----------------
@@ -65,6 +72,7 @@ const RV_W = {
   unpin: 'Unpin', pin: 'Pin',
   unpinTip: name => name + " won't be pinned automatically again",
   pinBox: 'Pin a character by name…',
+  tooMany: m => '⚠️ This voice keeps ' + m + ' ready. Unpin some so the rest fit.',
   noPins: 'No pinned voices yet. Your companions show up here as you play, or pin someone below.',
   aroundHead: 'Around you',
   aroundCols: ['Who', 'Voice', 'Status'],
@@ -85,6 +93,7 @@ const RV_W = {
   orderNearby: '⚠️ Invalid distance order · **Nearby** has to be shorter than **Whole area**.',
   number: '⚠️ Distance out of range · Type a whole number of meters, from 1 to 1000.',
   reset: 'Reset defaults', resetTip: 'Already at the defaults',
+  popTitle: 'Ranges', close: 'Close',
 };
 let rvState = null, rvLoading = false, rvAll = false, rvPinText = '', rvErr = '', rvDraft = null, rvSetWarn = '';
 async function rvLoad() {
@@ -96,6 +105,8 @@ async function rvLoad() {
   rvSetDraw();
 }
 function rvTyping() { const ae = document.activeElement; return !!(ae && ae.id && /^rv(Pin|Rng)/.test(ae.id)); }
+// A number being typed in this copy of the ranges form (the other copy is still brought up to date).
+function rvTypingIn(el) { const ae = document.activeElement; return !!(ae && ae.id && /^rvRng/.test(ae.id) && (!el.contains || el.contains(ae))); }
 function rvDraw() {
   const el = document.getElementById('rvCard');
   if (!el || rvTyping()) return;
@@ -120,7 +131,7 @@ function rvCardHtml() {
     '<span class="rv-count">' + esc(RV_W.count(s.inMemory || 0, s.slots || 0, s.covers || 0)) + '</span></div><div class="vc-bd">';
   h += '<div class="rv-top"><span class="rv-lbl">' + esc(RV_W.around) + '</span><div class="st-seg" role="radiogroup" aria-label="' + esc(RV_W.around) + '">' +
     RV_W.modes.map(p => '<button role="radio" aria-checked="' + (mode === p[0]) + '" class="' + (mode === p[0] ? 'on' : '') + '" onclick="rvSetMode(\'' + p[0] + '\')">' + esc(p[1]) + '</button>').join('') +
-    '</div><span class="rv-grow"></span><button class="ghost" onclick="openSettings(\'readyvoices\')">' + esc(RV_W.ranges) + '</button></div>';
+    '</div><span class="rv-grow"></span><button class="ghost" id="rvRangesBtn" onclick="rvOpenRanges()">' + esc(RV_W.ranges) + '</button></div>';
   // the one reserved line: an empty state or the warning, never both, always the same height
   let line = '', warn = false;
   const around = s.around || [];
@@ -146,6 +157,8 @@ function rvCardHtml() {
     }
     h += '</table>';
   }
+  // one reserved line under Pinned, so nothing moves when more are pinned than the voice keeps
+  h += s.tooMany ? mpWarn(RV_W.tooMany(s.slots || 0), { cls: 'rv-line rv-warn' }) : '<div class="rv-line"></div>';
   const names = s.names || [];
   h += '<div class="rv-pin"><input type="text" id="rvPinBox" list="rvPinNames" placeholder="' + esc(RV_W.pinBox) + '" value="' + esc(rvPinText) + '" oninput="rvPinText = this.value" onkeydown="if (event.key === \'Enter\') rvPin()" onblur="setTimeout(rvDraw, 200)">' +
     '<datalist id="rvPinNames">' + names.map(n => '<option value="' + esc(n) + '">').join('') + '</datalist><button class="ghost" onclick="rvPin()">' + esc(RV_W.pin) + '</button></div>';
@@ -180,7 +193,45 @@ function rvPin() {
 }
 // ---- Settings > Ready voices (settings_ui.py places it; its own refresh, so the Settings page is not drawn again for it) ----
 function rvSettingsHtml() { rvLoad(); return '<span id="st-readyvoices"></span><div class="rv-set" id="rvSet">' + rvSetInner() + '</div>'; }
-function rvSetDraw() { const el = document.getElementById('rvSet'); if (el && !rvTyping()) el.innerHTML = rvSetInner(); }
+function rvSetDraw() {
+  const el = document.getElementById('rvSet'); if (el && !rvTypingIn(el)) el.innerHTML = rvSetInner();
+  const pop = document.getElementById('rvSetPop');
+  if (!pop || rvTypingIn(pop)) return;
+  const h = rvSetInner('Pop');
+  if (h !== rvPopDrawn) { pop.innerHTML = h; rvPopDrawn = h; }          // (an unchanged form is left alone, so the focus stays where it is)
+}
+// ---- the Ranges pop-up on the Voice tab ----
+let rvPopDrawn = '';
+function rvPopBox() {
+  let box = document.getElementById('rvModalBox');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'rvModalBox'; box.className = 'op-modal'; box.style.display = 'none';
+    let outside = false;          // (a drag that starts on a number and ends outside is not a click outside)
+    box.addEventListener('mousedown', e => { outside = e.target === box; });
+    box.addEventListener('click', e => { if (e.target === box && outside) rvCloseRanges(); });
+    document.body.appendChild(box);
+  }
+  return box;
+}
+function rvPopOpen() { const box = document.getElementById('rvModalBox'); return !!(box && box.style.display !== 'none'); }
+function rvOpenRanges() {
+  const box = rvPopBox();
+  rvPopDrawn = rvSetInner('Pop');
+  box.innerHTML = '<div class="vc-dialog rv-dialog" role="dialog" aria-modal="true" aria-labelledby="rvPopTitle" tabindex="-1" id="rvDialog"><div class="nv-kick">' + esc(RV_W.title) + '</div>' +
+    '<h3 id="rvPopTitle">' + esc(RV_W.popTitle) + '</h3><div class="rv-set" id="rvSetPop">' + rvPopDrawn + '</div>' +
+    '<div class="vc-ft nv-ft"><button class="ghost" onclick="rvCloseRanges()">' + esc(RV_W.close) + '</button></div></div>';
+  box.style.display = 'flex';
+  const d = document.getElementById('rvDialog'); if (d && d.focus) d.focus();
+  return rvLoad();
+}
+function rvCloseRanges() {
+  if (!rvPopOpen()) return;
+  const ae = document.activeElement; if (ae && ae.blur && /^rvRng/.test(ae.id || '')) ae.blur();          // a number just typed is saved, as when leaving the box
+  const box = rvPopBox();
+  box.style.display = 'none'; box.innerHTML = ''; rvPopDrawn = '';
+  const b = document.getElementById('rvRangesBtn'); if (b && b.focus) b.focus();
+}
+if (document.addEventListener) document.addEventListener('keydown', e => { if (e.key === 'Escape' && rvPopOpen()) rvCloseRanges(); });
 function rvRanges() { return rvDraft || (rvState && rvState.ranges) || null; }
 function rvOrder(r) {
   const n = k => Number(String(r[k]).trim());
@@ -190,24 +241,25 @@ function rvOrder(r) {
   return '';
 }
 function rvWarnText(code) { return code === 'close' ? RV_W.orderClose : code === 'nearby' ? RV_W.orderNearby : code === 'number' ? RV_W.number : ''; }
-function rvSetInner() {
+function rvSetInner(at) {          // `at`: '' in Settings, 'Pop' in the pop-up (their element ids must not clash)
+  at = at || '';
   const r = rvRanges(), d = (rvState && rvState.defaults) || { close: 15, nearby: 30, area: 120 };
   if (!r) return '<div class="lm-muted">…</div>';
   const same = ['close', 'nearby', 'area'].every(k => String(r[k]).trim() === String(d[k]));
   let h = '<table><tr>' + RV_W.setCols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>';
   for (const k of ['close', 'nearby', 'area']) {
-    h += '<tr><td>' + esc(rvModeName(k)) + '</td><td><input type="text" inputmode="numeric" class="st-num" id="rvRng_' + k + '" aria-label="' + esc(rvModeName(k)) + '" value="' + esc(String(r[k])) +
+    h += '<tr><td>' + esc(rvModeName(k)) + '</td><td><input type="text" inputmode="numeric" class="st-num" id="rvRng' + at + '_' + k + '" aria-label="' + esc(rvModeName(k)) + '" value="' + esc(String(r[k])) +
       '" oninput="rvTypeRange(\'' + k + '\', this.value)" onchange="rvSaveRanges()" onkeydown="if (event.key === \'Enter\') this.blur()"> m</td><td class="rv-def">' + d[k] + ' m · ' + esc(RV_W.setDefaults[k]) + '</td></tr>';
   }
   h += '</table><div class="rv-line">' + esc(RV_W.setNote) + '</div>' +
-    '<div class="rv-line rv-warn" id="rvSetWarn">' + mpWarn(rvWarnText(rvSetWarn), { tag: 'span' }) + '</div>' +
-    '<div class="st-row" style="justify-content:flex-end;margin-top:4px"><button class="ghost" id="rvReset"' + (same ? ' disabled title="' + esc(RV_W.resetTip) + '"' : '') + ' onclick="rvResetRanges()">' + esc(RV_W.reset) + '</button></div>';
+    '<div class="rv-line rv-warn" id="rvSetWarn' + at + '">' + mpWarn(rvWarnText(rvSetWarn), { tag: 'span' }) + '</div>' +
+    '<div class="st-row" style="justify-content:flex-end;margin-top:4px"><button class="ghost" id="rvReset' + at + '"' + (same ? ' disabled title="' + esc(RV_W.resetTip) + '"' : '') + ' onclick="rvResetRanges()">' + esc(RV_W.reset) + '</button></div>';
   return h;
 }
 function rvTypeRange(k, v) {
   rvDraft = Object.assign({}, rvRanges() || {}, { [k]: v });
   rvSetWarn = rvOrder(rvDraft);
-  const w = document.getElementById('rvSetWarn'); if (w) w.innerHTML = mpWarn(rvWarnText(rvSetWarn), { tag: 'span' });          // (only the line's words change: it keeps its space)
+  for (const id of ['rvSetWarn', 'rvSetWarnPop']) { const w = document.getElementById(id); if (w) w.innerHTML = mpWarn(rvWarnText(rvSetWarn), { tag: 'span' }); }          // (only the line's words change: it keeps its space)
 }
 async function rvSaveRanges() {
   const r = rvDraft;
@@ -216,7 +268,7 @@ async function rvSaveRanges() {
   if (rvSetWarn) { rvSetDraw(); return; }             // nothing is saved until the order is right
   try {
     rvState = await lmPost('/config/voice/ready/ranges', { ranges: { close: Number(r.close), nearby: Number(r.nearby), area: Number(r.area) } });
-    rvDraft = null;
+    if (rvDraft === r) rvDraft = null;          // (another number may be half typed by now: that one is kept)
   } catch (e) { rvSetWarn = e.code || 'number'; }
   rvSetDraw();
 }

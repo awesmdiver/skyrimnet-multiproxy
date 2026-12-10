@@ -100,6 +100,27 @@ class EngineSettingsApi:
         found = checks_mod.run_checks(settings, override=override, facts=facts, hardware=hw, estimate=est, model_name=m.name, gpu_engine=gpu_engine)
         return found, est
 
+    async def _presets(self, device: str, hw: eset.HardwareFacts) -> list:
+        """The presets for a device, with Suggested sized to the biggest prompt its models have been sent (`eset.size_for_peak`), checked against the card with the
+        same memory estimate the page uses, for the model that saw that prompt. Only this device records prompts; another device's presets are the card's own."""
+        has_game = self._has_game(device)
+        presets = eset.presets_for(hw, has_game, self.local.skyrim_peak_mb() if has_game else None)
+        sug = next((p for p in presets if p["id"] == "suggested" and p["settings"] and not p["experimental"]), None)
+        peaks = self.local.prompt_peaks.all() if device == eset.DEVICE_LOCAL and getattr(self.local, "prompt_peaks", None) else {}
+        if not sug or not peaks:
+            return presets
+        models = {m.id: m for m in await asyncio.to_thread(self.models, device)}
+        seen = [(n, models[k]) for k, n in peaks.items() if k in models]
+        if not seen:
+            return presets
+        peak, m = max(seen, key=lambda x: x[0])
+        # With the game on this device, the room must fit beside it: the card less the "memory to keep free" number the page shows (eset.fits_beside_game).
+        keep_free = eset.resolve_fit_target_mb(sug["settings"], has_game=True, skyrim_peak_mb=self.local.skyrim_peak_mb(), card_mb=hw.memory_mb)[0] if has_game else 0
+        sized = await asyncio.to_thread(eset.size_for_peak, sug["settings"], peak,
+                                        lambda s: eset.fits_beside_game(self._estimate(m, s, {}, hw.memory_mb).total_mb, hw.memory_mb, keep_free))
+        sug["settings"] = dict(sized, preset="suggested")
+        return presets
+
     # ---- reading -----------------------------------------------------------------------------
     async def state(self, device: str = eset.DEVICE_LOCAL) -> dict:
         device = self._key(device)
@@ -107,17 +128,18 @@ class EngineSettingsApi:
         hw = await self.hardware(device)
         has_game = self._has_game(device)
         peak = self.local.skyrim_peak_mb() if has_game else None
-        presets = eset.presets_for(hw, has_game, peak)
+        presets = await self._presets(device, hw)
         settings = dict(rec.settings, preset=eset.detect_preset(rec.settings, presets))
         fit_mb, fit_source = eset.resolve_fit_target_mb(settings, has_game=has_game, skyrim_peak_mb=peak, card_mb=hw.memory_mb)
         gpu_engine = self._gpu_engine(device)
         device_checks = checks_mod.run_checks(settings, hardware=hw, gpu_engine=gpu_engine)
         models, busiest = [], None
         for m in await asyncio.to_thread(self.models, device):
-            override = rec.models.get(m.id, {})
-            found, est = await asyncio.to_thread(self._model_checks, m, settings, override, hw, gpu_engine)
-            ctx = int(override.get("ctx") or settings["ctx"])
-            par = int(override.get("parallel") or settings["parallel"])
+            m_settings, override = await asyncio.to_thread(self.store.effective, device, m.id)          # (a never-saved device: the default, or the old one when it doesn't fit)
+            m_settings = dict(settings, ctx=m_settings["ctx"])
+            found, est = await asyncio.to_thread(self._model_checks, m, m_settings, override, hw, gpu_engine)
+            ctx = int(override.get("ctx") or m_settings["ctx"])
+            par = int(override.get("parallel") or m_settings["parallel"])
             models.append({"id": m.id, "name": m.name, "override": override, "overridden": sorted(override),
                            "effective": {"ctx": ctx, "parallel": par, "perRequest": ctx // max(1, par), "pages": round(ctx / flags.PAGE_TOKENS),
                                          "pagesPerRequest": round(ctx // max(1, par) / flags.PAGE_TOKENS)},
@@ -165,7 +187,8 @@ class EngineSettingsApi:
         others = self.local.others_on_card(m.id, settings) if device == eset.DEVICE_LOCAL else None      # (another device works out its own when it starts)
         fit_mb, _ = eset.resolve_fit_target_mb(settings, has_game=self._has_game(device), skyrim_peak_mb=self.local.skyrim_peak_mb(), card_mb=hw.memory_mb, others=others)
         plan = flags.build_chat_command("llama-server", Path(str(m.path)).name if m.path else f"{m.id}.gguf", Path(str(m.mmproj)).name if m.mmproj else None, "<port>", m.id, settings, override,
-                                        gpu_engine=self._gpu_engine(device), fit_target_mb=fit_mb, spelling_known=self.local._spelling_known(exe) if exe else True)
+                                        gpu_engine=self._gpu_engine(device), fit_target_mb=fit_mb, spelling_known=self.local._spelling_known(exe) if exe else True,
+                                        fully_on_card=flags.load_mode_of(settings, override) == "auto" and self.local.fully_on_card(m if device == eset.DEVICE_LOCAL else None, dict(settings, layers=settings.get("layers", "all")), override, self._gpu_engine(device), hw.memory_mb))
         return " ".join(f'"{t}"' if " " in t else t for t in plan.cmd)
 
     def parse(self, text: str) -> dict:
@@ -216,7 +239,7 @@ class EngineSettingsApi:
                 merged_models.pop(k, None)
         hw = await self.hardware(device)
         gpu_engine = self._gpu_engine(device)
-        presets = eset.presets_for(hw, self._has_game(device), self.local.skyrim_peak_mb() if self._has_game(device) else None)
+        presets = await self._presets(device, hw)
         new["preset"] = eset.detect_preset(new, presets)
         found = checks_mod.run_checks(new, hardware=hw, gpu_engine=gpu_engine)
         for m in await asyncio.to_thread(self.models, device):
@@ -257,8 +280,7 @@ class EngineSettingsApi:
             build = local_models.LLAMA_CPP_BUILD
         if to_suggested and not model_id:
             hw = await self.hardware(device)
-            sug = next((p for p in eset.presets_for(hw, self._has_game(device), self.local.skyrim_peak_mb() if self._has_game(device) else None)
-                        if p["id"] == "suggested" and p["settings"]), None)
+            sug = next((p for p in await self._presets(device, hw) if p["id"] == "suggested" and p["settings"]), None)
             self.store.reset_to_defaults(device, build)
             if sug:
                 self.store.save(device, sug["settings"], None, build)
@@ -278,7 +300,7 @@ class EngineSettingsApi:
         wanted = str(body.get("modelId") or "")
         hw = await self.hardware(device)
         merged = {**rec.models, **{k: v for k, v in (overrides or {}).items() if v}}
-        presets = eset.presets_for(hw, self._has_game(device), self.local.skyrim_peak_mb() if self._has_game(device) else None)
+        presets = await self._presets(device, hw)
         preset = eset.detect_preset(new, presets)
         if not models:          # nothing to work out the memory for: the device's own checks still apply
             found = checks_mod.run_checks(new, hardware=hw, gpu_engine=self._gpu_engine(device))
@@ -307,5 +329,5 @@ class EngineSettingsApi:
         return self.local.failure_details(model_id)
 
     async def start_without_extras(self, model_id: str) -> dict:
-        s = await self.local.start(model_id, skip_extras=True)
+        s = await self.local.start(model_id, skip_extras=True, by_player=True)
         return {"status": s.state, "message": s.message}

@@ -38,7 +38,7 @@ def test_overview_is_active_first_and_the_others_start_hidden(test_client):
     html = _page(test_client)
     assert 'class="tab active" id="tabOverview"' in html and 'class="tab" id="tabSetup"' in html
     for pane in ("paneSetup", "paneLocal", "paneQuick", "paneOther", "paneVoice", "paneSpeeds"):
-        assert re.search(rf'<div id="{pane}" style="display:none">', html), pane
+        assert re.search(rf'<div id="{pane}"[^>]* style="display:none">', html), pane
     assert '<div id="paneOverview">' in html
 
 

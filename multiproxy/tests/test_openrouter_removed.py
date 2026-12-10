@@ -91,7 +91,7 @@ class TestNothingOpenRouterOnTheDashboardOrApis:
 
     def test_new_tagline(self, test_client):
         html = test_client.get("/").text
-        assert "Connect any AI to SkyrimNet—cloud or local, paid or free." in html
+        assert "More ways to run, route, and watch every AI behind SkyrimNet." in html
         assert "Connect your AI of choice to SkyrimNet" not in html
 
     def test_example_config_and_ini_no_longer_list_it(self):

@@ -127,13 +127,14 @@ def _kinds(options):
 @pytest.mark.usefixtures("as_windows")
 class TestEngineOptions:
     def test_new_nvidia_driver_recommends_cuda_13(self):
-        opts = lm.engine_options(lm.GpuInfo("NVIDIA RTX 5090", 32607, "nvidia", cuda=(13, 4)))
+        opts = lm.engine_options(lm.GpuInfo("NVIDIA RTX 5090", 32607, "nvidia", cuda=(13, 5)))
         assert _kinds(opts) == ["cuda-13.4", "vulkan", "cpu"]
         assert opts[0]["recommended"] and not opts[1]["recommended"]
 
     def test_older_nvidia_driver_gets_cuda_12(self):
         opts = lm.engine_options(lm.GpuInfo("NVIDIA RTX 3060", 12288, "nvidia", cuda=(12, 6)))
         assert _kinds(opts)[0] == "cuda-12.4" and opts[0]["recommended"]
+        assert _kinds(lm.engine_options(lm.GpuInfo("NVIDIA RTX 2070", 8192, "nvidia", cuda=(13, 4))))[0] == "cuda-12.4", "the 13 build needs a 13.5 driver"
 
     def test_nvidia_driver_too_old_for_any_cuda_build_gets_vulkan(self):
         opts = lm.engine_options(lm.GpuInfo("NVIDIA GTX 970", 4096, "nvidia", cuda=(11, 8)))
@@ -154,9 +155,9 @@ class TestEngineOptions:
         assert _kinds(opts) == ["cpu", "vulkan"] and opts[0]["recommended"]
 
     def test_sizes_are_the_sum_of_the_files(self):
-        opts = {o["kind"]: o for o in lm.engine_options(lm.GpuInfo("NVIDIA", 8192, "nvidia", cuda=(13, 4)))}
-        assert opts["cuda-13.4"]["sizeBytes"] == 588416132
-        assert opts["vulkan"]["sizeBytes"] == 37303240
+        opts = {o["kind"]: o for o in lm.engine_options(lm.GpuInfo("NVIDIA", 8192, "nvidia", cuda=(13, 5)))}
+        assert opts["cuda-13.4"]["sizeBytes"] == 661075294
+        assert opts["vulkan"]["sizeBytes"] == 38599391
 
 
 @pytest.mark.usefixtures("as_windows")
@@ -170,9 +171,9 @@ class TestPinnedBuild:
                     assert lm.LLAMA_CPP_BUILD in name
 
     def test_download_url_points_at_the_pinned_release(self):
-        url = lm.engine_url(lm.LLAMA_CPP_BUILD, "llama-b11946-bin-win-vulkan-x64.zip")
-        assert lm.LLAMA_CPP_BUILD == "b11946"
-        assert url == "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-vulkan-x64.zip"
+        url = lm.engine_url(lm.LLAMA_CPP_BUILD, "llama-b12977-bin-win-vulkan-x64.zip")
+        assert lm.LLAMA_CPP_BUILD == "b12977"
+        assert url == "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-vulkan-x64.zip"
 
     def test_nvidia_builds_come_with_their_runtime_zip(self):
         for kind in ("cuda-13.4", "cuda-12.4"):
@@ -185,7 +186,7 @@ class TestPinnedBuild:
 # ------------------------------------------------------------------------------------------
 class TestCatalog:
     def test_the_three_gemma_4_models_are_there_with_vision_files(self):
-        assert [m["id"] for m in lm.CATALOG] == ["gemma-4-e2b", "gemma-4-e4b", "gemma-4-12b", "gemma-4-26b-a4b", "gemma-4-31b"]
+        assert [m["id"] for m in lm.CATALOG] == ["gemma-4-e2b", "gemma-4-e4b", "gemma-4-12b", "gemma-4-26b-a4b", "gemma-4-irrlicht-26b-a4b", "gemma-4-31b", "gemma-4-dark-orthia-31b"]
         for m in lm.CATALOG:
             roles = {f["role"] for f in m["files"]}
             assert roles == {"model", "mmproj"}, "a vision model must always download its vision file too"
@@ -195,8 +196,30 @@ class TestCatalog:
         for m in lm.CATALOG:
             for f in m["files"]:
                 assert f["size"] > 100_000_000 and len(f["sha256"]) == 64
-                url = lm.HF_URL.format(repo=m["repo"], file=f["file"])
-                assert url.startswith("https://huggingface.co/lmstudio-community/") and url.endswith(f["file"])
+                url = lm.file_url(m, f)
+                assert url.startswith(("https://huggingface.co/lmstudio-community/", "https://huggingface.co/mradermacher/")) and url.endswith("/resolve/main/" + f["file"])
+
+    def test_the_two_roleplay_models_are_their_base_models_with_their_own_model_file(self):
+        """2026-12-05, players' favourites on the SkyrimNet Discord: mradermacher's Q4_K_M of each finetune (size and SHA-256 from Hugging Face's own listing) and the base
+        model's own vision file, from the base model's repo. They are judged with the base model's numbers, and Set me up keeps picking the stock models."""
+        import set_me_up
+        want = {"gemma-4-irrlicht-26b-a4b": ("gemma-4-26b-a4b", "Irrlicht 26B A4B (roleplay)", "Roleplay-tuned. Great for dialogue",
+                                             "mradermacher/Gemma-4-Irrlicht-Untied-26B-A4B-GGUF", "Gemma-4-Irrlicht-Untied-26B-A4B.Q4_K_M.gguf",
+                                             17211252960, "50a055bb053b10c9f2b0dfb8509daa5a0c9da189ef82bf489dfbcc66f466d371"),
+                "gemma-4-dark-orthia-31b": ("gemma-4-31b", "Dark Orthia 31B (roleplay)", "Roleplay-tuned and the smartest. Best if this device isn't running the game",
+                                            "mradermacher/Gemma-4-Dark-Orthia-Untied-31B-GGUF", "Gemma-4-Dark-Orthia-Untied-31B.Q4_K_M.gguf",
+                                            19479789632, "607ac7a267b443f096163211b14d9fb0cf9d150cad0f8f76e148cff0670de3de")}
+        for mid, (base_id, name, blurb, repo, file, size, sha) in want.items():
+            m, base = lm.CATALOG_BY_ID[mid], lm.CATALOG_BY_ID[base_id]
+            assert (m["name"], m["blurb"], m["repo"], m["base"]) == (name, blurb, repo, base_id)
+            main = next(f for f in m["files"] if f["role"] == "model")
+            assert (main["file"], main["size"], main["sha256"]) == (file, size, sha)
+            assert lm.file_url(m, main) == f"https://huggingface.co/{repo}/resolve/main/{file}"
+            mm, base_mm = (next(f for f in x["files"] if f["role"] == "mmproj") for x in (m, base))
+            assert (mm["file"], mm["size"], mm["sha256"]) == (base_mm["file"], base_mm["size"], base_mm["sha256"])
+            assert lm.file_url(m, mm) == lm.file_url(base, base_mm), "the vision file comes from the base model's own repo"
+            assert set_me_up.facts_of(mid, size).kv == set_me_up.facts_of(base_id, size).kv
+            assert mid not in set_me_up.CHAT_CANDIDATES
 
     def test_model_ids_are_url_safe_and_unique(self):
         ids = [m["id"] for m in lm.CATALOG]
@@ -233,11 +256,11 @@ class TestFitCheck:
         assert lm.fit_check(18 * self.GB, self._gpu(16), reserve_skyrim=False) == "too_big"
         # the three Gemmas on a 24 GB card (a typical spare device): all but the biggest are fine
         gpu = self._gpu(24)
-        assert [lm.fit_check(lm.model_total_bytes(m["files"]), gpu, reserve_skyrim=False) for m in lm.CATALOG] == ["fits"] * 5
+        assert [lm.fit_check(lm.model_total_bytes(m["files"]), gpu, reserve_skyrim=False) for m in lm.CATALOG] == ["fits"] * 7
 
     def test_the_real_dev_card_fits_all_three_gemmas(self):
         gpu = lm.GpuInfo("RTX 5090", 32607, "nvidia")
-        assert [lm.fit_check(lm.model_total_bytes(m["files"]), gpu) for m in lm.CATALOG] == ["fits"] * 5
+        assert [lm.fit_check(lm.model_total_bytes(m["files"]), gpu) for m in lm.CATALOG] == ["fits"] * 7
 
     def test_an_8gb_card_cannot_take_the_12b(self):
         assert lm.fit_check(lm.model_total_bytes(lm.CATALOG_BY_ID["gemma-4-12b"]["files"]), self._gpu(8)) == "too_big"
@@ -412,7 +435,7 @@ def svc(tmp_path, store, monkeypatch):
 
     s = lm.LocalModels(lambda: json.loads(json.dumps(store)), lambda d: (store.clear(), store.update(d)), log,
                        str(tmp_path / "pids.json"), command_builder=builder,
-                       gpu_detector=lambda: lm.GpuInfo("Test GPU", 16384, "nvidia", cuda=(13, 4)))
+                       gpu_detector=lambda: lm.GpuInfo("Test GPU", 16384, "nvidia", cuda=(13, 5)))
     s.mode = mode
     return s
 
@@ -809,10 +832,103 @@ class TestServerLifecycle:
         f = tmp_path / "second.gguf"
         f.write_bytes(b"x")
         svc.add_custom(str(f))
+        for mid in ("tiny-model", "second"):
+            svc.mark_started(mid)
         await svc.start_all()
         assert {m.id: svc.state_of(m.id)[0] for m in svc.installed()} == {"tiny-model": "running", "second": "running"}
         ports = {svc.servers[i].port for i in ("tiny-model", "second")}
         assert len(ports) == 2
+
+    # ---- a model the player shut down stays off after a restart (2026-12-05) ----
+    async def test_a_shut_down_is_remembered_and_skipped_at_launch(self, svc, tmp_path, store, caplog):
+        await self._ready_svc(svc, tmp_path)
+        s = await svc.start("tiny-model", by_player=True)
+        await asyncio.wait_for(s.ready.wait(), 20)
+        await svc.stop("tiny-model", by_player=True)                       # the player's Shut down button
+        assert svc.kept_off() == ["tiny-model"] and store["local_models"]["kept_off"] == ["tiny-model"]
+        await svc.stop_all()                                               # MultiProxy closes...
+        assert svc.kept_off() == ["tiny-model"], "closing never forgets it"
+        svc.servers.clear()                                                # ...and starts again
+        with caplog.at_level("INFO"):
+            await svc.start_all()
+        assert svc.state_of("tiny-model")[0] == "stopped"
+        assert "Local model tiny-model stays off: you shut it down" in caplog.text
+
+    async def test_nothing_but_the_player_starts_it_and_a_request_gets_the_stopped_503(self, svc, tmp_path):
+        await self._ready_svc(svc, tmp_path)
+        await svc.stop("tiny-model", by_player=True)                       # (already stopped: still remembered)
+        s = await svc.start("tiny-model")                                  # the guard's restart, a Courier request, anything that isn't the player's button
+        assert s.state == "stopped" and s.proc is None
+        with pytest.raises(lm.ModelStopped) as e:
+            await svc.ensure_ready("local/tiny-model")
+        assert e.value.status == 503 and "is stopped" in e.value.message
+        assert svc.kept_off() == ["tiny-model"]
+
+    async def test_the_players_start_or_restart_forgets_it(self, svc, tmp_path):
+        await self._ready_svc(svc, tmp_path)
+        await svc.stop("tiny-model", by_player=True)
+        s = await svc.start("tiny-model", by_player=True)
+        await asyncio.wait_for(s.ready.wait(), 20)
+        assert s.state == "running" and svc.kept_off() == []
+        await svc.stop("tiny-model", by_player=True)
+        s = await svc.restart("tiny-model")                                # "Save and restart this model"
+        await asyncio.wait_for(s.ready.wait(), 20)
+        assert s.state == "running" and svc.kept_off() == []
+        await svc.stop("tiny-model")
+
+    async def test_other_stops_are_not_remembered_and_remove_clears_it(self, svc, tmp_path):
+        await self._ready_svc(svc, tmp_path)
+        s = await svc.start("tiny-model")
+        await asyncio.wait_for(s.ready.wait(), 20)
+        await svc.stop("tiny-model")                                       # the guard, a restart, a close: not the player's button
+        assert svc.kept_off() == []
+        await svc.stop("tiny-model", by_player=True)
+        await svc.remove("tiny-model")
+        assert svc.kept_off() == [], "removed: added back later, it starts fresh"
+
+    # ---- only what was started loads by itself (2026-12-09) ----
+    async def test_a_downloaded_model_nobody_started_stays_off(self, svc, tmp_path, store):
+        await self._ready_svc(svc, tmp_path)
+        f = tmp_path / "second.gguf"
+        f.write_bytes(b"x")
+        svc.add_custom(str(f))
+        s = await svc.start("second", by_player=True)
+        await asyncio.wait_for(s.ready.wait(), 20)
+        await svc.stop_all()                                               # MultiProxy closes: not a Shut down
+        svc.servers.clear()
+        await svc.start_all()
+        assert svc.state_of("second")[0] == "running" and svc.state_of("tiny-model")[0] == "stopped"
+        await svc.stop("second")                                           # the guard, a crash: still started
+        assert svc.started() == ["second"]
+        await svc.stop("second", by_player=True)
+        assert svc.started() == [] and store["local_models"]["started"] == []
+
+    async def test_from_5_0_only_the_models_a_task_uses_count_as_started(self, svc, tmp_path, store):
+        await self._ready_svc(svc, tmp_path)
+        f = tmp_path / "second.gguf"
+        f.write_bytes(b"x")
+        svc.add_custom(str(f))
+        svc.in_use_fn = lambda: ["local/second", "not-installed"]
+        await svc.start_all()
+        assert svc.started() == ["second"] and svc.state_of("tiny-model")[0] == "stopped" and svc.state_of("second")[0] == "running"
+        svc.in_use_fn = lambda: ["tiny-model"]                             # read once only
+        svc.adopt_started()
+        assert svc.started() == ["second"]
+
+    async def test_a_model_with_no_room_is_not_loaded_unless_the_player_asks(self, svc, tmp_path):
+        await self._ready_svc(svc, tmp_path)
+        asked = []
+
+        async def no_room(mid):
+            asked.append(mid)
+            return True
+        svc.room_gate = no_room
+        svc.mark_started("tiny-model")
+        await svc.start_all()
+        assert asked == ["tiny-model"] and svc.state_of("tiny-model")[0] == "stopped" and svc.servers["tiny-model"].proc is None
+        s = await svc.start("tiny-model", by_player=True)                  # the player's Start is never held back
+        await asyncio.wait_for(s.ready.wait(), 20)
+        assert s.state == "running" and asked == ["tiny-model"]
 
     async def test_start_all_without_an_engine_does_nothing(self, svc, tmp_path):
         svc.set_folder(str(tmp_path / "m"))
@@ -832,7 +948,7 @@ class TestServerLifecycle:
         assert svc.provider_status()["state"] == "ok"
         await svc.stop("tiny-model")
         assert svc.provider_status() == {"state": "warn", "status": "Downloaded, not running",
-                                          "models": [["local/tiny-model", "Tiny Model", "Sees pictures"]], "testable": False}
+                                          "models": [["local/tiny-model", "Tiny Model", "Sees pictures"]], "testable": False, "idle": ["local/tiny-model"]}
 
 
 class TestCleanupOfLeftovers:
@@ -952,7 +1068,7 @@ class TestLinuxEngine:
             assert lm.platform_supported() is ok
 
     def test_nvidia_on_linux_gets_the_newest_cuda_the_driver_runs(self, as_linux):
-        assert [o["kind"] for o in lm.engine_options(lm.GpuInfo("RTX", 24576, "nvidia", cuda=(13, 4)))] == ["cuda-13.4", "vulkan", "cpu"]
+        assert [o["kind"] for o in lm.engine_options(lm.GpuInfo("RTX", 24576, "nvidia", cuda=(13, 5)))] == ["cuda-13.4", "vulkan", "cpu"]
         o = lm.engine_options(lm.GpuInfo("RTX", 12288, "nvidia", cuda=(12, 9)))
         assert o[0]["kind"] == "cuda-12.8" and o[0]["recommended"]
         o = lm.engine_options(lm.GpuInfo("GTX", 4096, "nvidia", cuda=(12, 4)))
@@ -967,7 +1083,7 @@ class TestLinuxEngine:
     def test_arm_linux_has_only_vulkan_and_cpu(self, monkeypatch):
         monkeypatch.setattr(lm, "_platform", lambda: "linux")
         monkeypatch.setattr(lm.platform, "machine", lambda: "aarch64")
-        assert [o["kind"] for o in lm.engine_options(lm.GpuInfo("RTX", 24576, "nvidia", cuda=(13, 4)))] == ["vulkan", "cpu"]
+        assert [o["kind"] for o in lm.engine_options(lm.GpuInfo("RTX", 24576, "nvidia", cuda=(13, 5)))] == ["vulkan", "cpu"]
         assert lm.engine_options(None)[0]["kind"] == "cpu"
 
     def test_no_card_on_linux_recommends_cpu(self, as_linux):
@@ -1130,6 +1246,34 @@ def test_two_runner_builds_are_listed_and_only_the_old_one_can_be_deleted(svc, t
     assert not old.exists() and cur.is_dir()
     with pytest.raises(lm.LocalModelError):
         svc.delete_engine_build("..")
+
+
+def test_removing_a_build_only_cares_about_models_running_from_that_exact_build(svc, tmp_path):
+    cur = _install_fake_engine(svc, tmp_path)
+    old = cur.parent / "b100-cpu"
+    old.mkdir()
+    (old / "llama-server.exe").write_bytes(b"x" * 20)
+    _install_fake_model(svc)
+    srv = svc._server("tiny-model")
+    # nothing running: the old build goes, the new one is refused only because it is the one in use
+    srv.state, srv.cmd = "running", [str(cur / "llama-server.exe")]
+    # a model running from the NEW build: the old one can be removed, files gone, the new one stays
+    assert svc.delete_engine_build("b100-cpu") == 20
+    assert not old.exists() and (cur / "llama-server.exe").exists()
+    # and the new build is refused with the model's name
+    with pytest.raises(lm.LocalModelError) as e:
+        svc.delete_engine_build(cur.name)
+    assert svc.installed()[0].name in e.value.message and "is using this version." in e.value.message
+    assert (cur / "llama-server.exe").exists()
+    # a model running from the old build blocks that one, with the model's name
+    old.mkdir()
+    (old / "llama-server.exe").write_bytes(b"x" * 20)
+    srv.cmd = [str(old / "llama-server.exe")]
+    with pytest.raises(lm.LocalModelError) as e:
+        svc.delete_engine_build("b100-cpu")
+    assert "is using this version." in e.value.message and old.exists()
+    srv.state = "stopped"
+    assert svc.delete_engine_build("b100-cpu") == 20 and not old.exists()
 
 
 @pytest.mark.asyncio

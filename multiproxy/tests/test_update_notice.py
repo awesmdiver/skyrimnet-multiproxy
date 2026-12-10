@@ -1,4 +1,4 @@
-"""The new-version link beside the cog (2026-11-21): shown on every tab only while a newer version is known, nothing otherwise.
+"""The new-version link above the cog (2026-11-21): shown on every tab only while a newer version is known, nothing otherwise.
 
 The page's own script (settings_ui.JS, the tu* functions) runs under Node with a stand-in link; the route is tested through the real app.
 """
@@ -34,19 +34,20 @@ def _run(updates: list) -> list:
     return json.loads(r.stdout)
 
 
-def test_the_link_sits_just_before_the_cog_and_starts_hidden(test_client):
+def test_the_link_sits_on_the_tagline_out_of_the_flow_and_starts_hidden(test_client):
     h = test_client.get("/").text
-    bar = h[h.index('<div class="tabs">'):h.index('id="paneSetup"')]
-    assert 'id="tabUpdate" hidden target="_blank" rel="noopener noreferrer"' in bar
-    assert bar.index('id="tabHelp"') < bar.index('id="tabUpdate"') < bar.index('id="tabCog"')
-    assert ".tab-update:not([hidden]) + .tab-cog { margin-left:0 }" in h and ".tab-update { margin-left:auto" in h and "white-space:nowrap" in h.split(".tab-update {")[1].split("}")[0]
+    tagline = h[h.index('<div class="subtitle">'):h.index('<div class="tabs">')]
+    assert 'id="tabUpdate" hidden target="_blank" rel="noopener noreferrer"' in tagline
+    rule = h.split(".tab-update {")[1].split("}")[0]
+    assert "position:absolute" in rule and "white-space:nowrap" in rule          # it takes no room: nothing moves when it comes or goes
+    assert "scrollbar-width:none" not in settings_ui.CSS          # the tab row's scrollbar is the sign of more tabs: no notice hides it
     assert ".tab-update:hover { text-decoration:underline }" in h
 
 
 def test_the_link_is_on_the_page_for_every_tab_and_refreshed_when_one_opens(test_client):
     h = test_client.get("/").text
     assert "tuRefresh()" in h.split("function showMainTab(which)")[1].split("speedsTimerSync()")[0], "every tab switch asks (at most once a minute)"
-    assert h.count('id="tabUpdate"') == 1, "one link in the tab line, not one per pane"
+    assert h.count('id="tabUpdate"') == 1, "one link above the tabs, not one per pane"
 
 
 def test_the_route_answers_with_the_update_state(test_client, proxy_module, monkeypatch):

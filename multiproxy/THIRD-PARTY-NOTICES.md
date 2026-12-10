@@ -13,6 +13,14 @@ Boson Higgs TTS 3 is licensed under the Boson Higgs TTS 3 Research and Non-Comme
 
 Source: https://huggingface.co/audio-cpp/audio.cpp-gguf
 
+## Fish Audio S2 Pro
+
+The optional Fish Audio voice, by Fish Audio (39 AI, INC.), under the Fish Audio Research License (free for personal, non-commercial use). MultiProxy never includes the model: it is downloaded when you choose it.
+
+Built with Fish Audio. This model is licensed under the Fish Audio Research License, Copyright © 39 AI, INC. All Rights Reserved.
+
+Source: https://huggingface.co/fishaudio/s2-pro
+
 ## Breeze TTS 2
 
 The optional Breeze voice, by BreezeBlue (Resonia, Inc.). Its license (the BreezeBlue Research and Non-Commercial License, version 1.1, 2026-09-01) makes it free for personal, non-commercial use only. MultiProxy never includes or hosts the files: your own PC downloads them, packaged for audio.cpp, from https://huggingface.co/audio-cpp/audio.cpp-gguf (directory Breeze-TTS-2-GGUF), after you agree to the license in the Voice card. The license's notice file is kept beside the model.
@@ -26,6 +34,12 @@ Source: https://huggingface.co/BreezeBlue/Breeze-TTS-2
 The optional Qwen3-TTS voice, by the Qwen team (Alibaba), under the Apache License 2.0. MultiProxy never includes the files: your own PC downloads the model, packaged for audio.cpp, from https://huggingface.co/audio-cpp/audio.cpp-gguf. The model that works out the words of a voice clip (Qwen3-ASR, also by the Qwen team, Apache License 2.0) comes with it. Voice made with Qwen3-TTS (Qwen team, Alibaba), Apache-2.0.
 
 Source: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
+
+## Qwen3-TTS VoiceDesign
+
+The optional extra file that lets Qwen3-TTS make new NPC voices, by the Qwen team (Alibaba), under the Apache License 2.0. MultiProxy never includes it: your own PC downloads it only when you press Download, packaged for audio.cpp, from https://huggingface.co/audio-cpp/audio.cpp-gguf.
+
+Source: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
 
 ## VoxCPM2
 
@@ -81,11 +95,17 @@ Source: https://github.com/HoppouAI/Breeze-TTS-2.cpp
 
 ## SKSE (Skyrim Script Extender)
 
-The Skyrim mod file (`SkyrimNetMultiProxy.zip`, one file for everyone) is part of MultiProxy and MIT licensed like the rest of it. It is written against SKSE's public plugin interface: the mod is loaded by SKSE and talks to it through the interface SKSE documents. The few interface structures it uses are written out again in the mod's own source, following the comments in SKSE64's public `PluginAPI.h`; no SKSE code is linked into the mod, and it needs no Address Library.
+The Skyrim mod file (`SkyrimNetMultiProxy.zip`, one file for everyone) is part of MultiProxy and MIT licensed like the rest of it. It is written against SKSE's public plugin interface: the mod is loaded by SKSE and talks to it through the interface SKSE documents. The few interface structures it uses are written out again in the mod's own source, following the comments in SKSE64's public `PluginAPI.h`; no SKSE code is linked into the mod, and the main plugin needs no Address Library.
 
 SKSE is by Ian Patterson, Stephen Abel, Paul Connelly, Adam Rippon and Brendan Borthwick.
 
 Source: https://skse.silverlock.org/ and https://github.com/ianpatt/skse64
+
+## CommonLibSSE-NG and the other libraries in the activity plugin
+
+The mod's second, optional plugin (`SkyrimNetMultiProxyActivity.dll`) is MIT licensed and built with CommonLibSSE-NG (MIT), OpenVR (BSD 3-Clause, Valve Corporation), DirectXMath, DirectXTK, fmt, nlohmann-json, rapidcsv, SimpleIni, spdlog, toml11 and Xbyak. It needs Address Library. Their full licence texts are inside the mod zip, in `SkyrimNetMultiProxyActivity-licenses.txt`.
+
+Source: https://github.com/alandtse/CommonLibVR
 
 ## PandorumLLM
 
@@ -158,6 +178,12 @@ Source: https://github.com/ggml-org/llama.cpp
 The chat models MultiProxy installs and suggests (Gemma 4 E2B, E4B, 12B, 26B A4B and 31B) are by Google (Apache License 2.0, per Google's Gemma 4 license page, read 2026-10-26), downloaded as GGUF conversions from lmstudio-community on Hugging Face. MultiProxy does not change the models.
 
 Source: https://ai.google.dev/gemma
+
+## Irrlicht 26B A4B and Dark Orthia 31B
+
+Two roleplay versions of Gemma 4 that MultiProxy can install, by Nimbz on Hugging Face (Apache License 2.0, per each model's own page, read 2026-12-05). Each is a merge of community finetunes of Google's Gemma 4 (Irrlicht: SubMaroon's StyleTune-QK-Heretic and Kitchoon-V2, zerofata's G4-MeroMero; Dark Orthia: Ateron's MoonGem, Blazed-Forge's Giftige-Blume, Gryphe's Pantheon-Reasoning, TheDrummer's Artemis). They are downloaded as GGUF conversions from mradermacher on Hugging Face, with the vision file of the Gemma 4 model each one is built on. MultiProxy does not change the models.
+
+Sources: https://huggingface.co/Nimbz/Gemma-4-Irrlicht-Untied-26B-A4B, https://huggingface.co/Nimbz/Gemma-4-Dark-Orthia-Untied-31B
 
 ## Kev-4B
 

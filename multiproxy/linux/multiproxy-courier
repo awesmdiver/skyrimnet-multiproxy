@@ -12,7 +12,7 @@ umask 077        # anything this starts (the server, the tray app) writes files 
 SETTINGS="${COURIER_SETTINGS_DIR:-}"
 if [ -z "$SETTINGS" ] && [ -f "$DIR/settings-location.txt" ]; then SETTINGS="$(tr -d '"\r\n' < "$DIR/settings-location.txt")"; fi
 [ -n "$SETTINGS" ] || SETTINGS="$DIR"
-LOG="$SETTINGS/logs/courier.log"          # (courier.py writes it in a logs folder since 2026-11-22, #614: courier_log_path)
+LOG="$(ls -t "$SETTINGS"/logs/courier-*.log "$SETTINGS"/logs/courier.log 2>/dev/null | head -n 1)"          # (the newest: courier.py names it for this computer, courier_log_path)
 PIDFILE="$SETTINGS/courier.pid"
 RUN_ARGS=(run --no-tray --no-ready-window --config-dir "$SETTINGS")
 [ -n "${COURIER_DISCOVERY_PORT:-}" ] && RUN_ARGS+=(--discovery-port "$COURIER_DISCOVERY_PORT")
@@ -53,7 +53,7 @@ do_status() {
 do_logs() {
     if [ ! -f "$LOG" ]; then
         if have_unit; then say "No log file yet. The service's own notes:"; journalctl --user -u "$UNIT" -n 40 --no-pager 2>/dev/null || true; fi
-        say "(The log is written once the Courier starts: $LOG)"; return 0
+        say "(The log is written once the Courier starts, in $SETTINGS/logs)"; return 0
     fi
     say "Following $LOG  (Ctrl+C to leave; the Courier keeps running)"
     exec tail -n 60 -F "$LOG"

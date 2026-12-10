@@ -364,7 +364,7 @@ def test_the_voice_clips_section_has_the_agreed_wording():
     import voice_ui
     js = voice_ui.VOICE_JS
     for text in (
-        "format not supported", "Add a clip…", "Open folder", "Replace…", "▶ Play",
+        "Unsupported file format", "Add a clip…", "Open folder", "Replace file", "Play clip", "Edit words", "Remove clip",
     ):
         assert text in js, text
     # the list of SkyrimNet's voices and its search box are gone; the Add a clip pop-up still suggests those names
@@ -383,9 +383,9 @@ def test_the_clips_card_explains_itself_in_gemini_words():
         "Adding your own custom clips replaces the game\\'s flat defaults with clearer, much better voices.",
         "Click \"Add a clip...\" and type the voice\\'s name.",
         "Choose a WAV recording from your computer.",
-        'Click "Play" to hear your new custom voice.',
+        'Click \\u25b6 to hear the clip.',
         "Tip: The best clips are 8 to 15 seconds long, feature one voice in a quiet room, have no music, and are saved as a WAV file.",
-        "No clips of your own yet.</b> <span class=\"lm-muted\">Add one to make voices sound exactly right!",
+        "No voice clips added. Click Add a clip\\u2026 or create one from an NPC's row.",
     ):
         assert text in js, text
     # the old two lines are gone
@@ -393,7 +393,7 @@ def test_the_clips_card_explains_itself_in_gemini_words():
     # the how-to list has no hide button, and the order is: heading, lines, steps, Add, rows, tip
     card = js[js.index("function vcClipsCard()"):js.index("function vcPlay(")]
     assert "shBox" not in card and "hide" not in card.lower()
-    assert card.index("VC_CLIPS_WHAT") < card.index("vcAskClip(") < card.index("vcClipsHeader()") < card.index("vcClipRows()") < card.index("VC_CLIPS_STEPS") < card.index("VC_CLIPS_TIP")
+    assert card.index("VC_CLIPS_WHAT") < card.index("vcAskClip(") < card.index("vcClipRows()") < card.index("VC_CLIPS_STEPS") < card.index("VC_CLIPS_TIP")
     assert "VC_CLIPS_STEPS.map(esc), false, null" in card, "the how-to fold is closed by default"
 
 
@@ -401,7 +401,7 @@ def test_the_start_here_and_help_steps_match_the_agreed_wording():
     import voice_ui, pathlib
     js = voice_ui.VOICE_JS
     for text in (
-        "<b>Setup</b>: Choose a voice and which device will run it, tick the license box, and click Next: Download.",
+        "<b>Setup</b>: Open a device, choose a voice, tick the license, and click Next: Download.",          # (#1103: every device has its own row)
         "<b>Download</b>: Wait for the big voice file to save to your main device (you can leave this page).",
         "<b>Install</b>: Everything sets itself up automatically and gives you an address to copy when ready.",
         "<b>SkyrimNet</b>: When the voice is ready, its card shows the steps for SkyrimNet, written for the voice you chose. They end with <b>Save Changes</b> and <b>Test Voice</b>.",

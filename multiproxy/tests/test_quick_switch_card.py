@@ -46,7 +46,7 @@ def data(tasks, **kw):
 
 
 def script(body, qsd=None, ov=None):
-    return (HARNESS + STUBS + ESC + "\n" + layers_pop_ui.JS + "\n" + overview_ui.JS + "\n" + ("qs.d = " + json.dumps(qsd) + ";\n" if qsd else "") + ("ovLast = " + json.dumps(ov) + ";\n" if ov else "") + body)
+    return (HARNESS + STUBS + ESC + "\n" + layers_pop_ui.JS + "\n" + overview_ui.JS + "\n" + "qs.all = true;\n" + ("qs.d = " + json.dumps(qsd) + ";\n" if qsd else "") + ("ovLast = " + json.dumps(ov) + ";\n" if ov else "") + body)
 
 
 def node(src):

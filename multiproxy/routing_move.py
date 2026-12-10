@@ -77,22 +77,29 @@ def _with_notice(block: dict, keys: list) -> dict:
     return block
 
 
+def _convert_presets(book) -> list:
+    """The saved Quick Switch presets (each picture, and the current one's baseline), in place. Returns the tasks changed."""
+    if not isinstance(book, dict):
+        return []
+    hit = []
+    for p in book.get("presets") or []:
+        if isinstance(p, dict):
+            hit += _convert_rules(p.get("picture"))
+    current = book.get("current")
+    if isinstance(current, dict):
+        hit += _convert_rules(current.get("baseline"))
+    return hit
+
+
 def plan(paths: dict, facts, expand, groups) -> dict:
     """What the move would write: {path: new JSON}, in the order to be swapped in (config.json first). `paths`: config, presets, undo, restore, load_backup."""
     changes: dict = {}
     named: list = []                                    # every task that used a rule that is gone, in any of the files
 
     presets = _read(paths.get("presets"))
-    if isinstance(presets, dict):
-        hit = []
-        for p in presets.get("presets") or []:
-            if isinstance(p, dict):
-                hit += _convert_rules(p.get("picture"))
-        current = presets.get("current")
-        if isinstance(current, dict):
-            hit += _convert_rules(current.get("baseline"))
-        if hit:
-            changes[paths["presets"]], named = presets, named + hit
+    hit = _convert_presets(presets)
+    if hit:
+        changes[paths["presets"]], named = presets, named + hit
 
     undo = _read(paths.get("undo"))
     if isinstance(undo, list):
@@ -115,14 +122,17 @@ def plan(paths: dict, facts, expand, groups) -> dict:
 
     config = _read(paths.get("config"))
     if isinstance(config, dict):
+        moved_in = _convert_presets(config.get("task_presets"))          # (the presets, once they live in the settings file)
+        named += moved_in
         old = config.get("routing") if isinstance(config.get("routing"), dict) else {}
         new, hit = move_block(old, facts, expand, groups) if old else ({}, [])
         everyone = routing_shapes.clean_keys(hit + named)
         if everyone and not new:
             new = {"format": routing_shapes.FORMAT}
         new = _with_notice(new, everyone)
-        if new and new != old:
-            config["routing"] = new
+        if (new and new != old) or moved_in:
+            if new:
+                config["routing"] = new
             changes = {paths["config"]: config, **changes}      # first: if the PC stops between two swaps, the notice is already saved
     return changes
 

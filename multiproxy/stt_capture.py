@@ -170,13 +170,15 @@ def describe(method: str, path: str, headers: dict, body: bytes) -> str:
             + (f"; audio: {audio}" if audio else "; audio: none found"))
 
 
-def build_router(log, xai=None) -> APIRouter:
+def build_router(log, xai=None, talk=lambda: None) -> APIRouter:
     """`xai`: the xAI translator (stt_xai.XaiStt). While the player's setting is on it answers; with it off (or none) the request is only recorded and answered 501."""
     r = APIRouter()
 
     async def answer(request: Request, only_audio: bool):
         """The shared answer. `only_audio` (the bare address): the body is read to see whether it is an audio upload, and anything else is a plain 404."""
         path = request.url.path
+        if not only_audio or request.headers.get("content-type", "").lower().startswith(("multipart/", "audio/")):
+            talk()          # the player is speaking (whether or not anything here can write it down)
         if xai is not None and xai.enabled():
             return await xai.transcribe(request)
         try:

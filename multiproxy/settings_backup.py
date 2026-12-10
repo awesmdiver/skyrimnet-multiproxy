@@ -68,6 +68,13 @@ def note_written(settings_dir, version: str) -> None:
         pass
 
 
+def restamp(sett: Path) -> None:
+    """After the one writer saved `config.json` over what this version had last left: remember the new saved time (the tray app's saves too). Never raises."""
+    v = _read_one_line(sett / VERSION_NOTE)
+    if v:
+        _note_seen(sett, v)
+
+
 def changed_by_another_version(sett: Path) -> bool:
     """True when the note carries a saved time for `config.json` and the file's saved time is not that one: the settings were rewritten while this version was not running.
     A note with no saved time (written before this check existed) or a settings folder without `config.json` says nothing, so no extra backup."""

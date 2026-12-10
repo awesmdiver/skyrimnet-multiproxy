@@ -24,6 +24,7 @@ import benchmarks_remote_plan as rp
 import benchmarks_remote_send as snd
 import benchmarks_store as bs
 import other_pcs
+import one_settings
 import readable_json
 
 POLL_S = 2.0
@@ -40,16 +41,16 @@ OFFLINE, NEEDS_UPDATE, READY = "offline", "needs_update", "ready"
 
 def instance_id(base) -> str:
     """This PC's permanent id for jobs on other PCs, made once and kept in the benchmark folder."""
-    import json
     path = Path(base) / INSTANCE_FILE
     try:
-        value = json.loads(path.read_text(encoding="utf-8")).get("id")
+        value = one_settings.load(path).get("id")
         if isinstance(value, str) and rp.OWNER_ID.match(value):
             return value
     except (OSError, ValueError, AttributeError):
         pass
     value = uuid.uuid4().hex
-    readable_json.write_private(path, {"id": value})
+    if not one_settings.save(path, {"id": value}):
+        readable_json.write_private(path, {"id": value})
     return value
 
 
@@ -85,7 +86,7 @@ def device_row(r, now: float) -> dict:
     build = other_pcs.courier_build_of(rep)
     engine = next((x for x in (rep.get("programs") or []) if isinstance(x, dict) and x.get("id") == "llamacpp"), None)          # the llama.cpp engine a test runs on: a device that says it is not installed cannot start one
     return {"id": r.id, "name": r.label, "state": state, "engine": "not_installed" if state == READY and engine is not None and engine.get("installed") is False else None, "card": card.get("name"), "vramMb": card.get("memory_total_mb"), "vendor": card.get("vendor"),
-            "runs": [s["id"] for s in _services(rep)], "courier": other_pcs.courier_version_of(build) if build is not None else None,
+            "runs": [s["id"] for s in _services(rep) if s["running"]], "courier": other_pcs.courier_version_of(build) if build is not None else None,
             "hasBattery": bool((rep.get("power") or {}).get("has_battery")), "agoS": int(now - r.checked_at) if r.checked_at and state == OFFLINE else None}
 
 

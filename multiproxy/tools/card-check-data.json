@@ -5,10 +5,10 @@
     "backend": "cuda",
     "files": [
      {
-      "name": "audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz",
-      "sha256": "c4f4467c43f1b08c946eb9b9fa51bbe89b10e86f91df1fe44c662ff200b6b7d0",
-      "size": 234267567,
-      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz"
+      "name": "audio-v0.9.8-bin-ubuntu-x64-cuda12.8-colab.tar.gz",
+      "sha256": "412fd386ad79e722378edd07d6227682bcff096834e11aefa9227c11c75fac6d",
+      "size": 236328304,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-bin-ubuntu-x64-cuda12.8-colab.tar.gz"
      }
     ],
     "label": "NVIDIA graphics card",
@@ -19,10 +19,10 @@
     "backend": "vulkan",
     "files": [
      {
-      "name": "audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz",
-      "sha256": "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a",
-      "size": 87567326,
-      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz"
+      "name": "audio-v0.9.8-bin-ubuntu-x64-vulkan-portable.tar.gz",
+      "sha256": "0c37d0bb525408def9835421974c522d40f0e89c3f19f664e030391b8680d735",
+      "size": 91554076,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-bin-ubuntu-x64-vulkan-portable.tar.gz"
      }
     ],
     "label": "graphics card (Vulkan)",
@@ -33,16 +33,16 @@
     "backend": "cuda",
     "files": [
      {
-      "name": "audio-v0.9.7-bin-windows-x64-cuda12.4.zip",
-      "sha256": "441597172ea58ce1ff8d0b78e30e65dbc71897cb8d2abd6df0bc717e64120cce",
-      "size": 473504040,
-      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-windows-x64-cuda12.4.zip"
+      "name": "audio-v0.9.8-bin-windows-x64-cuda12.4.zip",
+      "sha256": "5236e4919ea3f1f567a85ae1732ce0ec591edc8805c014bec6ee413131cf2801",
+      "size": 475886833,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-bin-windows-x64-cuda12.4.zip"
      },
      {
-      "name": "audio-v0.9.7-cudart-windows-x64-cuda12.4.zip",
-      "sha256": "4a4118d416c211671709c2237cd0ea3b8be4783f02ad894dff8571fabf4cc99a",
+      "name": "audio-v0.9.8-cudart-windows-x64-cuda12.4.zip",
+      "sha256": "b40bf8279d8bcbe2547eafa8eb0c8acbb9b4d281c002e0a6abbf3daadeeaf08e",
       "size": 607273675,
-      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-cudart-windows-x64-cuda12.4.zip"
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-cudart-windows-x64-cuda12.4.zip"
      }
     ],
     "label": "NVIDIA graphics card (older driver)",
@@ -53,16 +53,16 @@
     "backend": "cuda",
     "files": [
      {
-      "name": "audio-v0.9.7-bin-windows-x64-cuda13.3.zip",
-      "sha256": "151c940ec23a0cfa1b6daba554f086bc4e232762095350c6f519c104b30125c7",
-      "size": 284446511,
-      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-windows-x64-cuda13.3.zip"
+      "name": "audio-v0.9.8-bin-windows-x64-cuda13.3.zip",
+      "sha256": "2cc9080481dc3387dfec1ab61993b80b7ba322e90e4818969512fb7b7dbd7003",
+      "size": 286834632,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-bin-windows-x64-cuda13.3.zip"
      },
      {
-      "name": "audio-v0.9.7-cudart-windows-x64-cuda13.3.zip",
-      "sha256": "09da3ba1498629ffd21a085ae14d66cc191f3c80faec30307a04301419da74b0",
+      "name": "audio-v0.9.8-cudart-windows-x64-cuda13.3.zip",
+      "sha256": "fafd520e0c8b8183fe7fe7788cda21f4ae0afe011f0f939b2a846f8dd190c09d",
       "size": 575457454,
-      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-cudart-windows-x64-cuda13.3.zip"
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-cudart-windows-x64-cuda13.3.zip"
      }
     ],
     "label": "NVIDIA graphics card (recent driver)",
@@ -73,10 +73,10 @@
     "backend": "vulkan",
     "files": [
      {
-      "name": "audio-v0.9.7-bin-windows-x64-vulkan.zip",
-      "sha256": "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be",
-      "size": 88370681,
-      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/audio-v0.9.7-bin-windows-x64-vulkan.zip"
+      "name": "audio-v0.9.8-bin-windows-x64-vulkan.zip",
+      "sha256": "e070fedd88dd7c109d2782aa0e74f8f4b186034cf9528c1aed712f0a833a5624",
+      "size": 90758647,
+      "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/audio-v0.9.8-bin-windows-x64-vulkan.zip"
      }
     ],
     "label": "other graphics card (AMD, Intel)",
@@ -84,7 +84,7 @@
     "system": "windows"
    }
   },
-  "engine_version": "v0.9.7"
+  "engine_version": "v0.9.8"
  },
  "decision": {
   "questions": {
@@ -124,120 +124,120 @@
   "A dragon! There is a dragon circling the tower, run for your lives!"
  ],
  "llama": {
-  "build": "b11946",
+  "build": "b12977",
   "linux": {
    "cpu": [
     {
-     "name": "llama-b11946-bin-ubuntu-x64.tar.gz",
-     "sha256": "9e44e1a59e971f0de3fbf74fa46355ab48fed7bb51c1c16b56a96c355947f8dd",
-     "size": 22647372,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-x64.tar.gz"
+     "name": "llama-b12977-bin-ubuntu-x64.tar.gz",
+     "sha256": "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b",
+     "size": 23770604,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-x64.tar.gz"
     }
    ],
    "cuda-12.8": [
     {
-     "name": "llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz",
-     "sha256": "c8a2c0344b3e2d9a0c959c0f5fa7403d453ba1824b41520db8b5550dc4f0d514",
-     "size": 182382803,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz"
+     "name": "llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
+     "sha256": "894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9",
+     "size": 229754183,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz"
     },
     {
-     "name": "cudart-llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz",
-     "sha256": "2b7e10a79a668e66a03a723162e8f19da2d0881bdfec500c7c38db18bed144ab",
-     "size": 594377795,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-b11946-bin-ubuntu-cuda-12.8-x64.tar.gz"
+     "name": "cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
+     "sha256": "55bdcd57443b431f9397a7256dc9d292ceb9b001e452405be0d72662bc948964",
+     "size": 594373580,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz"
     }
    ],
    "cuda-13.4": [
     {
-     "name": "llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz",
-     "sha256": "17056ba676235474452cd03698f235c84cfd4ac8f7b31b4b03d29865af64c9d0",
-     "size": 163844300,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz"
+     "name": "llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
+     "sha256": "2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043",
+     "size": 233670050,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz"
     },
     {
-     "name": "cudart-llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz",
-     "sha256": "792bbdda6dbd096948d29266d2795dd0f399303b86c39a0f5ad16e161530dc11",
-     "size": 440236545,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-b11946-bin-ubuntu-cuda-13.4-x64.tar.gz"
+     "name": "cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
+     "sha256": "3be25df1d65371c4d7bba014ed12b8c4f2fcc557c3df2202b781503b6b876ba2",
+     "size": 444080262,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz"
     }
    ],
    "rocm": [
     {
-     "name": "llama-b11946-bin-ubuntu-rocm-10.0-x64.tar.gz",
-     "sha256": "44086007c91221a21f1e93c673622facf5d1aec1037a127009c40306cc36b2fb",
-     "size": 251054509,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-rocm-10.0-x64.tar.gz"
+     "name": "llama-b12977-bin-ubuntu-rocm-10.0-x64.tar.gz",
+     "sha256": "5ceb725790715a57e3dce0f4098bb46e8794fcc7cebb1d8af828d033d6a5f911",
+     "size": 305991898,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-rocm-10.0-x64.tar.gz"
     }
    ],
    "vulkan": [
     {
-     "name": "llama-b11946-bin-ubuntu-vulkan-x64.tar.gz",
-     "sha256": "0398261224d54b766a442dcb0b0bf5fe7ba8482bc67d9585e169c4981f728602",
-     "size": 35417354,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-ubuntu-vulkan-x64.tar.gz"
+     "name": "llama-b12977-bin-ubuntu-vulkan-x64.tar.gz",
+     "sha256": "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a",
+     "size": 36505403,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz"
     }
    ]
   },
   "windows": {
    "cpu": [
     {
-     "name": "llama-b11946-bin-win-cpu-x64.zip",
-     "sha256": "8a702bb07c873b133c56eb3acd92a48d7c5c9ad339c6435eddc5185e46e1a043",
-     "size": 24376086,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-cpu-x64.zip"
+     "name": "llama-b12977-bin-win-cpu-x64.zip",
+     "sha256": "1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8",
+     "size": 25598865,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cpu-x64.zip"
     }
    ],
    "cuda-12.4": [
     {
-     "name": "llama-b11946-bin-win-cuda-12.4-x64.zip",
-     "sha256": "97f3b1a9ae814569d92487561c7e1a4b79e0cdedadab36adddc38efd68eec296",
-     "size": 279566381,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-cuda-12.4-x64.zip"
+     "name": "llama-b12977-bin-win-cuda-12.4-x64.zip",
+     "sha256": "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591",
+     "size": 375547503,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cuda-12.4-x64.zip"
     },
     {
      "name": "cudart-llama-bin-win-cuda-12.4-x64.zip",
      "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
      "size": 391443627,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-bin-win-cuda-12.4-x64.zip"
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-bin-win-cuda-12.4-x64.zip"
     }
    ],
    "cuda-13.4": [
     {
-     "name": "llama-b11946-bin-win-cuda-13.4-x64.zip",
-     "sha256": "5ac28ef7b3bb539698d3044243ff13d817ada9081cc41a6404267993dd7ee23c",
-     "size": 164880776,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-cuda-13.4-x64.zip"
+     "name": "llama-b12977-bin-win-cuda-13.5-x64.zip",
+     "sha256": "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e",
+     "size": 234761095,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-cuda-13.5-x64.zip"
     },
     {
-     "name": "cudart-llama-bin-win-cuda-13.4-x64.zip",
-     "sha256": "738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668",
-     "size": 423535356,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/cudart-llama-bin-win-cuda-13.4-x64.zip"
+     "name": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+     "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
+     "size": 426314199,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/cudart-llama-bin-win-cuda-13.5-x64.zip"
     }
    ],
    "rocm": [
     {
-     "name": "llama-b11946-bin-win-rocm-10.0-x64.zip",
-     "sha256": "430fc06696ca1f6d472a7919e589b93ceab5674d4e8fff39173ac62b4f7ffaa5",
-     "size": 264440369,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-rocm-10.0-x64.zip"
+     "name": "llama-b12977-bin-win-rocm-10.0-x64.zip",
+     "sha256": "b9db5b399f73743623151d88bd246588b733423e8fedc1566228ba08a78d3d9e",
+     "size": 314779399,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-rocm-10.0-x64.zip"
     }
    ],
    "sycl": [
     {
-     "name": "llama-b11946-bin-win-sycl-x64.zip",
-     "sha256": "7b5e2dd825ee6b45e688915f5f33dab43455799570f145d917effd7db22474f6",
-     "size": 155290184,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-sycl-x64.zip"
+     "name": "llama-b12977-bin-win-sycl-x64.zip",
+     "sha256": "4719923265119e7cf0ac75db245bcc69878657f5ea33eb0e10d399a3d8a32dd3",
+     "size": 174577407,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-sycl-x64.zip"
     }
    ],
    "vulkan": [
     {
-     "name": "llama-b11946-bin-win-vulkan-x64.zip",
-     "sha256": "b65b2837c584ca2d37033b8a947513fc02649199077a17455f416921aa6eb8f5",
-     "size": 37303240,
-     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-vulkan-x64.zip"
+     "name": "llama-b12977-bin-win-vulkan-x64.zip",
+     "sha256": "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f",
+     "size": 38599391,
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-vulkan-x64.zip"
     }
    ]
   }
@@ -303,7 +303,7 @@
    ],
    "cuda-13.4": [
     13,
-    4
+    5
    ]
   },
   "driver_min_cuda12": 528.33,

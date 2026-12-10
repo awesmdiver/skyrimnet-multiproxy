@@ -372,7 +372,7 @@ class TestReadyWindowEveryInstall:
             raise OSError("no desktop")
         monkeypatch.setattr(c.hidden_process, "popen", boom)
         assert c.launch_ready_window(tmp_path) is False
-        assert "The ready window couldn't be shown: no desktop" in (tmp_path / "logs" / "courier.log").read_text(encoding="utf-8")
+        assert "The ready window couldn't be shown: no desktop" in c.courier_log_path(tmp_path).read_text(encoding="utf-8")
 
     def test_a_window_that_fails_inside_its_own_process_says_so_in_the_log(self, monkeypatch, tmp_path):
         import courier as c
@@ -382,7 +382,7 @@ class TestReadyWindowEveryInstall:
             raise RuntimeError("no display")
         monkeypatch.setattr(courier_ui, "show_ready_window", boom)
         assert c.main(["ready-window", "--config-dir", str(tmp_path)]) == 1
-        assert "The ready window couldn't be shown: RuntimeError: no display" in (tmp_path / "logs" / "courier.log").read_text(encoding="utf-8")
+        assert "The ready window couldn't be shown: RuntimeError: no display" in c.courier_log_path(tmp_path).read_text(encoding="utf-8")
 
     def test_the_window_still_says_the_computers_name_and_the_code(self):
         import courier_ui

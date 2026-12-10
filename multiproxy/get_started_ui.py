@@ -84,7 +84,7 @@ const GS_START = [
 const GS_STEPS = ['Welcome', 'Skyrim', 'Your AI', 'Preferences', 'SkyrimNet'];
 const GS_GROUPS = [
   { id: 'sub', title: 'A subscription I already have', blurb: 'Claude, ChatGPT (Codex), Google Antigravity or Grok (SuperGrok). No key needed.', heading: 'Subscriptions', ids: ['claude', 'codex', 'geminicli', 'grok'] },
-  { id: 'pay', title: 'Pay as you go', blurb: 'You paste a key. (GLM, Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo, TypeSafe, Perplexity, Inworld, and Cloudflare, Mistral and Groq, which have a small free allowance)', heading: 'Pay as you go', ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld'] },
+  { id: 'pay', title: 'Pay as you go', blurb: 'You paste a key. (GLM, Nano-GPT, OpenAI, DeepSeek, Gemini, xAI, Continuum, Kilo, TypeSafe, Perplexity, Inworld, Qwen Cloud, and Cloudflare, Mistral and Groq, which have a small free allowance)', heading: 'Pay as you go', ids: ['glm', 'nano', 'openai', 'deepseek', 'gemini', 'xai', 'continuum', 'kilo', 'typesafe', 'perplexity', 'cloudflare', 'mistral', 'groq', 'inworld', 'qwen'] },
   { id: 'own', title: 'My own hardware (free)', blurb: 'A model on this device or another device in the house.', heading: 'My own hardware', ids: ['local', 'ollama', 'lmstudio', 'remote'] },
 ];
 // ---- the player's own MultiProxy provider (2026-11-22): its name is whatever the player gave it, so every sentence that says which provider to pick uses that name ----
@@ -193,7 +193,7 @@ async function gsSetUp(id) {
   gsAi = id;
   gsSave({ ai: id });
   if (typeof helpLoad === 'function') await helpLoad();
-  selectProvider(id);                       // fills the Providers tab's panel for this AI (its key box, its help, its models)
+  selectProvider(id, { from: 'start' });     // fills the Providers tab's panel for this AI (its key box, its help, its models)
   gsRender();
 }
 function gsPickGroup(id) { gsGroup = id; gsRender(); }
@@ -284,7 +284,7 @@ function gsStepSkyrim() {
       '<button onclick="gsBrowseSkyrimNet()">' + esc(SN_WORDS.browse) + '</button></div><div class="gs-hint">' + esc(SN_WORDS.hint) + '</div>';
   }
   if (gsMsg.skyrimnet) h += gsMsg.skyrimnetOk ? '<div class="gs-hint">' + esc(gsMsg.skyrimnet) + '</div>' : mpWarn(gsMsg.skyrimnet, { err: true });
-  h += '<details><summary>The mod\'s own settings file (most people never need this)</summary>' +
+  h += '<details' + mpFoldAttrs('gs-ini') + '><summary>The mod\'s own settings file (most people never need this)</summary>' +
     '<p class="lm-muted">If your mod manager can\'t find MultiProxy, put these lines in <code>SkyrimNetMultiProxy.ini</code> (this lives with the mod in your mod manager):</p>' +
     '<pre class="gs-pre" id="gsIni">' + esc(gs.iniLines || '') + '</pre><button onclick="gsCopyId(this, \'gsIni\')">Copy these lines</button></details>';
   return h + gsFooter('Skip for now', 'gsGo(2)', 'Next', 'gsGo(2)');

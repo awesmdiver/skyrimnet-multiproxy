@@ -147,6 +147,7 @@ class RequestRecord:
     job_key: Optional[str] = None            # SkyrimNet's own name for the job (memory, vision, ...), "other" when not recognised
     job_how: Optional[str] = None            # how the job was known: "hint" (SkyrimNet said), "name" (job/<name> asked for), "recognised" (our own reading: a guess unless certain)
     job_certain: bool = True                 # False for a guess: the screen says "Looks like ..."
+    settings_job: Optional[str] = None       # the job whose settings it gets when that is not its own: Quick Test talks like Dialogue (its own job stays unknown, so no count moves)
     routed: bool = False                     # a route was in force for this job
     setup_block: Optional[dict] = None       # the saved Routing settings as they were when this request arrived (it keeps them for every attempt), and the tasks whose
     setup_keys: tuple = ()                   # per-task settings apply to it (routing_store.effective_settings)

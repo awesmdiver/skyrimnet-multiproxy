@@ -12,13 +12,13 @@ from tests.test_overview import ESC, HARNESS, NODE, draw, needs_node
 
 def model(key, name, level="ok", word="Ready", problem=False, **kw):
     return {"key": key, "name": name, "purpose": "", "location": "Cloud", "kind": "Text", "level": level, "word": word, "requests": 3, "backupUsed": 0, "lastReply": "1 min ago",
-            "tier": "active", "problem": problem, "state": "running", "failed": 0, **kw}
+            "tier": "active", "problem": problem, "state": "running", "failed": 0, "listed": True, "tasks": [], **kw}
 
 
 def data(lines=None, extra_models=None):
     models = [model("provider:Nano", "Nano-GPT", "bad", "Failed", True), model("provider:Gemini", "Gemini (API key)", "warn", "Failing", True), model("provider:Claude", "Claude (Anthropic)")] + (extra_models or [])
     lines = lines if lines is not None else [
-        {"level": "bad", "text": "Nano-GPT failed 1 time with no backup to catch it.", "key": "provider:Nano", "name": "Nano-GPT", "count": 1, "link": {"label": "Add a backup", "tab": {"to": "routing"}}},
+        {"level": "bad", "text": "Nano-GPT failed 1 time with no backup to catch it.", "key": "provider:Nano", "name": "Nano-GPT", "count": 1, "noBackup": True, "link": {"label": "Add a backup", "tab": {"to": "routing"}}},
         {"level": "warn", "text": "Gemini (API key) failed 66 times in the last hour, but a backup stepped in.", "key": "provider:Gemini", "name": "Gemini (API key)", "count": 66, "link": {"label": "See requests", "tab": {"to": "speeds"}}}]
     return {"v2": {"models": models, "tasks": [], "figures": [{"id": "total", "label": "Total requests", "value": "5", "level": "ok"}], "lines": lines, "legend": ""}, "machines": [], "attention": [], "cardLines": []}
 
@@ -36,10 +36,11 @@ def test_no_warning_line_is_left_above_the_tiles_and_the_text_moves_into_the_pop
 def test_a_problem_rows_status_is_a_pressable_control_with_the_issue_the_count_and_the_action_and_a_plain_row_is_plain():
     h = draw(data())
     assert len(re.findall(r'<button type="button" class="ov-stbtn"', h)) == 2
-    assert 'aria-expanded="false" aria-controls="ovPop0"' in h and 'role="dialog" aria-label="Nano-GPT: Failed, what is wrong"' in h and "<b>Nano-GPT · Failed</b>" in h
-    assert '<span class="ov-cnt" title="66 failures">66</span>' in h and '<span class="ov-cnt" title="1 failure">1</span>' in h
-    assert ">Add a backup</button>" in h and ">See requests</button>" in h and ">Close</button>" in h
-    assert '<span class="mp-wl-sign">🛑</span><span class="mp-wl-text">Nano-GPT failed 1 time' in h and "title=\"Failed\"" not in h.split("Nano-GPT")[1][:400], "no plain title= on a problem row"
+    assert 'aria-expanded="false" aria-controls="ovPop0"' in h and 'role="dialog" aria-label="Nano-GPT: Failed, what is wrong"' in h and '<b title="Nano-GPT · Failed">Nano-GPT · Failed</b><span class="ov-cnt" title="Nano-GPT failed 1 time with no backup to catch it.">1</span><span class="ov-nobak">- no backup</span>' in h
+    assert '<span class="ov-cnt" title="66 failures">66</span>' in h
+    assert ">Add a backup</button>" in h and ">See requests</button>" in h and 'class="mp-x" title="Close"' in h
+    nano = h[h.index('id="ovPop0"'):h.index('id="ovSB1"')]
+    assert "🛑" not in nano and "ov-iss" not in nano and 'class="ov-popact ov-popend"' in nano, "said once, in the heading; Add a backup on the right"
     claude = h[h.index("<b>Claude</b>"):]
     row = claude[:claude.index("</tr>")]
     assert 'class="ov-st" title="Ready"' in row and "ov-stbtn" not in row and "ov-pop" not in row

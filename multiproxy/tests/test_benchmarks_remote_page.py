@@ -42,7 +42,7 @@ async def test_the_device_list_says_ready_offline_or_needs_an_update_and_leaves_
     page = page_mod.RemotePage(tmp_path, lambda: remotes, lambda: [], wall=lambda: 1000.0 + 2 * 86400)
     rows = {d["id"]: d for d in page.devices()}
     assert set(rows) == {"laptop", "office", "kitchen", "old"}
-    assert rows["laptop"]["state"] == "ready" and rows["laptop"]["card"].endswith("4060 Laptop") and rows["laptop"]["vramMb"] == 8192 and rows["laptop"]["runs"] == ["service:voice", "service:decision"]
+    assert rows["laptop"]["state"] == "ready" and rows["laptop"]["card"].endswith("4060 Laptop") and rows["laptop"]["vramMb"] == 8192 and rows["laptop"]["runs"] == ["service:voice"]          # (the stopped decision model is installed, not running)
     assert rows["laptop"]["courier"] == "1.12" and rows["laptop"]["hasBattery"] is True
     assert rows["office"]["state"] == "offline" and rows["office"]["agoS"] == 2 * 86400
     assert rows["kitchen"]["state"] == "needs_update" and rows["old"]["state"] == "needs_update"            # an old build, and a build that lacks a capability

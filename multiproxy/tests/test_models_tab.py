@@ -1,16 +1,20 @@
 """The Models tab (2026-10-26): every downloaded model on each PC, where it is used, with its actions. Small stand-in data only, no real model files."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 
 import pytest
 
+import decision_engine
+import local_models
 import local_models_ui
 import models_tab
 import models_ui
 import overview_ui
 from tests.test_overview import ESC, HARNESS, NODE, needs_node
+from voice_engine import VOICE_MODELS
 
 INSTALLED = [
     {"id": "gemma-4-12b", "name": "Gemma 4 12B", "state": "running", "sizeBytes": 7_600_000_000, "custom": False},
@@ -19,8 +23,8 @@ INSTALLED = [
 ]
 KEPT = [{"id": "gemma-4-26b", "name": "Gemma 4 26B A4B", "sizeBytes": 18_000_000_000}]
 USES = {"local:gemma-4-12b": ["Dialogue", "Actions", "Memory backup"], "local:qwen": ["Dialogue backup"]}
-DEC = {"id": "kev-4b", "name": "Kev-4B", "sizeBytes": 3_000_000_000, "state": "running"}
-VOICE = {"id": "higgs", "name": "Higgs voice", "sizeBytes": 5_300_000_000, "state": "stopped"}
+DEC = {"id": "kev-4b", "name": "Kev-4B", "sizeBytes": 3_000_000_000, "state": "running", "current": True}
+VOICE = {"id": "higgs", "name": "Higgs voice", "sizeBytes": 5_300_000_000, "state": "stopped", "current": True}
 
 
 def by_name(rows):
@@ -29,7 +33,7 @@ def by_name(rows):
 
 # ---- this PC ----
 def test_this_pc_lists_installed_kept_own_decision_and_voice_models_with_where_they_are_used():
-    rows = by_name(models_tab.this_pc_rows(INSTALLED, KEPT, USES, DEC, VOICE))
+    rows = by_name(models_tab.this_pc_rows(INSTALLED, KEPT, USES, [DEC], [VOICE]))
     assert list(rows) == ["Gemma 4 12B", "Qwen 3", "my-own-model.gguf", "Gemma 4 26B A4B", "Kev-4B", "Higgs voice"]
     g = rows["Gemma 4 12B"]
     assert (g["kind"], g["word"], g["sizeText"], g["usedBy"]) == ("model", "Running", "7.6 GB", ["Dialogue", "Actions", "Memory"]), "a backup is the same job"
@@ -41,9 +45,9 @@ def test_this_pc_lists_installed_kept_own_decision_and_voice_models_with_where_t
 
 
 def test_a_missing_decision_or_voice_model_leaves_no_row_and_the_totals_add_up():
-    rows = models_tab.this_pc_rows(INSTALLED[:1], [], {}, None, None)
+    rows = models_tab.this_pc_rows(INSTALLED[:1], [], {}, [], [])
     assert [r["name"] for r in rows] == ["Gemma 4 12B"] and rows[0]["usedBy"] == []
-    t = models_tab.this_table("Area-51", models_tab.this_pc_rows(INSTALLED, KEPT, USES, None, None), "G:\\Models", 113_800_000_000, "G:")
+    t = models_tab.this_table("Area-51", models_tab.this_pc_rows(INSTALLED, KEPT, USES, [], []), "G:\\Models", 113_800_000_000, "G:")
     assert t["usedBytes"] == 7_600_000_000 + 3_000_000_000 + 4_200_000_000 + 18_000_000_000 and t["freeBytes"] == 113_800_000_000 and t["this"] is True
 
 
@@ -89,10 +93,10 @@ def _run_js(tail: str):
 
 @needs_node
 def test_the_table_draws_the_columns_words_dots_and_two_button_slots():
-    rows = models_tab.this_pc_rows(INSTALLED, KEPT, USES, DEC, VOICE)
+    rows = models_tab.this_pc_rows(INSTALLED, KEPT, USES, [DEC], [VOICE])
     pc = models_tab.this_table("Area-51", rows, "G:\\Models", 113_800_000_000, "G:")
     h = _run_js("console.log(JSON.stringify(mdTable(" + json.dumps(pc) + ")));")
-    for s in ("<th>Model</th>", "<th class=\"num\">Size</th>", "<th>Used by</th>", "<th>Status</th>", "Not used", "(your file)", "On disk, not added", "Dialogue", "Actions", "+1", "7.6 GB",
+    for s in ("<th>Model</th>", "<th class=\"num\">Size</th>", "<th>Used by</th>", "<th>Status</th>", "Not in use", "(your file)", "On disk, not added", "Dialogue", "Actions", "+1", "7.6 GB",
               "Models folder", "Open folder", "113.8 GB free on G:", "ov-dot ok", "ov-dot off"):
         assert s in h, s
     assert h.count('class="md-slot"') == 2 * len(rows), "every row has the first-button slot and the second-button slot"
@@ -199,27 +203,104 @@ def test_deleting_downloads_clears_only_the_named_kept_files(tmp_path):
     assert not (tmp_path / "a.gguf").exists() and (tmp_path / "b.gguf").exists()
 
 
-def test_runner_rows_show_in_use_or_on_this_pc_and_only_an_old_build_can_be_deleted():
-    builds = [{"dir": "b100-cpu", "build": "b100", "kind": "cpu", "bytes": 5, "current": False}, {"dir": "b200-cuda", "build": "b200", "kind": "cuda", "bytes": 9, "current": True}]
-    rows = by_name(models_tab.runner_rows(builds, ["Gemma 4 12B", "Quick decisions"]))
-    assert list(rows) == ["Model engine (llama.cpp b100)", "Model engine (llama.cpp b200)"]
-    old, cur = rows["Model engine (llama.cpp b100)"], rows["Model engine (llama.cpp b200)"]
+def _builds(tmp_path):
+    return [{"dir": f"b{n}-{k}", "build": f"b{n}", "kind": k, "path": str(tmp_path / f"b{n}-{k}"), "bytes": n, "current": cur} for n, k, cur in ((100, "cpu", False), (200, "cuda", True))]
+
+
+def test_an_engine_build_is_in_use_only_while_a_program_from_it_runs(tmp_path):
+    builds = _builds(tmp_path)
+    exe = lambda b: str(tmp_path / b / "bin" / "llama-server.exe")
+    idle = by_name(models_tab.runner_rows(builds, ["Gemma", "Qwen"], True, []))
+    old, cur = idle["Model engine (llama.cpp b100)"], idle["Model engine (llama.cpp b200)"]
     assert (old["word"], old["canDelete"], old["usedBy"]) == ("Kept on this PC", True, [])
-    assert (cur["word"], cur["canDelete"], cur["usedBy"]) == ("In use", False, ["Gemma 4 12B", "Quick decisions"])
-    assert by_name(models_tab.runner_rows(builds[1:], []))["Model engine (llama.cpp b200)"]["word"] == "Kept on this PC", "nothing needs it: kept, not in use"
-    js = models_ui.MODELS_JS
-    assert "disabled title=" in js and "delete-engine-build" in js
+    assert (cur["word"], cur["canDelete"], cur["chatModels"], cur["quickDecisions"], cur["usedBy"]) == ("Ready", False, 2, True, ["Gemma", "Qwen", "Quick decisions"])
+    busy = by_name(models_tab.runner_rows(builds, ["Gemma"], False, [{"exe": exe("b200-cuda"), "chat": "Gemma", "decisions": False}]))
+    assert busy["Model engine (llama.cpp b200)"]["word"] == "In use" and busy["Model engine (llama.cpp b100)"]["word"] == "Kept on this PC"
+    left = by_name(models_tab.runner_rows(builds, ["Gemma"], True, [{"exe": exe("b100-cpu"), "chat": "Gemma", "decisions": False}]))
+    old = left["Model engine (llama.cpp b100)"]
+    assert (old["word"], old["chatModels"], old["quickDecisions"]) == ("In use", 1, False) and left["Model engine (llama.cpp b200)"]["word"] == "Ready"
 
 
 @needs_node
-def test_the_one_card_the_kind_tags_the_filter_the_add_button_and_the_footer():
-    rows = models_tab.this_pc_rows(INSTALLED, KEPT, USES, DEC, VOICE)
+@pytest.mark.parametrize("who, words", [
+    ({"chat": None, "decisions": True}, "Engine still in use · Quick decisions is using this version."),
+    ({"chat": "Qwen", "decisions": False}, "Engine still in use · Qwen is using this version."),
+    ({"chat": None, "decisions": False}, "Engine still in use · MultiProxy is using this engine right now, so it can't be deleted."),          # a benchmark
+])
+def test_an_older_engine_something_runs_from_cannot_be_deleted(tmp_path, who, words):
+    old = tmp_path / "engine" / "b100-cpu"
+    old.mkdir(parents=True)
+    (old / "llama-server.exe").write_bytes(b"x" * 20)
+    running = [{"exe": str(old / "llama-server.exe"), **who}]
+    svc = local_models.LocalModels.__new__(local_models.LocalModels)
+    svc.engine_builds = lambda: [{"dir": "b100-cpu", "build": "b100", "path": str(old), "bytes": 20, "current": False}]
+    svc._model_using_build = lambda folder: ""
+    with pytest.raises(local_models.LocalModelError) as e:
+        svc.delete_engine_build("b100-cpu", running)
+    assert str(words) in str(getattr(e.value, "message", e.value)) and old.exists()
+    row = models_tab.runner_rows(svc.engine_builds(), [], False, running)[0]
+    assert row["canDelete"] is False and row["word"] == "In use", "the button is greyed too"
+    assert svc.delete_engine_build("b100-cpu", [{"exe": str(tmp_path / "engine" / "b200-cpu" / "llama-server.exe"), **who}]) == 20 and not old.exists(), "another build's program never blocks this one"
+
+
+def test_the_delete_route_asks_what_is_running(monkeypatch):
+    import asyncio
+    import multiproxy
+    seen = []
+    running = [{"exe": "x", "chat": None, "decisions": True}]
+    monkeypatch.setattr(multiproxy, "_running_llama_engines", lambda decision: running)
+    monkeypatch.setattr(multiproxy.local_svc, "delete_engine_build", lambda dir_name, now=(): seen.append((dir_name, now)) or 5)
+
+    class Req:
+        async def json(self):
+            return {"dir": "b100-cpu"}
+
+    assert asyncio.run(multiproxy.local_models_delete_engine_build(Req())) == {"status": "deleted", "freedBytes": 5}
+    assert seen == [("b100-cpu", running)]
+
+
+def test_a_switched_off_button_looks_off():
+    rule = re.search(r"\.md-table button\.ghost:disabled[^{]*\{([^}]*)\}", models_ui.MODELS_CSS).group(1)
+    assert "background:var(--line)" in rule and "color:var(--muted)" in rule and "cursor:not-allowed" in rule
+
+
+def test_the_engine_row_says_who_needs_it_and_its_greyed_delete_says_why_truthfully(tmp_path):
+    builds = _builds(tmp_path)[1:]
+    run = [{"exe": str(tmp_path / "b200-cuda" / "llama-server.exe"), "chat": "Gemma", "decisions": False}]
+    pages = {}
+    for key, rows in (("many", models_tab.runner_rows(builds, ["Gemma", "Qwen"], False, [])), ("one", models_tab.runner_rows(builds, ["Gemma"], False, run)),
+                      ("both", models_tab.runner_rows(builds, ["Gemma", "Qwen"], True, [])), ("dec", models_tab.runner_rows(builds, [], True, [])),
+                      ("none", models_tab.runner_rows(builds, [], False, []))):
+        pages[key] = _run_js("console.log(JSON.stringify(mdTable(%s)));" % json.dumps(models_tab.this_table("A", rows, None, None, None)))
+    assert '<span class="soft">Needed by 2 chat models</span>' in pages["many"] and 'title="Gemma, Qwen"' in pages["many"] and "ov-dot off" in pages["many"] and ">Ready</td>" in pages["many"]
+    assert "Needed by 1 chat model<" in pages["one"] and ">In use</td>" in pages["one"] and "ov-dot ok" in pages["one"]
+    assert "Needed by 2 chat models and Quick decisions<" in pages["both"] and "Needed by Quick decisions<" in pages["dec"] and "Not in use" in pages["none"]
+    assert "using this engine right now" in pages["one"] and "right now" not in pages["many"] and "runs local models with this version" in pages["many"]
+    assert all("disabled title=" in p for p in pages.values())
+
+
+@needs_node
+def test_rows_sit_under_their_kind_added_first_and_an_empty_group_has_no_heading():
+    rows = models_tab.download_rows(FILES, DECS, VOICES, []) + models_tab.this_pc_rows(INSTALLED, KEPT, USES, [DEC], [VOICE]) + models_tab.runner_rows(
+        [{"dir": "b1-cpu", "build": "b1", "kind": "cpu", "bytes": 1, "current": True}], ["Gemma"], False, [])
+    pc = json.dumps(models_tab.this_table("A", [r for r in rows if r["kind"] != "orphan"], None, None, None))
+    o = _run_js("const o = {}; o.all = mdTable(%s); mdFilter = 'notadded'; o.not = mdTable(%s); console.log(JSON.stringify(o));" % (pc, pc))
+    head = lambda h: [x.split("<")[0] for x in h.split('<tr class="ov-group"><td colspan="5">')[1:]]
+    assert head(o["all"]) == ["Chat", "Voice", "Decisions", "Engine"] and head(o["not"]) == ["Chat", "Voice", "Decisions"]
+    chat = o["all"].split(">Chat</td></tr>")[1].split('class="ov-group"')[0]
+    assert chat.index("my-own-model.gguf") < chat.index("Gemma 4 26B A4B"), "added first, then the ones only on disk"
+
+
+@needs_node
+def test_the_one_card_the_kind_headings_the_filter_the_add_button_and_the_footer():
+    rows = models_tab.this_pc_rows(INSTALLED, KEPT, USES, [DEC], [VOICE])
     pc = models_tab.this_table("Area-51", rows, "G:\\Models", 113_800_000_000, "G:")
     o = _run_js("globalThis.out = {}; out.all = mdTable(%s); mdFilter = 'added'; out.added = mdTable(%s); mdFilter = 'notadded'; out.not = mdTable(%s); console.log(JSON.stringify(out));" % ((json.dumps(pc),) * 3))
     h = o["all"]
     assert '<h3 class="sk-ct">Downloaded models · Area-51</h3><span class="sk-count">%d</span>' % len(rows) in h
     for kind in ("Chat", "Decisions", "Voice"):
-        assert ">%s</span>" % kind in h, kind
+        assert '<tr class="ov-group"><td colspan="5">%s</td></tr>' % kind in h, kind
+    assert "md-kind" not in h, "no kind pill beside the names"
     assert h.count('<td class="num">') == len(rows) and "<th class=\"num\">Size</th>" in h
     assert "primary" not in h.split("<table")[1], "no solid button in the rows"
     assert 'title="Takes it out of MultiProxy. You choose whether the files stay on this PC."' in h and 'title="Deletes the files from this PC."' in h
@@ -235,3 +316,163 @@ def test_add_model_goes_to_pick_a_model_for_this_pc_and_to_the_courier_card_for_
     this = _run_js("const calls = []; globalThis.showMainTab = t => calls.push(['tab', t]); globalThis.opOpenAt = id => calls.push(['open', id]); globalThis.setTimeout = f => {}; mdAddModel('this'); mdAddModel('msi'); console.log(JSON.stringify(calls));")
     assert this == [["tab", "local"], ["tab", "other"], ["open", "msi"]]
     assert "mdAddModel('this')" in _run_js("mdSt = {pcs: [%s]}; const box = {innerHTML: ''}; document.getElementById = id => id === 'mdBody' ? box : null; mdRender(); console.log(JSON.stringify(box.innerHTML));" % json.dumps(models_tab.this_table("A", [], None, None, None)))
+
+
+# ---- another PC's voice and decision models (tester issue 29) ----
+def _engine_report(**voice):
+    higgs = VOICE_MODELS["higgs"]
+    other = VOICE_MODELS["qwen3tts"]
+    return {"programs": [], "voice": {"state": "ready", "model": "higgs", "installed": True, "installedModels": ["higgs"],
+                                      "downloads": {"files": [{"name": f.name, "size": f.size} for f in (higgs.file, other.file)]}, **voice},
+            "decisions": {"state": "stopped", "model": decision_engine.DEFAULT_MODEL, "installed": True, "installedModels": [decision_engine.DEFAULT_MODEL]}}
+
+
+def _device(report, online=True, voice_used=True, decision_used=False):
+    return models_tab.remote_table("msi", "MSI", online, report, {}, VOICE_MODELS, decision_engine.MODELS, voice_used, decision_used)
+
+
+def test_a_devices_voice_and_decision_models_are_listed_with_state_use_and_known_sizes():
+    t = _device(_engine_report())
+    higgs, spec = VOICE_MODELS["higgs"], decision_engine.MODELS[decision_engine.DEFAULT_MODEL]
+    rows = by_name(t["rows"])
+    v, d, k = rows[higgs.name], rows[spec.label], rows[VOICE_MODELS["qwen3tts"].name]
+    assert (v["kind"], v["word"], v["usedBy"], v["canRun"]) == ("voice", "Running", ["Voice"], True)
+    assert v["sizeBytes"] == higgs.file.size + sum(f.size for f in higgs.extra_files())
+    assert (d["kind"], d["word"], d["usedBy"], d["sizeBytes"]) == ("decision", "Stopped", [], spec.total_bytes())
+    assert (k["kind"], k["what"], k["word"], k["sizeBytes"]) == ("kept-dl", "voice", "On disk, not added", VOICE_MODELS["qwen3tts"].file.size)
+    assert len(t["rows"]) == 3 and t["usedBytes"] == sum(r["sizeBytes"] for r in t["rows"]) and t["note"] == "" and t["unknown"] is False
+    assert by_name(_device(_engine_report(), voice_used=False, decision_used=True)["rows"])[spec.label]["usedBy"] == ["Quick decisions"]
+    assert by_name(_device(_engine_report(), voice_used=False)["rows"])[higgs.name]["usedBy"] == []
+
+
+def test_a_second_installed_voice_has_no_buttons_and_an_offline_device_has_none_at_all():
+    two = by_name(_device(_engine_report(installedModels=["higgs", "qwen3tts"]))["rows"])
+    q = two[VOICE_MODELS["qwen3tts"].name]
+    assert (q["kind"], q["word"], q["usedBy"], q["canRun"]) == ("voice", "Stopped", [], False)
+    assert (q["sizeBytes"] is None) == bool(VOICE_MODELS["qwen3tts"].takes), "a size only when the report settles which file it is"
+    away = _device(_engine_report(), online=False)
+    assert [r["word"] for r in away["rows"] if r["kind"] == "voice"] == ["Stopped"] and not any(r.get("canRun") for r in away["rows"])
+
+
+@needs_node
+def test_a_devices_rows_start_and_shut_down_through_its_own_routes_and_never_remove():
+    t = _device(_engine_report())
+    t["rows"].append(models_tab._row("own", "mine", "mine.gguf", "own", "stopped", None, [], program="llamacpp", canRun=True))
+    h = _run_js("console.log(JSON.stringify(mdTable(%s)));" % json.dumps(t))
+    assert "mdRemoteEngine('voice', 'msi', 'stop')" in h and "mdRemoteEngine('decision', 'msi', 'start')" in h
+    assert "mdRemote('msi', 'llamacpp', 'mine', 'load')" in h, "your own file on another PC starts there, not here"
+    for here in ("mdRemove(", "mdRun(", "mdAddDownload(", "mdDeleteDownload("):
+        assert here not in h
+    assert "No models are downloaded" not in h
+    posts = _run_js("const sent = []; globalThis.lmPost = (u, b) => sent.push([u, b]); mdAct = f => f(); mdRemoteEngine('voice', 'msi', 'stop'); mdRemoteEngine('decision', 'msi', 'start'); console.log(JSON.stringify(sent));")
+    assert posts == [["/config/voice/pc/stop", {"id": "msi"}], ["/config/decisions/start", {"pc": "msi"}]]
+
+
+@needs_node
+def test_the_empty_line_is_only_for_a_device_that_said_it_has_none():
+    empty, unheard = _device({"programs": []}), _device(None)
+    out = _run_js("console.log(JSON.stringify([mdTable(%s), mdTable(%s)]));" % (json.dumps(empty), json.dumps(unheard)))
+    assert "No models are downloaded" in out[0] and "No models are downloaded" not in out[1]
+
+
+def test_the_models_tab_route_passes_a_devices_voice_to_its_table(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import multiproxy as proxy
+    device = SimpleNamespace(kind="courier", id="MSI", label="MSI", online=True, report=_engine_report())
+    monkeypatch.setattr(proxy.remote_svc, "all", lambda: [device])
+    monkeypatch.setattr(proxy, "_models_tab_this_pc", lambda uses: models_tab.this_table("A", [], None, None, None))
+    monkeypatch.setattr(proxy.voice_handles.backups.backups, "chain", lambda: ["this", "msi"])
+    rows = by_name(asyncio.run(proxy.models_tab_payload())["pcs"][1]["rows"])
+    assert rows[VOICE_MODELS["higgs"].name]["usedBy"] == ["Voice"], "a backup voice is in use"
+
+
+# ---- this PC lists every installed voice and decision model, and Remove takes only that one ----
+def _put(folder, specs):
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in specs:
+        (folder / f.name).write_bytes(b"x" * f.size)
+
+
+def _stand_ins(monkeypatch, tmp_path):
+    """The real this-PC table over two voices that share a file and two decision models, all a few bytes big."""
+    from types import SimpleNamespace
+    import multiproxy as proxy
+    spec = lambda name, size: SimpleNamespace(name=name, size=size)
+    shared = spec("words.gguf", 7)
+
+    def voice(name, size):
+        own = spec(name.lower() + ".gguf", size)
+        return SimpleNamespace(name=name, file=own, companion=shared, licence_files=(), model_files=lambda: (own,), extra_files=lambda: (shared,))
+
+    catalog = {"one": voice("One", 100), "two": voice("Two", 200)}
+    _put(tmp_path / "voice", [catalog["one"].file, catalog["two"].file, shared])
+    ve = SimpleNamespace(catalog=catalog, model_key="two", model=catalog["two"].file, models_dir=tmp_path / "voice", state="ready",
+                         installed_models=lambda: ["one", "two"], installed=lambda: False, builds={}, second=None)
+    models = {k: SimpleNamespace(key=k, label=k.upper(), files=lambda k=k: (spec(k + ".gguf", 10),), total_bytes=lambda: 10) for k in ("a", "b")}
+    eng = decision_engine.DecisionEngine.__new__(decision_engine.DecisionEngine)
+    eng.models, eng._folder_fn, eng._settings_fn = models, lambda: tmp_path / "dec", lambda: {"model": "b"}
+    eng.state, eng.loaded_model, eng.job, eng.proc = "stopped", None, None, None
+    for k in models:
+        _put(tmp_path / "dec" / k, models[k].files())
+    monkeypatch.setattr(proxy.decision_handles, "engine", eng)
+    monkeypatch.setattr(proxy.voice_handles, "engine", ve)
+    monkeypatch.setattr(proxy.local_svc, "installed", lambda: [])
+    monkeypatch.setattr(proxy.local_svc, "kept", lambda: [])
+    monkeypatch.setattr(proxy.local_svc, "engine_builds", lambda: [])
+    monkeypatch.setattr(proxy, "_models_tab_downloads", lambda *a: [])
+    return proxy, eng
+
+
+def test_this_pc_lists_both_voices_and_both_decision_models_and_a_shared_file_counts_once(monkeypatch, tmp_path):
+    proxy, _eng = _stand_ins(monkeypatch, tmp_path)
+    t = proxy._models_tab_this_pc({})
+    rows = by_name(t["rows"])
+    assert [(n, r["word"], r["usedBy"], r["canRun"], r["sizeBytes"]) for n, r in rows.items()] == [
+        ("A", "Stopped", [], False, 10), ("B", "Stopped", ["Quick decisions"], True, 10),
+        ("One", "Stopped", [], False, 100), ("Two", "Running", ["Voice"], True, 207)]
+    assert t["usedBytes"] == 10 + 10 + 100 + 200 + 7
+
+
+@needs_node
+def test_only_the_one_in_use_gets_start_and_every_row_removes_its_own_model(monkeypatch, tmp_path):
+    proxy, _eng = _stand_ins(monkeypatch, tmp_path)
+    h = _run_js("console.log(JSON.stringify(mdTable(%s)));" % json.dumps(proxy._models_tab_this_pc({})))
+    assert "mdRun('voice', 'two', 'stop')" in h and "mdRun('decision', 'b', 'start')" in h
+    assert "mdRun('voice', 'one'" not in h and "mdRun('decision', 'a'" not in h
+    for call in ("mdRemove('voice', 'one'", "mdRemove('voice', 'two'", "mdRemove('decision', 'a'", "mdRemove('decision', 'b'"):
+        assert call in h, call
+    posts = _run_js("const sent = []; globalThis.lmPost = (u, b) => sent.push([u, b]); mdAct = f => f(); globalThis.lmRemoveFlow = () => ({ then: f => f({ deleteFiles: false }) });"
+                    "mdRemove('decision', 'a', 'A', '', ''); mdRemove('voice', 'one', 'One', '', ''); console.log(JSON.stringify(sent));")
+    assert posts == [["/config/decisions/uninstall", {"pc": "this", "model": "a", "deleteFiles": False}], ["/config/voice/uninstall", {"model": "one", "deleteFiles": False}]]
+
+
+def test_removing_one_decision_model_leaves_the_others(monkeypatch, tmp_path):
+    import asyncio
+    _proxy, eng = _stand_ins(monkeypatch, tmp_path)
+    eng._lock, eng.log = asyncio.Lock(), lambda m: None
+    assert asyncio.run(eng.uninstall(model_key="nope")) == 0
+    assert asyncio.run(eng.uninstall(model_key="a")) == 10
+    assert not (tmp_path / "dec" / "a").exists() and eng.installed("b")
+    assert asyncio.run(eng.uninstall(model_key="a")) == 0 and eng.installed("b"), "a row that is out of date removes nothing"
+
+
+def test_the_remove_route_takes_only_the_named_decision_model_and_moves_the_pick_only_when_it_was_that_one(monkeypatch, tmp_path, test_client):
+    from types import SimpleNamespace
+    import multiproxy as proxy
+    eng = proxy.decision_handles.engine
+    models = {k: SimpleNamespace(key=k, label=k, blurb="", graphics_bytes=1, files=lambda k=k: (SimpleNamespace(name=k + ".gguf", size=10),), total_bytes=lambda: 10) for k in ("kev-4b", "laya", "lev")}
+    monkeypatch.setattr(eng, "models", models)
+    monkeypatch.setattr(eng, "_folder_fn", lambda: tmp_path)
+    for k in models:
+        _put(tmp_path / k, models[k].files())
+    pick = eng.model_key()
+    first, second = [k for k in models if k != pick]
+
+    def remove(key):
+        r = test_client.post("/config/decisions/uninstall", json={"pc": "this", "model": key, "deleteFiles": False})
+        assert r.status_code == 200, r.text
+        return [k for k in models if eng.installed(k)]
+
+    assert remove(first) == [k for k in models if k != first] and eng.model_key() == pick, "another row never touches the one in use"
+    assert remove(pick) == [second] and eng.model_key() == second, "the one still here takes the removed pick's place"

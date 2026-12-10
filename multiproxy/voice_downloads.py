@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable, Optional, Protocol
 
 import aiohttp
+import disk_reads
 
 import download_retry
 import https_only
@@ -152,9 +153,10 @@ class DownloadStore:
     def _index_path(self) -> Path:
         return self.folder / "index.json"
 
+    @disk_reads.remembered
     def _read_index(self) -> dict:
         try:
-            with open(self._index_path(), "r", encoding="utf-8") as f:
+            with disk_reads.path_lock(self._index_path()), open(self._index_path(), "r", encoding="utf-8") as f:
                 data = json.load(f)
             return data if isinstance(data, dict) else {}
         except (OSError, ValueError):
@@ -165,7 +167,8 @@ class DownloadStore:
         tmp = self._index_path().with_suffix(".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(index, f, indent=1)
-        os.replace(tmp, self._index_path())
+        with disk_reads.path_lock(self._index_path()):
+            os.replace(tmp, self._index_path())
 
     def path_of(self, name: str) -> Path:
         return self.folder / name
@@ -214,6 +217,7 @@ class DownloadStore:
         if index.pop(name, None) is not None and self.folder.is_dir():
             self._write_index(index)
 
+    @disk_reads.remembered
     def partials(self) -> list:
         """Downloads still in progress (or cut short): [{name, size}], the `.part` files."""
         out = []
@@ -278,6 +282,7 @@ class DownloadStore:
                 pass
         return {"moved": moved, "left": left, "bytes": total}
 
+    @disk_reads.remembered
     def listing(self) -> dict:
         """What is kept and how much room it takes: {files: [{name, size, sha256}], totalBytes, folder, partials}."""
         index = self._read_index()

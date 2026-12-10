@@ -134,7 +134,7 @@ courier-defaults|courier-typed)
     expect_has "status says running" "$ST" "is running"
     CODE="$(multiproxy-courier code 2>&1)"
     expect_has "code shows the same pairing code" "$OUT" "$CODE"
-    check "log file is written" test -s "$SDIR/logs/courier.log"
+    check "log file is written" bash -c 'cat "$1"/logs/courier-*.log | grep -q .' _ "$SDIR"
     LOGS="$(timeout 3 multiproxy-courier logs 2>&1)"; expect_has "logs follows the log" "$LOGS" "Following"
     multiproxy-courier stop; sleep 2
     if multiproxy-courier status 2>&1 | grep -q 'is running'; then bad "stop stops it"; else ok "stop stops it"; fi
@@ -209,7 +209,7 @@ multiproxy-update|courier-update)
     printf '%s\n' "$NEWS" > "$IDIR/settings-location.txt"
     OUT="$(./install.sh --yes 2>&1)"; RC=$?
     check "update after the settings folder was changed exits 0" test "$RC" = 0
-    [ "$RC" = 0 ] || { echo "$OUT" | tail -n 5; tail -n 15 "$NEWS"/courier.out "$NEWS"/logs/courier.log 2>/dev/null; }
+    [ "$RC" = 0 ] || { echo "$OUT" | tail -n 5; tail -n 15 "$NEWS"/courier.out "$NEWS"/logs/courier-*.log 2>/dev/null; }
     check "the newer settings folder won over the pointer" grep -qxF "$NEWS" "$IDIR/settings-location.txt"
     # a settings folder that is gone is flagged in one line and made again, not swapped for another
     "$IDIR/$CMD" stop >/dev/null 2>&1; rm -rf "$NEWS"
@@ -254,7 +254,7 @@ security)
     ALLTXT="$(cat "$MPS"/*.log* "$CRS"/*.log* "$CRS"/*.out 2>/dev/null; multiproxy status 2>&1; timeout 3 multiproxy logs 2>&1 </dev/null)"
     check "the API key is in config.json only (not in any log, status or the journal)" bash -c '! grep -rF -- "$1" "$2" "$3" 2>/dev/null | grep -v config.json | grep -q . && ! grep -qF -- "$1" <<<"$4"' _ "$FAKEKEY" "$MPS" "$CRS" "$JOURNAL$ALLTXT"
     check "the key is not in the journal" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$FAKEKEY" "$JOURNAL"
-    check "the pairing code is not in courier.log" bash -c 'test -s "$2"/logs/courier.log && ! cat "$2"/logs/courier.log* | grep -qF -- "$1"' _ "$CODE" "$CRS"
+    check "the pairing code is not in the Courier's log" bash -c 'cat "$2"/logs/courier-*.log | grep -q . && ! cat "$2"/logs/courier-*.log* | grep -qF -- "$1"' _ "$CODE" "$CRS"
     check "the pairing code is not in courier.out" bash -c '! cat "$2"/courier.out 2>/dev/null | grep -qF -- "$1"' _ "$CODE" "$CRS"
     check "the pairing code is not in the journal" bash -c '! grep -qF -- "$1" <<<"$2"' _ "$CODE" "$JOURNAL"
     check "the pairing code is not in the status line" bash -c '! multiproxy-courier status | grep -qF -- "$1"' _ "$CODE"

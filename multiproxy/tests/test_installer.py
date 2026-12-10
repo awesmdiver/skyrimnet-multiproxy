@@ -571,6 +571,17 @@ def test_the_mod_package_is_exactly_the_one_dll(tmp_path):
         bd.check_mod_package(tmp_path / "x.zip")
 
 
+def test_the_activity_plugin_goes_in_only_with_its_licence_file(tmp_path):
+    second = {bd.ACTIVITY_DLL: b"MZ CommonLibSSE versionlib-", bd.ACTIVITY_NOTICES: b"MIT"}
+    bd.check_mod_package(_mod_zip(tmp_path, {**_GOOD_MOD, **second}))          # the second plugin may use the library; the main one still may not
+    for name in second:
+        with pytest.raises(bd.BuildError) as e:
+            bd.check_mod_package(_mod_zip(tmp_path, {**_GOOD_MOD, name: second[name]}))
+        assert "Missing" in str(e.value)
+    with pytest.raises(bd.BuildError):
+        bd.check_mod_package(_mod_zip(tmp_path, second))                       # never without the main mod
+
+
 def test_a_licence_folder_in_the_mod_package_is_refused(tmp_path):
     with pytest.raises(bd.BuildError) as e:
         bd.check_mod_package(_mod_zip(tmp_path, {**_GOOD_MOD, "SKSE/Plugins/SkyrimNetMultiProxy/LICENSE-GPL-3.0.txt": b"text"}))
@@ -597,8 +608,9 @@ def test_the_installer_offers_one_mod_file_and_no_second_download_or_address_lib
 
 def test_the_notices_say_the_mod_is_part_of_multiproxy_written_against_skses_interface():
     md = (ROOT / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
-    assert "CommonLibSSE" not in md and "GPL" not in md and "Skyrim-1.7" not in md
+    assert "GPL" not in md and "Skyrim-1.7" not in md
     section = md.split("## SKSE (Skyrim Script Extender)", 1)[1].split("\n## ", 1)[0]
+    assert "CommonLibSSE" not in section          # (the optional activity plugin, which does build on it, has its own section)
     assert "MIT" in section and "SkyrimNetMultiProxy.zip" in section and "plugin interface" in section
     assert "https://skse.silverlock.org/" in section and "https://github.com/ianpatt/skse64" in section
     assert "Ian Patterson" in section

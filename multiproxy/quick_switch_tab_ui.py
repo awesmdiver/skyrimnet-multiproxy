@@ -38,9 +38,42 @@ function qsBackDraw() {
   if (!b) return;
   b.innerHTML = qsBack ? '<div class="pv-back"><a class="lm-link" role="button" tabindex="0" onclick="pvBackToCard()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();pvBackToCard();}">\u2190 Back to ' + esc(qsBack.name || 'the service') + '</a></div>' : '';
 }
+// ---- a mod task reads as words everywhere; its real name is the hover (one listener for every page and pop-up) ----
+let mpTaskReal = { at: 0, names: {} };
+async function mpTaskNamesLoad() {
+  if (Date.now() - mpTaskReal.at < 30000) return;
+  mpTaskReal.at = Date.now();
+  try { const r = await fetch('/config/task-names'); if (r.ok) mpTaskReal.names = (await r.json()).names || {}; } catch (e) {}
+}
+function mpRealNamesIn(text, names) {          // the real names of the tasks this text names; a one-word name only when it is the whole text
+  const found = [], word = /[A-Za-z0-9_]/;
+  let rest = text;
+  for (const shown of Object.keys(names).sort((a, b) => b.length - a.length)) {
+    if (shown.indexOf(' ') < 0) { if (text === shown) found.push(names[shown]); continue; }
+    const at = rest.indexOf(shown);
+    if (at < 0 || word.test(rest.charAt(at - 1)) || word.test(rest.charAt(at + shown.length))) continue;
+    found.push(names[shown]);
+    rest = rest.slice(0, at) + '\n' + rest.slice(at + shown.length);
+  }
+  return found;
+}
+async function mpTaskHover(e) {
+  const el = e && e.target;
+  if (!el || !el.closest || !el.childNodes || el.closest('button')) return;
+  const own = Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').trim();
+  if (!own || own.length > 200) return;
+  await mpTaskNamesLoad();
+  const real = mpRealNamesIn(own, mpTaskReal.names).join(', ');
+  if (!real) return;
+  const holder = el.closest('[title]');
+  if (!holder) el.title = real;
+  else if (holder.title === own) holder.title = own + '\n' + real;
+}
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('mouseover', mpTaskHover);
 async function qsOpenTask(key, from) {          // that task's Service list open, ready to pick another
   if (!qs.d && typeof qsLoad === 'function') await qsLoad();
   qs.all = true;
+  qsReveal(key);
   qsDismissOthers('none');
   ovRepaint();
   const ri = qsReg.findIndex(t => t && t.key === key);

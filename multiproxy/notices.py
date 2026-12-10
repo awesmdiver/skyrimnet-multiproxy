@@ -11,6 +11,8 @@ BOSON_LICENSE_NOTICE = "Boson Higgs TTS 3 is licensed under the Boson Higgs TTS 
 NOTICES = [
     {"name": "Higgs TTS 3", "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf",
      "text": BUILT_WITH + " " + HIGGS_CLIP_CREDIT, "notice": BOSON_LICENSE_NOTICE},
+    {"name": "Fish Audio S2 Pro", "url": "https://huggingface.co/fishaudio/s2-pro",
+     "text": "The optional Fish Audio voice, by Fish Audio (39 AI, INC.), under the Fish Audio Research License (free for personal, non-commercial use). MultiProxy never includes the model: it is downloaded when you choose it.", "notice": "Built with Fish Audio. This model is licensed under the Fish Audio Research License, Copyright © 39 AI, INC. All Rights Reserved."},
     {"name": "Breeze TTS 2", "url": "https://huggingface.co/BreezeBlue/Breeze-TTS-2",
      "text": "The optional Breeze voice, by BreezeBlue (Resonia, Inc.). Its license (the BreezeBlue Research and Non-Commercial License, version 1.1, 2026-09-01) makes it free for personal, non-commercial use only. MultiProxy never includes or hosts the files: your own PC downloads them, packaged for audio.cpp, from https://huggingface.co/audio-cpp/audio.cpp-gguf (directory Breeze-TTS-2-GGUF), after you agree to the license in the Voice card. The license's notice file is kept beside the model.", "notice": "Breeze TTS 2 is licensed under the BreezeBlue Research and Non-Commercial License Agreement. Copyright (c) 2026 RESONIA, INC. All Rights Reserved."},
     {"name": "Qwen3-TTS", "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base",

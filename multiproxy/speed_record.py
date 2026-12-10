@@ -358,6 +358,7 @@ def build_entry(provider: Optional[str], model: str, rows: list, jobs_by_chain: 
     context = context or {}
     costs = [r for r in ok if r["cost"] is not None]
     left = {c: sum(1 for r in rows if not r["success"] and r["fail_reason"] == c) for c in failure_reasons.LEFT}          # failed attempts where the caller stopped waiting
+    worst = next((r for r in reversed(rows) if not r["success"] and r["fail_reason"] not in failure_reasons.LEFT), None)          # the newest failure of the service's own
     measures = {
         "attempts": {"value": len(rows), "n": len(rows), "enough": True},
         "succeeded": {"value": len(ok), "n": len(rows), "enough": True},
@@ -385,7 +386,8 @@ def build_entry(provider: Optional[str], model: str, rows: list, jobs_by_chain: 
         measures["passed"] = {"value": decision.get("passed"), "n": decision.get("passed") or 0, "enough": True}
     known_kinds = {k for d in MEASURE_DEFINITIONS for k in d["kinds"]}
     allowed = {d["id"] for d in MEASURE_DEFINITIONS if kind in d["kinds"]} if kind in known_kinds else set(GENERIC_IDS)
-    return {"leftBySkyrimNet": left[failure_reasons.GAVE_UP], "leftByTest": left[failure_reasons.TEST_LEFT], 
+    return {"leftBySkyrimNet": left[failure_reasons.GAVE_UP], "leftByTest": left[failure_reasons.TEST_LEFT],
+        "lastFailAt": worst["ts"] if worst else None, "lastFailCredits": failure_reasons.out_of_credits(worst) if worst else False,
         "id": entry_id(provider, model), "model": model, "name": context.get("name") or model, "kind": kind, "provider": provider, "where": context.get("where") or provider,
         "status": context.get("status"), "checkedAt": context.get("checkedAt"), "jobs": context.get("jobs") if context.get("jobs") is not None else roles,
         "measures": {k: v for k, v in measures.items() if k in allowed},

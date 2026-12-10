@@ -42,6 +42,8 @@ class KeySource:
     tag: str = "free allowance"   # the picker's small tag
     paid: bool = False            # pay as you go (Routing's cost chip says Paid), not a free allowance
     redact_key: bool = False      # the saved key has no recognisable start, so the exact saved key is masked in the log
+    own: bool = False             # one the player added themselves (a name, a web address and a key: "Add your own")
+    cost_unknown: bool = False    # a paid key whose prices MultiProxy does not read: the cost shows as "Cost unknown" (never a guess)
 
     @property
     def config_key(self) -> str:
@@ -49,7 +51,7 @@ class KeySource:
 
     @property
     def ini_key(self) -> str:
-        return {"mistral": "Mistral", "groq": "Groq", "cloudflare": "Cloudflare", "inworld": "Inworld"}.get(self.id, self.id.capitalize())
+        return {"mistral": "Mistral", "groq": "Groq", "cloudflare": "Cloudflare", "inworld": "Inworld", "qwen": "Qwen"}.get(self.id, self.id.capitalize())
 
     @property
     def any(self) -> str:
@@ -108,8 +110,65 @@ SOURCES = (
                            "response_format", "tools", "tool_choice", "parallel_tool_calls", "reasoning_effort", "user"}),
         console="platform.inworld.ai", limit_default=4, any_hint="inworld/MAKER/MODEL", tag="pay as you go", paid=True, redact_key=True,
     ),
+    KeySource(
+        id="qwen", pill="Qwen Cloud", name="Qwen Cloud (pay as you go)", prefix="qwen/", base_url="https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1", models_path="/models",
+        placeholder="Paste your Qwen Cloud key (sk-…)",
+        help_html='Get a key at <a href="https://home.qwencloud.com/api-keys" target="_blank">home.qwencloud.com</a> (Alibaba Cloud Model Studio works too). '
+                  'The same key also answers decisions. (More in Help)',
+        rows=(("qwen/qwen-plus", "Qwen Plus", "Try this one first"),
+              ("qwen/qwen-flash", "Qwen Flash", "The cheapest"),
+              ("qwen/qwen-max", "Qwen Max", "The strongest of the three")),
+        allowed=frozenset({"temperature", "top_p", "stream", "stream_options", "stop", "seed", "max_tokens", "frequency_penalty", "presence_penalty", "response_format"}),
+        console="home.qwencloud.com", skip_words=("embed", "rerank", "tts", "asr", "realtime", "wanx", "wan2", "image", "ocr", "paraformer", "cosyvoice", "sambert",
+                                                  "sensevoice", "gummy", "livetranslate"),
+        tag="pay as you go", paid=True, redact_key=True, cost_unknown=True,
+    ),
 )
-BY_ID = {s.id: s for s in SOURCES}
+
+# ---- a key that works in one region only (Qwen Cloud, 2026-12-05) ----------------------------------------------------------------------------------------
+# Alibaba's keys are bound to the region they were made in (another region answers 401), and there are two families of address: Qwen Cloud's own (qwencloudapi.com, where
+# qwencloud.com's "Get API keys" leads today) and Alibaba Cloud Model Studio's older DashScope one (dashscope*.aliyuncs.com, "still available"). The player is never asked: on
+# Save each address is tried in this order (Singapore, the international one, first; then the US; then Beijing) and the first that accepts the key is remembered with that key.
+# Only these addresses are ever tried, so a key can never be sent anywhere else. (Public docs read 2026-12-05: alibabacloud.com/help/en/model-studio/base-url and
+# docs.qwencloud.com/developer-guides/getting-started/regions.)
+REGIONS = {
+    "qwen": [
+        "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1",      # Qwen Cloud, Singapore
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",               # Model Studio, Singapore
+        "https://us-east-1.maas.qwencloudapi.com/compatible-mode/v1",           # Qwen Cloud, US (Virginia)
+        "https://dashscope-us.aliyuncs.com/compatible-mode/v1",                 # Model Studio, US (Virginia)
+        "https://cn-beijing.maas.qwencloudapi.com/compatible-mode/v1",          # Qwen Cloud, Beijing
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",                    # Model Studio, Beijing
+    ],
+}
+REGION_CONFIG = "{id}_region"          # config.json: the address that accepted the saved key ("qwen_region")
+REGION_REFUSED = "Key not accepted · {name} said no to this key in every region. Check it, then press **Save**."
+_REGION: dict = {}                     # source id -> (the key, the address that accepted it)
+
+
+def has_regions(src: "KeySource") -> bool:
+    return src.id in REGIONS
+
+
+def region_address(src: "KeySource", key: Optional[str]) -> Optional[str]:
+    """The address remembered for this exact key, or None (a new key is looked for again)."""
+    got = _REGION.get(src.id)
+    return got[1] if got and key and got[0] == key and got[1] in REGIONS.get(src.id, ()) else None
+
+
+def remember_region(src: "KeySource", key: Optional[str], address: Optional[str]) -> None:
+    """Remember (or, with no address, forget) where this key works. Only one of the source's own addresses is ever kept."""
+    if key and address in REGIONS.get(src.id, ()):
+        _REGION[src.id] = (key, address)
+    else:
+        _REGION.pop(src.id, None)
+BY_ID = {s.id: s for s in SOURCES}          # (the player's own are added and removed here too: set_own)
+_OWN: list = []                              # the player's own providers, in the order they were added (set_own)
+
+
+def all_sources() -> tuple:
+    """The ready-made sources, then the player's own."""
+    return SOURCES + tuple(_OWN)
 
 _ACCOUNT_KEY = re.compile(r"^([0-9A-Fa-f]{32}):(\S{8,})$")
 ACCOUNT_KEY_WRONG = "Key format looks wrong · Paste your Account ID, a colon (:), then your token, with no spaces."
@@ -117,7 +176,7 @@ ACCOUNT_KEY_WRONG = "Key format looks wrong · Paste your Account ID, a colon (:
 
 def match(model: str) -> Optional[KeySource]:
     low = str(model or "").lower()
-    return next((s for s in SOURCES if low.startswith(s.prefix)), None)
+    return next((s for s in all_sources() if low.startswith(s.prefix)), None)
 
 
 def strip_prefix(model: str) -> str:
@@ -128,6 +187,8 @@ def strip_prefix(model: str) -> str:
 def split_key(src: KeySource, saved: Optional[str]) -> tuple:
     """(address to call, the bearer token) for a saved key. Cloudflare's box holds `ACCOUNTID:TOKEN`; the others are just the key. A key that can't be split gives a bad address,
     which the service itself then refuses: nothing here can send a key anywhere but that service's own address."""
+    if has_regions(src):
+        return region_address(src, saved) or REGIONS[src.id][0], saved
     if not src.account_in_key:
         return src.base_url, saved
     m = _ACCOUNT_KEY.match(saved or "")
@@ -165,3 +226,86 @@ def model_row(src: KeySource, entry: dict) -> Optional[list]:
     if not name or any(w in name.lower() for w in src.skip_words):
         return None
     return [f"{src.prefix}{name}", name, ""]
+
+
+# ---- the player's own providers ("Add your own", 2026-12-05) ---------------------------------------------------------------------------------------------
+# Any service that speaks OpenAI's shape: a name, a web address and a key. The name becomes the model prefix ("Qwen Cloud" -> `qwencloud/`). Saved in config.json under
+# "own_providers" ([{id, name, address, key}]), next to the other keys. Nothing is checked about the address but its start (http:// or https://): it is the player's own choice.
+OWN_CONFIG = "own_providers"
+OWN_MAX = 20                  # (more than enough; keeps a runaway page from filling the file)
+OWN_NAME_MAX = 40
+OWN_ADDRESS_MAX = 300
+_OWN_ALLOWED = frozenset({"temperature", "top_p", "stream", "stop", "seed", "max_tokens", "frequency_penalty", "presence_penalty", "response_format"})
+_ADDRESS = re.compile(r"^https?://[^\s/?#@]+(?:[/?#]\S*)?$", re.I)
+
+# The words (placeholder copy: the design side runs them through a Gemini pass)
+OWN_WORDS = {
+    "name_missing": "Name needed · Give it a short name.",
+    "name_long": f"Name too long · Keep it under {OWN_NAME_MAX} characters.",
+    "name_taken": "Name already used · `{prefix}` is already one of MultiProxy's providers. Pick a different name.",
+    "name_taken_own": "Name already used · You already have a provider called `{prefix}`. Pick a different name.",
+    "address_bad": "Web address looks wrong · It must start with `http://` or `https://`.",
+    "key_missing": "Key needed · Paste the key.",
+    "key_bad": "Key looks wrong · Paste just the key, with no spaces.",
+    "too_many": f"Too many providers · You can add up to {OWN_MAX}. Remove one first.",
+    "refused": "Key not accepted · {name} said no to this key. Check it, then press **Save**.",
+    "unreached": "Address not reached · Check `{host}` in the service's docs, then press **Save**.",
+}
+
+
+def own_slug(name: str) -> str:
+    """The model prefix a name gives: lower case, only letters and digits ("Qwen Cloud" -> "qwencloud")."""
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+
+def own_host(address: str) -> str:
+    """The address's host, for the words ("dashscope-intl.aliyuncs.com")."""
+    m = re.match(r"^[a-z]+://([^/?#]+)", str(address or ""), re.I)
+    return m.group(1) if m else str(address or "")
+
+
+def clean_address(address: str) -> str:
+    return str(address or "").strip().rstrip("/")
+
+
+def address_ok(address: str) -> bool:
+    a = clean_address(address)
+    return bool(a) and len(a) <= OWN_ADDRESS_MAX and bool(_ADDRESS.match(a))
+
+
+def own_source(cid: str, name: str, address: str) -> KeySource:
+    """A KeySource for one of the player's own: the same shape and the same call code as the ready-made ones."""
+    host = own_host(address)
+    return KeySource(
+        id=cid, pill=name, name=name, prefix=f"{cid}/", base_url=clean_address(address), models_path="/models",
+        placeholder="Paste your key", help_html="", rows=(), allowed=_OWN_ALLOWED,
+        console=host, any_hint=f"{cid}/MODEL", tag="your own", paid=True, redact_key=True, own=True,
+    )
+
+
+def own_from_config(cfg: dict) -> list:
+    """[(KeySource, key)] for the player's own providers saved in config.json (a broken entry is skipped)."""
+    out, seen = [], set()
+    for e in (cfg.get(OWN_CONFIG) or [])[:OWN_MAX] if isinstance(cfg.get(OWN_CONFIG), list) else []:
+        if not isinstance(e, dict):
+            continue
+        name, address = str(e.get("name") or "").strip(), str(e.get("address") or "")
+        cid = own_slug(name)
+        if not cid or cid in seen or cid in {s.id for s in SOURCES} or not address_ok(address):
+            continue
+        seen.add(cid)
+        out.append((own_source(cid, name, address), str(e.get("key") or "") or None))
+    return out
+
+
+def set_own(sources: list) -> None:
+    """The player's own providers are now exactly these (in this order)."""
+    for s in _OWN:
+        BY_ID.pop(s.id, None)
+    _OWN[:] = list(sources)
+    for s in _OWN:
+        BY_ID[s.id] = s
+
+
+def own_sources() -> tuple:
+    return tuple(_OWN)

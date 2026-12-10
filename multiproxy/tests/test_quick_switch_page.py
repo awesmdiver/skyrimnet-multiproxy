@@ -16,14 +16,16 @@ def opts(services):
 OPTS = opts([("Claude", True, [("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5")]), ("Nano-GPT", False, [])])
 
 
+HEADS = re.compile(r'<tr class="qs-head"><td colspan="4">(?:<div class="qs-hbar"><span>)?([^<]+)(?:<span class="qs-n">([^<]+)</span>)?')
+
+
 @needs_node
-def test_the_table_has_three_columns_the_four_groups_and_no_now_or_details():
+def test_the_table_has_its_columns_its_bands_and_no_now_or_details():
     h = card(data(many(6)))
-    assert re.findall(r"<th>([^<]+)</th>", h) == ["Task", "Service", "Model"]
-    heads = re.findall(r'<tr class="qs-head"><td colspan="3">(?:<div class="qs-hbar"><span>)?([^<]+)(?:<span class="qs-count">([^<]+)</span>)?', h)
-    assert heads == [("Tasks", "4 of 6"), ("Decisions", ""), ("Voice", ""), ("Fallback", "")]
+    assert re.findall(r"<th>([^<]*)</th>", h) == ["Task", "Service", "Model", ""], "the empty last column keeps the other three narrow"
+    assert HEADS.findall(h) == [("Core SkyrimNet", "6"), ("Decisions", "1"), ("Voice", "1"), ("Fallback", "1")]
     assert h.index(">Fallback<") < h.index("Everything else") and "Handles any task without its own choice" in h
-    for gone in ("qs-now", ">Now<", "Details", "Hide details", "ov-dot", "qs-detail", "Start</button>", "Shut down", "Running", "Billed from", "Open on the Routing tab"):
+    for gone in ("qs-now", ">Now<", "Details", "Hide details", "ov-dot", "qs-detail", "Start</button>", "Shut down", "Running", "Billed from", "Open on the Routing tab", "qs-count"):
         assert gone not in h, gone
     assert 'class="qs-kick">Quick Switch</div><h2 class="qs-h" id="qsTitle">Choose the model for each task</h2>' in h
     assert "Choose models for new requests" not in h and "SkyrimNet has sent" not in h
@@ -48,18 +50,19 @@ def test_the_setup_steps_show_only_before_skyrimnet_has_sent_anything():
 
 
 @needs_node
-def test_the_slim_line_has_search_and_presets_and_the_tasks_heading_has_several_and_show_all():
+def test_the_slim_line_has_search_and_presets_and_the_first_heading_has_the_table_buttons():
     h = card(data(many(6)), "qp.st = { presets: [], current: null };\n")
     bar = h[h.index('<div class="qs-slim">'):h.index('<div id="qsBody">')]
     order = ["Search tasks...", ">Preset<", "No presets yet", "Save as new preset", 'class="qs-vd"', ">Undo</button>"]
     pos = [bar.index(x) for x in order]
     assert pos == sorted(pos), "search, the presets, a small gap, Undo"
-    assert "Manage presets" not in bar and "Save as preset" not in bar and "Undo last change" not in bar and "Set several at once" not in bar and "Show all" not in bar
+    assert "Manage presets" not in bar and "Save as preset" not in bar and "Undo last change" not in bar and "Set several at once" not in bar and "In use only" not in bar
     assert 'disabled>Undo</button>' in bar, "nothing to undo yet: outlined and disabled"
     head = h[h.index('<div class="qs-hbar">'):h.index("</tr>", h.index('<div class="qs-hbar">'))]
-    assert head.index("Tasks") < head.index("Set several at once") < head.index("Show all 6 tasks"), "the two table buttons at the right of the Tasks row"
-    assert h.count("Show all") == 1, "one place only"
-    assert "Show all" not in card(data(many(3)), "qp.st = { presets: [], current: null };\n")
+    order = ["Core SkyrimNet", ">By section<", ">By service<", ">A–Z<", "Set several at once", "In use only"]
+    pos = [head.index(x) for x in order]
+    assert pos == sorted(pos), "the view switch and the two table buttons at the right of the first heading"
+    assert h.count("In use only</button>") == 1, "one place only"
     undo = card(data(many(2), undo={"available": True, "what": "Dialogue changed", "note": "Reverts your last model change."}), "qp.st = { presets: [], current: null };\n")
     assert 'onclick="qpUndo()"' in undo and "Reverts your last model change." in undo
 
@@ -182,42 +185,105 @@ def test_colours_come_from_the_theme_only():
 
 
 # ---- the tidy-up (2026-12-04, design/mockup-quick-switch-page.html "Revision 2026-12-04: tidy-up") ----
-def _pill(h):
-    return re.search(r'<div class="qs-hbar"><span>Tasks<span class="qs-count">([^<]+)</span>', h).group(1)
-
-
 def _rows(h):
     body = h[h.index('class="qs-hbar"'):h.index(">Decisions<")]
-    return re.findall(r'<div class="qs-tn"><b>([^<]+)</b>', body)
+    return re.findall(r'<div class="qs-tn">(?:<button[^>]*><span[^>]*></span>)?<b>([^<]+)</b>', body)
+
+
+def _mod(key, label, model="m", service="DeepSeek", family=None, **kw):
+    return entry(key, label, ai(model, service), addon=True, family={"id": family, "name": family} if family else None, **kw)
+
+
+def _sever(model="m"):
+    return [entry("memory", "Memory", ai("m", "Claude")), _mod("sever_banter", "SEVER · Banter", family="SEVER"), _mod("sever_stories", "SEVER · Stories", model, family="SEVER")]
 
 
 @needs_node
-def test_the_count_tells_the_truth_and_the_toggle_says_what_it_does():
+def test_in_use_only_shows_every_task_asked_for_lately_and_says_so_when_there_is_none():
     out = node(script("""
 const r = {};
-r.cut = qsCard({}); qsAll(); r.all = qsCard({}); qsAll();
-qsTQSet('Task 1'); r.search = qsCard({}); qsTQSet('');
-qsSeveralToggle(); r.open = qsCard({});
-console.log(JSON.stringify(r));""", data(many(6))))
-    assert _pill(out["cut"]) == "4 of 6" and len(_rows(out["cut"])) == 4 and ">Show all 6 tasks</button>" in out["cut"]
-    assert _pill(out["all"]) == "6" and len(_rows(out["all"])) == 6 and ">Show only the 4 in use</button>" in out["all"]
-    assert _pill(out["search"]) == "1 of 6" and _rows(out["search"]) == ["Task 1"], "a search counts the rows it leaves"
-    assert _pill(card(data(many(3)))) == "3", "nothing cut down: just the number"
-    o = out["open"]
-    assert 'class="ghost on" aria-pressed="true" onclick="qsSeveralToggle()">Set several at once' in o, "its button shows it is open"
-    assert o.index('class="qs-hbar"') < o.index('class="qs-several"') < o.index('<div class="qs-tn"><b>'), "it opens right under the Tasks heading"
-    assert "qsCloseAll(true)" not in o and 'onclick="qsSeveralToggle()">Cancel</button>' in o, "no Close at the top right; Cancel stays next to Apply"
-    assert '<button type="button" class="qs-sel" aria-haspopup="listbox" aria-label="Service" onclick="qsSeveralOpen(\'service\')"><span>Choose service…</span>' in o and "<span>Choose model…</span>" in o
+qs.all = false; r.some = qsCard({}); qsAll(); r.all = qsCard({}); qsAll();
+ovLast = { v2: { asked: [] } }; r.none = qsCard({});
+qsTQSet('Task 1'); r.search = qsCard({});
+console.log(JSON.stringify(r));""", data(many(8)), {"v2": {"asked": ["t0", "t1", "t2", "t5", "t6", "t7"]}}))
+    assert _rows(out["some"]) == ["Task 0", "Task 1", "Task 2", "Task 5", "Task 6", "Task 7"], "all of them, not the four busiest"
+    assert 'class="ghost on" aria-pressed="true" onclick="qsAll()">In use only</button>' in out["some"]
+    assert len(_rows(out["all"])) == 8 and 'class="ghost" aria-pressed="false" onclick="qsAll()">In use only</button>' in out["all"], "the label stays the same"
+    assert "No tasks asked for lately." in out["none"] and ">In use only</button>" in out["none"] and not _rows(out["none"])
+    assert _rows(out["search"]) == ["Task 1"], "a search looks at every task"
+
+
+@needs_node
+def test_the_three_views_and_the_choice_is_remembered():
+    ts = [entry("memory", "Memory", ai("m", "Claude")), entry("combat", "Combat", ai("m", "DeepSeek")), entry("meta", "Meta", ai("m", "Claude"), backups=[ai("n", "Gemini")]),
+          _mod("bioforge", "Bioforge", service="Claude")]
+    out = node(script("""
+const kept = {}; global.localStorage = { getItem: k => kept[k] || null, setItem: (k, v) => { kept[k] = v; } };
+const r = {};
+r.section = qsCard({}); qsView('service'); r.service = qsCard({}); qsView('az'); r.az = qsCard({}); r.kept = kept.qsView;
+console.log(JSON.stringify(r));""", data(ts)))
+    assert HEADS.findall(out["section"])[:2] == [("Core SkyrimNet", "3"), ("Mod tasks", "1")] and _rows(out["section"]) == ["Combat", "Memory", "Meta", "Bioforge"]
+    assert HEADS.findall(out["service"])[:3] == [("Claude", "2"), ("DeepSeek", "1"), ("Routed or more than one", "1")] and _rows(out["service"]) == ["Bioforge", "Memory", "Combat", "Meta"]
+    assert HEADS.findall(out["az"])[0] == ("Tasks", "4") and _rows(out["az"]) == ["Bioforge", "Combat", "Memory", "Meta"]
+    assert '<span class="qs-slug">bioforge</span>' in out["section"] and '<span class="qs-slug">memory</span>' not in out["section"], "a mod task keeps its real name under it"
+    assert out["kept"] == '"az"'
+
+
+@needs_node
+def test_a_new_task_waiting_for_a_decision_is_above_every_band():
+    out = node(script("""
+global.ntPending = k => k === 'sever_stories'; const r = {};
+for (const v of ['section', 'service', 'az']) { qsView(v); r[v] = qsCard({}); }
+console.log(JSON.stringify(r));""", data(_sever())))
+    for h in out.values():
+        assert h.index("SEVER · Stories") < h.index('class="qs-head"')
+
+
+@needs_node
+def test_a_family_on_one_model_is_one_row_that_opens_and_changes_every_task_at_once():
+    out = node(script("""
+const sent = []; global.fetch = async (u, o) => { if (o) sent.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => (o ? qs.d : { services: [] }) }; };
+const r = {};
+r.closed = qsCard({});
+const ri = qsReg.findIndex(t => t.members);
+qsFamily(ri); r.open = qsCard({}); qsFamily(qsReg.findIndex(t => t.members));
+qsTQSet('sever'); r.search = qsCard({}); qsTQSet('');
+qsView('az'); r.az = qsCard({}); qsView('section');
+qs.all = false; ovLast = { v2: { asked: ['sever_banter', 'sever_stories'] } }; r.inuse = qsCard({}); qs.all = true;
+qsCard({}); const row = qsReg.findIndex(t => t.members), key = qsReg[row].key;
+qsOpen(row, 'model'); qs.items = [{ id: 'n' }];
+(async () => { qsPick(0); await new Promise(f => setTimeout(f, 20)); r.sent = sent; console.log(JSON.stringify(r)); process.exit(0); })();""", data(_sever())))
+    assert _rows(out["closed"]) == ["Memory", "SEVER"] and "<small>all 2 tasks</small>" in out["closed"] and 'aria-expanded="false" onclick="qsFamily(' in out["closed"]
+    assert HEADS.findall(out["closed"])[1] == ("Mod tasks", "2"), "the band counts tasks"
+    assert _rows(out["open"]) == ["Memory", "SEVER", "SEVER · Banter", "SEVER · Stories"] and out["open"].count('class="qs-kid"') == 2
+    for k in ("search", "az", "inuse"):
+        assert "all 2 tasks" not in out[k] and "SEVER · Banter" in out[k], k
+    assert len(out["sent"]) == 1 and out["sent"][0]["tasks"] == ["sever_banter", "sever_stories"], "one request, so one Undo step"
+
+
+@needs_node
+def test_a_family_whose_tasks_differ_is_separate_rows_and_changing_one_keeps_them_on_screen():
+    assert _rows(card(data(_sever("other")))) == ["Memory", "SEVER · Banter", "SEVER · Stories"]
+    locked = _sever()
+    locked[1]["setInRouting"] = True
+    assert "all 2 tasks" not in card(data(locked))
+    out = node(script("""
+const same = JSON.parse(JSON.stringify(qs.d)); same.tasks[2].first = same.tasks[1].first;
+global.fetch = async () => ({ ok: true, status: 200, json: async () => same });
+(async () => { qsCard({}); await qsCommit('sever_stories', 'DeepSeek', 'm', false); console.log(JSON.stringify(qsCard({}))); process.exit(0); })();""", data(_sever("other"))))
+    assert _rows(out) == ["Memory", "SEVER", "SEVER · Banter", "SEVER · Stories"], "they match again, and nothing jumps shut"
 
 
 @needs_node
 def test_set_several_lists_skyrimnets_tasks_then_the_add_on_tasks_each_a_to_z():
-    ts = [entry("memory", "Memory", ai("m")), entry("sever_banter", "sever_banter", ai("m"), addon=True), entry("combat", "Combat", ai("m")), entry("bioforge", "bioforge", ai("m"), addon=True)]
+    ts = [entry("memory", "Memory", ai("m")), _mod("sever_banter", "SEVER · Banter"), entry("combat", "Combat", ai("m")), _mod("bioforge", "Bioforge")]
     h = node(script("qsSeveralToggle(); console.log(JSON.stringify(qsCard({})));", data(ts)))
     p = h[h.index('class="qs-several"'):]
     assert ">Select all</a> <span class=\"qs-sdot\">·</span> <a" in p and ">Clear</a>" in p and 'type="checkbox" onchange="qsTickAll' not in p, "Select all · Clear on the step line, not a box"
-    assert p.index(">SkyrimNet’s tasks<") < p.index(">Combat<") < p.index(">Memory<") < p.index(">Add-on tasks (2)<") < p.index(">bioforge<") < p.index(">sever_banter<")
-    assert '<div class="qs-grid qs-mono">' in p
+    assert p.index(">SkyrimNet’s tasks<") < p.index(">Combat<") < p.index(">Memory<") < p.index(">Add-on tasks (2)<") < p.index(">Bioforge<") < p.index(">SEVER · Banter<")
+    assert '<label title="sever_banter">' in p, "the real name is the hover"
+    assert h.index('class="qs-hbar"') < h.index('class="qs-several"') < h.index('<div class="qs-tn">'), "it opens right under the first heading"
+    assert 'class="ghost on" aria-pressed="true" onclick="qsSeveralToggle()">Set several at once' in h and 'onclick="qsSeveralToggle()">Cancel</button>' in h
 
 
 def _routes(n):
@@ -225,29 +291,20 @@ def _routes(n):
 
 
 @needs_node
-def test_custom_routes_are_one_closed_row_that_opens_to_read_only_rows():
+def test_custom_routes_have_their_own_band_of_read_only_rows():
     out = node(script("""
 global.shown = []; global.showMainTab = t => shown.push(t); global.fmOpenTask = k => shown.push(k);
 const r = {};
-r.closed = qsCard({}); qsCustomToggle(); r.open = qsCard({}); qsCustomToggle();
+r.all = qsCard({});
 qsTQSet('guard'); r.search = qsCard({}); qsTQSet('zzz'); r.none = qsCard({}); qsTQSet('');
 qsEditCustom('custom.00000001'); r.shown = shown;
 console.log(JSON.stringify(r));""", data(many(6), customRoutes=_routes(4))))
-    c = out["closed"]
-    row = c[c.index('class="qs-crow"'):c.index("</tr>", c.index('class="qs-crow"'))]
-    assert 'aria-expanded="false"' in row and "<b>Custom routes</b></button><span class=\"qs-count\">4</span>" in row and '<span class="qs-static">Set in Routing</span>' in row
-    assert "companion, guards, merchants and 1 more" in row and ">Edit in Routing</button>" in row and "custom.00000000" in row
-    assert c.index('class="qs-crow"') > c.rindex('<div class="qs-tn"><b>Task') and c.index('class="qs-crow"') < c.index(">Decisions<"), "after SkyrimNet's tasks"
-    assert "qs-csub" not in c and _pill(c) == "5 of 7", "closed by default; one row in the count"
-    for gone in ("qs-sel", "qsMulti(", "Switch back"):
-        assert gone not in row
-    o = out["open"]
-    subs = re.findall(r'<tr class="qs-csub">(.*?)</tr>', o)
-    assert len(subs) == 4 and 'aria-expanded="true"' in o
-    assert "claude-sonnet-5-5 and 1 more" in subs[0] and "No models yet" in subs[2] and all(">Edit</button>" in s and "qs-sel" not in s for s in subs), "read-only, each with its own Edit"
-    assert "qsEditCustom('custom.00000001')" in subs[1]
-    s = out["search"]
-    assert re.findall(r'<tr class="qs-csub"><td class="ov-wrap"><div class="qs-plain" title="([^"]+)"', s) == ["guards"], "a search opens the row and shows the matches"
-    assert "qs-crow" not in out["none"]
-    assert out["shown"] == ["routing", "custom.00000001"], "Edit opens that route in Routing"
-    assert "qs-crow" not in card(data(many(6))) and "qs-crow" not in card(data(many(6), customRoutes=[])), "no row when there are none"
+    a = out["all"]
+    assert HEADS.findall(a)[1] == ("Custom routes", "4") and a.index(">Custom routes<") < a.index(">Decisions<")
+    rows = re.findall(r'<tr class="qs-crow">(.*?)</tr>', a)
+    assert len(rows) == 4 and "claude-sonnet-5-5 and 1 more" in rows[0] and "No models yet" in rows[2]
+    assert all(">Edit in Routing</button>" in x and '<span class="qs-static">Set in Routing</span>' in x and "qs-sel" not in x for x in rows)
+    assert re.findall(r'<tr class="qs-crow"><td class="ov-wrap"><div class="qs-tn"><b>([^<]+)</b>', out["search"]) == ["guards"]
+    assert "qs-crow" not in out["none"] and "No matching tasks" in out["none"]
+    assert out["shown"] == ["routing", "custom.00000001"], "Edit in Routing opens that route"
+    assert "qs-crow" not in card(data(many(6))) and "qs-crow" not in card(data(many(6), customRoutes=[]))

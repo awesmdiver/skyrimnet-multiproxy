@@ -78,7 +78,7 @@ function smuBlock() {                        // the first thing on Get started's
   return '<div class="gs-start"><h3>' + esc(SMU_WORDS.title) + '</h3><p class="gs-hint">' + esc(SMU_WORDS.sub) + ' <span class="hp-how"><a onclick="openHelp(\'set-me-up\')">Help</a></span></p>' +
     '<div class="gs-row"><button class="primary" onclick="smuOpen()">' + esc(SMU_WORDS.button) + '</button><button class="gs-link" onclick="smuPickMyself()">' + esc(SMU_WORDS.pickMyself) + '</button></div></div>';
 }
-function smuPickMyself() { smuStopTimer(); smu.open = false; if (typeof gsRestorePanel === 'function') gsRestorePanel(); showMainTab('local'); }
+function smuPickMyself() { smuStopTimer(); smu.open = false; if (typeof gsRestorePanel === 'function') gsRestorePanel(); showMainTab('local'); if (typeof ldShow === 'function') ldShow('get'); }
 function smuStopTimer() { if (smu.timer) { clearInterval(smu.timer); smu.timer = null; } }
 
 async function smuOpen() {
@@ -260,7 +260,7 @@ async function smuCloudOnly() {                      // the player pressed the b
 }
 function smuGoTab(t) { smuStopTimer(); smu.open = false; showMainTab(t); }
 function smuGoAddPc() { smuGoTab('other'); if (typeof opAddNew === 'function') { try { opAddNew(); } catch (e) {} } }
-async function smuUnskip() { try { await smuApi('/config/local-models/skip', { skip: false }); } catch (e) { smu.err = e.message; } smuStopTimer(); smu.open = false; showMainTab('local'); if (typeof lmRefresh === 'function') lmRefresh(); }
+async function smuUnskip() { try { await smuApi('/config/local-models/skip', { skip: false }); } catch (e) { smu.err = e.message; } smuStopTimer(); smu.open = false; showMainTab('local'); if (typeof ldShow === 'function') ldShow('get'); if (typeof lmRefresh === 'function') lmRefresh(); }
 function smuTurnOn() { smuStopTimer(); smu.open = false; if (typeof openSettings === 'function') openSettings('folders'); }
 function smuDraw() {
   const root = document.getElementById('gsCard');

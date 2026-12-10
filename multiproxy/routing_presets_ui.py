@@ -1,9 +1,9 @@
 """The **Routing preset** bar and its pop-ups (Routing 5.0 step 6), built to design/mockup-routing-5-0.html with the rules of design/routing-5-0-spec.md section 9: the preset
-list, "<name>, changed" with Update this preset, Save as new preset, Manage presets (Use, Copy, Rename, Delete), and what is asked before a preset is used while a model is
-missing. It sits beside Flow map | Advanced, so it is on every Routing page. No preset editor.
+list, "<name>, changed" with Update this preset, Save as new preset, Undo, Manage presets (Use, Copy, Rename, Delete, and Switch all back to Quick Switch), and what is
+asked before a preset is used while a model is missing. It sits beside Flow map | Advanced and shows on the Flow map and Task settings. No preset editor.
 
 The bar is drawn from `routingPresets` in the map's read (and from each preset call's answer). Calls: `POST /config/routing/presets/{save|update|rename|copy|delete|check|use}`
-(routing_presets.py); the Undo of a used preset is the Routing pages' own (`/config/routing/undo`). Save, Update and Use ask about unsaved changes first (fmAsk).
+(routing_presets.py; check and use with `undo: true` are the bar's own Undo); the Undo of a used preset is the Routing pages' own (`/config/routing/undo`). Save, Update and Use ask about unsaved changes first (fmAsk).
 The list is the task drop-down's own pattern (fm-pick classes): a browser's own drop-down would use a preset on every arrow key press. Pop-ups are drawn in #fmModal and keep
 one size whatever they say. Plain strings, spliced into the page; classes are `rps-*`. Every server string goes through esc(); a row says which preset it is by its place in
 the list. Uses esc, lmPost, and routing_map_ui's fm / fmSet / fmAsk / fmRender / fmTake / fmLoad / fmDirty / fmNames / fmStepUndo / fmModalClose.
@@ -21,7 +21,7 @@ CSS = r"""
   .rps-bar .fm-pickbtn { min-width:170px; max-width:min(18rem, 70vw) }
   .rps-bar .fm-pickbtn:disabled { cursor:default; opacity:0.6 }
   .rps-bar .fm-pop { left:auto; right:0 }
-  .rps-bar > button.ghost:disabled { opacity:0.45; cursor:default; background:transparent; color:var(--muted); border-color:var(--line) }
+  .rps-all { margin-right:auto }
   #rpsUnder .lm-warn { margin:0 0 12px; overflow-wrap:anywhere }
   /* the pop-ups: their size never changes with their text */
   .rps-pop { height:min(460px, 85vh); box-sizing:border-box; max-width:100% }
@@ -47,6 +47,7 @@ JS = r"""// ---------------- Routing presets (routing_presets_ui.py) -----------
 const RPS_LAB = 'Routing preset', RPS_NONE = 'No preset', RPS_NONE_SAVED = 'No presets yet', RPS_SEARCH = 'Search presets…', RPS_NO_MATCH = 'No matching presets';
 const RPS_IN_USE = 'in use', RPS_IN_USE_CHANGED = 'in use, changed';
 const RPS_UPDATE = 'Update this preset', RPS_SAVE_AS = 'Save as new preset', RPS_MANAGE = 'Manage presets';
+const RPS_REVERT = 'Undo', RPS_REVERT_TIP = 'Restores saved preset';
 const RPS_NOTHING_TIP = 'Set a task in Routing first. A preset saves the tasks that are Set in Routing.';
 const RPS_SAVE_WHAT = 'Saves every task Set in Routing: its models, rule, slow limit and task settings.', RPS_RENAME_TITLE = 'Rename preset';
 const RPS_NAME = 'Name this preset', RPS_SAVE = 'Save', RPS_CANCEL = 'Cancel', RPS_REPLACE = 'Replace it', RPS_ANOTHER = 'Choose another name';
@@ -58,6 +59,7 @@ const RPS_MISSING_TEXT = 'Some models unavailable · These models aren\'t availa
 const RPS_NOTHING = 'No models available · Nothing in this preset can be used right now, so nothing would change.';
 const RPS_USE_REST = 'Use the rest';
 const RPS_DONE = (name, tasks) => 'The preset “' + name + '” changed ' + fmNames(tasks) + '.';
+const RPS_BACK_DONE = (name, tasks) => 'Preset “' + name + '” restored: ' + fmNames(tasks) + ' changed.';
 const RPS_FAILED = "Action failed · That didn't work. Check that MultiProxy is still running.";
 
 let rps = { open: false, q: '', at: -1, shown: [], panel: null, msg: '', busy: false };
@@ -73,17 +75,27 @@ function rpsBarHtml(d) {
     '<div class="fm-pop" id="rpsPop" hidden><input type="text" id="rpsSearch" data-fk="rpsearch" role="combobox" aria-expanded="true" aria-controls="rpsList" aria-autocomplete="list" aria-label="' + esc(RPS_SEARCH) + '" placeholder="' + esc(RPS_SEARCH) + '" autocomplete="off" oninput="rpsSearchInput(this.value)" onkeydown="rpsKey(event)"><div class="fm-list" id="rpsList" role="listbox" aria-label="' + esc(RPS_LAB) + '"></div></div></span>' +
     (cur && cur.changed && d.canSave ? '<button type="button" class="ghost" data-fk="rpupdate" onclick="rpsUpdate()">' + esc(RPS_UPDATE) + '</button>' : '') +
     '<button type="button" class="ghost" data-fk="rpsave" onclick="rpsSaveAsk()"' + tip + '>' + esc(RPS_SAVE_AS) + '</button>' +
+    (cur && cur.changed ? '<button type="button" class="ghost" data-fk="rprevert" title="' + esc(RPS_REVERT_TIP) + '" onclick="rpsRevert()"' + (fmDirty() || fm.saving || rps.busy ? ' disabled' : '') + '>' + esc(RPS_REVERT) + '</button>' : '') +
     '<button type="button" class="ghost" data-fk="rpmanage" onclick="rpsManage()">' + esc(RPS_MANAGE) + '</button>';
 }
-// Under the bar, on every Routing page: why something with a preset didn't work, and what the last preset changed, with its Undo.
+// Under the bar: why something with a preset didn't work, and what the last preset (or the bar's Undo) changed, with its Undo. Switch all back is pressed in Manage presets,
+// so away from the map (whose own line says it) it is said here.
 function rpsUnderHtml() {
   const step = fm.data && fm.data.undo;
   let h = '';
   if (rps.msg) h += mpWarn(rps.msg, { cls: 'lm-warn', attrs: 'role="alert"' });
-  if (step && step.kind === 'preset') h += '<div class="fm-under" role="status"><span>' + esc(RPS_DONE(step.preset, step.names)) + '</span><button type="button" class="ghost" data-fk="rpundo" onclick="rpsUndo()"' + (fmDirty() || fm.saving || rps.busy ? ' disabled' : '') + '>' + esc(FM_UNDO) + '</button></div>';
+  const line = (words, fn) => '<div class="fm-under" role="status"><span>' + esc(words) + '</span><button type="button" class="ghost" data-fk="rpundo" onclick="' + fn + '()"' + (fmDirty() || fm.saving || rps.busy ? ' disabled' : '') + '>' + esc(FM_UNDO) + '</button></div>';
+  if (step && step.kind === 'preset') h += line((step.back ? RPS_BACK_DONE : RPS_DONE)(step.preset, step.names), 'rpsUndo');
+  else if (step && step.kind === 'switch-all' && fm.view === 'advanced') h += line(FM_DONE[step.kind](step.names), 'rpsStepUndo');
   return h;
 }
+function rpsPlace() {          // the bar is for what a preset holds: not on Busy and failing or Live activity (it keeps its space, so the tabs under it stay put)
+  const off = (fm.view === 'advanced' && fm.sub !== 'tasks') || (typeof vbOn === 'function' && vbOn()), bar = document.getElementById('rpsBar'), under = document.getElementById('rpsUnder');          // (presets don't hold the voice)
+  if (bar && bar.style) bar.style.visibility = off ? 'hidden' : '';
+  if (under && under.style) under.style.display = off ? 'none' : '';
+}
 function rpsDraw() {          // called from fmRender: only what changed is rewritten
+  rpsPlace();
   const d = rpsData();
   if (!d) return;
   if (fmSet('rpsBar', rpsBarHtml(d)) && rps.open) rpsShowList();
@@ -162,11 +174,11 @@ function rpsPick(i) {
 
 // ---- using a preset: unsaved changes are asked about, then it is checked, and a missing model is named before anything changes ----
 function rpsUseAsk(id) { rpsClose(); rps.msg = ''; return new Promise(done => { fmAsk(() => done(rpsCheck(id))); }); }
-async function rpsCheck(id) {
+async function rpsCheck(id, undo) {
   if (rps.busy) return;
   rps.busy = true; rpsRedraw();
   let c = null;
-  try { c = await lmPost('/config/routing/presets/check', { id: id }); }
+  try { c = await lmPost('/config/routing/presets/check', undo ? { id: id, undo: true } : { id: id }); }
   catch (e) { rps.msg = e.status ? e.message : RPS_FAILED; }
   rps.busy = false;
   if (!c) { await fmLoad(true); rpsRedraw(); return; }
@@ -208,7 +220,7 @@ async function rpsApply(c, rest) {
   fmRender();
   let again = false;
   try {
-    fmTake(await lmPost('/config/routing/presets/use', { id: c.id, version: c.version, rest: !!rest }));
+    fmTake(await lmPost('/config/routing/presets/use', Object.assign({ id: c.id, version: c.version, rest: !!rest }, c.undo ? { undo: true } : {})));
     fm.turn = (fm.turn || 0) + 1; fm.loading = false;          // a read that was on its way is older than this answer
     if (typeof faForget === 'function' && !fm.draft) faForget();
   } catch (e) {
@@ -219,7 +231,7 @@ async function rpsApply(c, rest) {
   await fmLoad(true);
   fmRender();
   rpsFocus('rppick');
-  if (again) return rpsCheck(c.id);
+  if (again) return rpsCheck(c.id, c.undo);
 }
 function rpsCancel() { rps.panel = null; fmModalClose(); rpsFocus('rppick'); }
 async function rpsUndo() {
@@ -232,6 +244,19 @@ async function rpsUndo() {
   fm.saving = false;
   await fmLoad(true);
   fmRender();
+}
+
+// The bar's Undo: the same check and use as a preset, with what was kept when this one was saved, updated or used.
+function rpsRevert() {
+  const d = rpsData(), cur = d && d.current;
+  if (!cur || !cur.changed || fmDirty() || fm.saving || rps.busy) return;
+  rps.msg = '';
+  return rpsCheck(cur.id, true);
+}
+async function rpsStepUndo() {          // Undo of Switch all back, pressed on Task settings
+  await fmStepUndo();
+  if (typeof faForget === 'function' && !fm.draft) faForget();
+  await fmLoad(true);
 }
 
 // ---- save as, update ----
@@ -308,13 +333,13 @@ function rpsNameDone(renamed) {
 }
 function rpsNameCancel() { if (rps.panel && rps.panel.kind === 'name') rpsNameDone(rps.panel.id); }
 
-// ---- Manage presets: Use, Copy, Rename, Delete ----
+// ---- Manage presets: Use, Copy, Rename, Delete, and Switch all back to Quick Switch ----
 function rpsManage() {
   rpsListClose();
   rps.msg = '';
   rps.panel = { kind: 'manage', confirm: null, error: '' };
   rpsShowModal('<div class="vc-dialog rps-pop rps-manage" role="dialog" aria-modal="true" aria-labelledby="rpsTitle" tabindex="-1"><h3 id="rpsTitle">' + esc(RPS_YOURS) + '</h3><div class="rps-list" id="rpsRows"></div><div class="rps-say" id="rpsSay" role="alert"></div>' +
-    '<div class="vc-ft"><button type="button" class="ghost" id="rpsCancel" onclick="rpsManageClose()">' + esc(RPS_CLOSE) + '</button></div></div>', 'rpsCancel');
+    '<div class="vc-ft"><span class="rps-all" id="rpsAll"></span><button type="button" class="ghost" id="rpsCancel" onclick="rpsManageClose()">' + esc(RPS_CLOSE) + '</button></div></div>', 'rpsCancel');
   rpsManageDraw();
   rpsRedraw();
 }
@@ -336,10 +361,18 @@ function rpsRowsHtml() {
 function rpsManageDraw() {
   if (!rps.panel || rps.panel.kind !== 'manage') return;
   fmSet('rpsRows', rpsRowsHtml());
+  fmSet('rpsAll', fmLocked().length ? '<button type="button" class="ghost" data-fk="all" title="' + esc(FM_SWITCH_ALL_TIP) + '" onclick="rpsSwitchAll()"' + (fmDirty() || fm.saving ? ' disabled' : '') + '>' + esc(FM_SWITCH_ALL) + '</button>' : '');
   const say = document.getElementById('rpsSay');
   if (say) say.innerHTML = rps.panel.error ? mpWarn(rps.panel.error, { tag: 'span', cls: 'lm-warn' }) : '';
 }
 function rpsManageClose() { rps.panel = null; fmModalClose(); rpsFocus('rpmanage'); }
+async function rpsSwitchAll() {          // the pop-up closes first, then the map's own question
+  if (!fmLocked().length || fmDirty() || fm.saving || rps.busy) return;
+  rpsManageClose();
+  await fmSwitchAll();
+  if (typeof faForget === 'function' && !fm.draft) faForget();
+  await fmLoad(true);
+}
 function rpsRow(i) { return rps.panel && rps.panel.kind === 'manage' ? (rps.rows || [])[i] : null; }
 function rpsFocusRow(key) { const box = document.getElementById('rpsRows'), el = box && box.querySelector ? box.querySelector('[data-fk="' + key + '"]') : null; if (el && el.focus) el.focus(); }
 function rpsRowUse(i) { const x = rpsRow(i); if (x) return rpsUseAsk(x.id); }

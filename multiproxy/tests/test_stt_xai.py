@@ -356,12 +356,10 @@ def test_the_speech_to_text_help_page_is_under_voice_after_higgs_and_the_card_ha
     assert next(t for t in topics if t["id"] == "speech-to-text")["group"] == "Voice"
 
 
-def test_the_xai_tile_is_like_the_inworld_tile_only_the_key_icon_with_its_words_as_hover_and_the_inworld_card_has_the_card_parts():
+def test_the_xai_tile_is_like_the_inworld_tile_only_the_key_icon_with_its_words_as_hover():
     js = voice_ui.VOICE_JS
     assert "tile('xai', 'With xAI', !s.hasKey, '', s.hasKey ? '' : keyOnly('xai', 'xAI key needed · Needs your xAI key.'))" in js
     assert "'Needs your xAI key. ' +" not in js, "no visible sentence beside the icon"
-    card = js[js.index("function vcInworldCard"):js.index("async function vcIwSet")]
-    assert 'class="card vc-c" id="vcInworldCard"' in card and '<h3 class="vc-ct">Inworld voice</h3>' in card and 'class="vc-ch"' in card and 'class="vc-bd"' in card and "<h2" not in card
 
 
 def _iw_run(body):
@@ -382,17 +380,13 @@ def _iw_run(body):
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-def test_the_inworld_voice_choice_asks_once_cancel_keeps_the_choice_and_an_accepted_one_never_asks_again():
-    first = _iw_run("vcOv = { inworld: { on: false, confirmed: false, hasKey: true } }; vcModalDraw = () => {}; vcRender = () => {}; await vcIwSet(true); console.log(JSON.stringify({ modal: vcModal, posts: posts }));")
-    assert first == {"modal": {"type": "iw"}, "posts": []}, "the first time it asks and sends nothing"
-    sure = _iw_run("vcOv = { inworld: { on: false, confirmed: false, hasKey: true } }; vcLoad = async () => {}; vcCloseModal = () => {}; await vcIwConfirm(); console.log(JSON.stringify({ posts: posts }));")
-    assert sure == {"posts": [["/config/voice/inworld", {"on": True, "confirm": True}]]}
-    again = _iw_run("vcOv = { inworld: { on: false, confirmed: true, hasKey: true } }; vcLoad = async () => {}; await vcIwSet(true); console.log(JSON.stringify({ modal: vcModal || null, posts: posts }));")
-    assert again["modal"] is None and again["posts"] == [["/config/voice/inworld", {"on": True, "confirm": True}]]
-    off = _iw_run("vcOv = { inworld: { on: true, confirmed: true, hasKey: true } }; vcLoad = async () => {}; await vcIwSet(false); console.log(JSON.stringify({ posts: posts }));")
-    assert off == {"posts": [["/config/voice/inworld", {"on": False}]]}
+def test_the_inworld_question_carries_on_with_whoever_asked_and_cancel_changes_nothing():
+    yes = _iw_run("vcCloseModal = () => {}; let went = 0; vcModal = { type: 'iw', then: () => went++ }; vcIwConfirm(); console.log(JSON.stringify({ went: went, posts: posts }));")
+    assert yes == {"went": 1, "posts": []}
+    no = _iw_run("vcCloseModal = () => {}; let went = 0; vcModal = { type: 'iw', then: () => went++ }; vcIwCancel(); console.log(JSON.stringify({ went: went, posts: posts }));")
+    assert no == {"went": 0, "posts": []}
     words = voice_ui.VOICE_JS
-    assert ("Send your NPCs" + chr(92) + "' lines to Inworld?") in words and ("will be sent to Inworld. Inworld" + chr(92) + "'s terms apply. Continue?") in words and 'onclick="vcIwConfirm()">Continue' in words
+    assert "<h3>Allow Inworld to generate NPC voices?</h3>" in words and "some before a line is needed, along with any line Inworld speaks." in words and 'onclick="vcIwConfirm()">Continue' in words
 
 
 # --- what the game really sends (2026-12-01: in the game the audio was not in a part named `file`, and the request came to `/`) ---

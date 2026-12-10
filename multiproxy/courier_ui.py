@@ -437,7 +437,7 @@ class Tray:
     def model(self) -> list[dict]:
         ok, name = self.courier.connected()
         d = self.settings.data
-        return menu_model(ok, name, self.settings.code, bool(d.get("keep_awake")), bool(d.get("start_with_windows")),
+        return menu_model(ok, name, self.settings.code, bool(d.get("keep_awake")), self.courier.start_with_windows_now(),
                           bool(self.courier.startup and self.courier.startup.supported), self.settings.paired_name(), self.courier.pairing_trouble())
 
     def _menu(self):
@@ -452,6 +452,8 @@ class Tray:
         return pystray.Menu(*entries)
 
     def _checked(self, key: str) -> bool:
+        if key == "start_with_windows":
+            return self.courier.start_with_windows_now()
         return bool(self.settings.data.get(key))
 
     def _action(self, key: str):
@@ -471,9 +473,12 @@ class Tray:
         self._poke()
 
     def do_start_with_windows(self) -> None:
-        on = not self.settings.data.get("start_with_windows")
-        if self.courier.startup and self.courier.startup.set(on):
-            self.settings.set(start_with_windows=on)
+        on = not self.courier.start_with_windows_now()
+        if self.courier.startup:
+            was = bool(self.settings.data.get("start_with_windows"))
+            self.settings.set(start_with_windows=on)          # saved first: a report being built meanwhile must not turn a switched-off entry back on
+            if not self.courier.startup.set(on, clear_windows_off=True):
+                self.settings.set(start_with_windows=was)
         self._poke()
 
     def do_show_code(self) -> None:
@@ -521,7 +526,7 @@ class Tray:
             return
         ok, name = self.courier.connected()
         trouble = self.courier.pairing_trouble()
-        key = (ok, name, self.settings.code, self.settings.paired_name(), trouble and trouble["address"], bool(self.settings.data.get("keep_awake")), bool(self.settings.data.get("start_with_windows")))
+        key = (ok, name, self.settings.code, self.settings.paired_name(), trouble and trouble["address"], bool(self.settings.data.get("keep_awake")), self.courier.start_with_windows_now())
         if key != self._last:
             self._last = key
             self.icon.icon = make_icon(ok)

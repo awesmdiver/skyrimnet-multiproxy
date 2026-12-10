@@ -143,6 +143,34 @@ def test_the_settings_files_start_with_windows_choice_wins_over_the_note(pc, tmp
     assert (a["startWithWindows"], a["startWithWindowsSource"]) == ("0", "settings")
 
 
+@pytest.mark.parametrize("saved,entry,note,want", [
+    (True, False, "0", ("1", "settings")),          # saved on wins over an older untick
+    (False, False, "1", ("0", "settings")),         # turned off in Settings since the last install
+    (False, True, "1", ("1", "note")),              # an older install ticked the box without saving it
+])
+def test_multiproxys_saved_start_with_windows_choice(pc, tmp_path, saved, entry, note, want):
+    sett = tmp_path / "sett"
+    sett.mkdir()
+    (sett / "config.json").write_text(json.dumps({"start_with_windows": saved}), encoding="utf-8")
+    pc.run("write", app="multiproxy", Install=str(tmp_path), Settings=str(sett), Models="", StartWithWindows=note, StartMenu="1")
+    if entry:          # (after the note: writing it starts that scratch key afresh)
+        pc.set_run("SkyrimNet MultiProxy", '"C:\\x\\SkyrimNet MultiProxy.exe"')
+    a = pc.run("discover", app="multiproxy")
+    assert (a["startWithWindows"], a["startWithWindowsSource"]) == want
+
+
+def test_the_installer_saves_its_start_with_windows_tick(tmp_path):
+    import installer_helper
+    cfg = tmp_path / "sett" / "config.json"
+    (tmp_path / "prog").mkdir()
+    for word, saved in (("on", True), ("off", False)):
+        assert installer_helper.main(["seed-multiproxy", "--program-dir", str(tmp_path / "prog"), "--settings-dir", str(cfg.parent), "--start-with-windows", word]) == 0
+        assert json.loads(cfg.read_text(encoding="utf-8"))["start_with_windows"] is saved
+    installer_helper.seed_multiproxy(str(tmp_path / "prog"), str(cfg.parent))
+    assert json.loads(cfg.read_text(encoding="utf-8"))["start_with_windows"] is False, "no tick given: the saved choice stays"
+    assert "--start-with-windows on" in (ROOT / "installer" / "multiproxy.iss").read_text(encoding="utf-8")
+
+
 def test_a_note_models_folder_is_used_when_the_settings_file_has_none(pc, tmp_path):
     sett = courier_folder(tmp_path)
     (tmp_path / "m").mkdir()

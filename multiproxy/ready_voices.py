@@ -14,8 +14,15 @@ Director: "I'm at this place in Skyrim and these 25 NPCs are around me, so outsi
     not known is "Voice not heard yet" with Make voice (the Fix this voice window, fix_voice.py) and Pin; someone with a voice or recording the player set in SkyrimNet is
     "Your SkyrimNet voice", never replaced and never offered Make voice. That is Fix this voice's own check (npc_voice_swap.check_eligibility, through `owner_fn`), asked
     once per character (by SkyrimNet's uuid) and kept (`_owners`), at most CHECKS_PER_POLL a look, nearest first; "SkyrimNet did not answer" is not kept, so it is asked again.
-  * Getting ready: one voice at a time with the engine's own way (voice_service.ClipPreparer: one thrown-away word), pinned first, then the nearest, never more than the
-    engine keeps prepared (`slots`, read from the running voice: Breeze 128, Qwen3-TTS 4), and never while a line is waiting or being made (speech always comes first).
+  * Getting ready: one voice at a time with the engine's own way (voice_service.ClipPreparer: one thrown-away word), never more than the engine keeps prepared (`slots`,
+    read from the running voice), and never while a line is waiting or being made (speech always comes first).
+  * Pinned voices come before everyone else (2026-12-09, director): the player's own voice, then every pinned voice, then the characters around. While a pinned voice that
+    fits is not ready, nothing unpinned is prepared (here, by the clip preparer, by the engine after a start, or for a new NPC voice) and no place is held back. Pinned voices
+    wait for talk, a fight, the line queue and a card short of memory, not for a card that is only busy. When every place is taken and a pinned voice is the engine's oldest (the next to go), it is
+    spoken again (cheap: it is still prepared), so a line from someone unpinned pushes out someone unpinned. One that was pushed out anyway is prepared again at the next quiet moment.
+  * As the game loads (`game_started`, `save_loaded`): the player's own voice first, then followers and pins, then the people who were around at the last look before the
+    game closed (kept per playthrough), without waiting for SkyrimNet's dashboard. Once "Around you" sees anyone it takes over. The player's own voice does not wait for a
+    quiet card or for the player to stop typing, talking or fighting; a real line still goes first. One log line says how long it took. Nothing of this with the switch Off.
   * On disk: each voice made ready has its clip, in the exact form the engine takes, and its words saved in `ready-voices/` (at most COPIES_KEEP; the oldest go first), so the
     next time it is made ready nothing is read, converted or worked out again. The engine's own prepared form cannot be saved (it has no call for that): that part, about a
     second, is done each time.
@@ -28,6 +35,8 @@ import asyncio
 import hashlib
 import json
 import os
+import re
+import shutil
 import threading
 import time
 from typing import Callable, Optional
@@ -42,8 +51,11 @@ MIN_METERS, MAX_METERS = 1, 1000
 POLL_SECONDS = 15.0              # how often "who is around" is asked while the game may be running
 TICK_SECONDS = 1.0               # how often the next voice to get ready is looked for
 RETRY_SECONDS = 60.0             # a voice that could not be made ready is tried again after this long
+GIVE_UP_AFTER = 3                # a pinned voice that failed this many times in a row no longer holds everyone else back (it is still tried)
 COPIES_KEEP = 500                # prepared copies kept on disk (hundreds are fine: each is one short clip)
 CFG_KEY = "ready_voices"
+START_GIVE_UP_SECONDS = 600.0    # the game-start readying is summed up after this long even if some voices still wait
+PLAYER_VOICE = re.compile(r"^player(_[a-z]{2,3}([_-][a-z0-9]{2,8})?)?$")          # SkyrimNet's name for the player's own voice: player_en_us
 NARRATOR = "Narrator"
 SHOWN_FIRST = 4                  # rows of Around you before "Show all N"
 CHECKS_PER_POLL = 8              # characters whose SkyrimNet voice is checked in one look (each check is three small reads; the answers are kept)
@@ -156,6 +168,33 @@ class PreparedCopies:
         except (OSError, ValueError):
             return False
 
+    def delete(self, key: str) -> None:
+        try:
+            with self._lock:
+                for path in self._paths(key):
+                    if os.path.exists(path):
+                        os.remove(path)
+        except (OSError, ValueError):
+            pass
+
+    def set_aside(self, folder: str) -> int:
+        """SkyrimNet's voice blocklist changed: every copy is moved to `folder` (where replaced clips go), so none can put an old clip back."""
+        moved = 0
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        with self._lock:
+            for key in self.keys():
+                for path in self._paths(key):
+                    if not os.path.isfile(path):
+                        continue
+                    os.makedirs(folder, exist_ok=True)
+                    stem, suffix = os.path.splitext(os.path.basename(path))
+                    dest, n = os.path.join(folder, f"{stem}.ready-{stamp}{suffix}"), 1
+                    while os.path.exists(dest):
+                        dest, n = os.path.join(folder, f"{stem}.ready-{stamp}-{n}{suffix}"), n + 1
+                    shutil.move(path, dest)
+                    moved += suffix == ".wav"
+        return moved
+
     def load(self, key: str) -> Optional[tuple]:
         """(clip, words) when a copy is saved and whole; None otherwise."""
         try:
@@ -176,6 +215,13 @@ class PreparedCopies:
             return os.path.isfile(wav) and os.path.isfile(meta)
         except ValueError:
             return False
+
+    def keys(self) -> list:
+        """The voices with a copy saved."""
+        try:
+            return [n[:-5] for n in os.listdir(self.folder_fn()) if n.endswith(".json")]
+        except OSError:
+            return []
 
     def count(self) -> int:
         try:
@@ -207,8 +253,10 @@ class ReadyVoices:
 
     def __init__(self, store, side, load_cfg: Callable[[], dict], save_cfg: Callable[[dict], None], dashboard_fn: Callable[[], object],
                  game_fn: Callable[[], str] = lambda: "unknown", log: Callable[[str], None] = lambda m: None, clock: Callable[[], float] = time.monotonic,
-                 owner_fn: Optional[Callable] = None):
-        """`owner_fn(dash, npc)` is Fix this voice's custom-voice check (fix_voice.FixVoice.owner): {"kind": OWNER_*, "voice"} or None when it could not be told."""
+                 owner_fn: Optional[Callable] = None, gate=None):
+        """`gate` is background_gate.BackgroundGate (default: the voice side's own): voices are readied only while it says the card is quiet. `owner_fn(dash, npc)` is Fix this voice's custom-voice check (fix_voice.FixVoice.owner): {"kind": OWNER_*, "voice"} or None when it could not be told."""
+        self.gate = gate if gate is not None else getattr(side, "gate", None)
+        self.hold_fn: Callable[[], Optional[str]] = lambda: None          # the game says it is talking or fighting (quiet_moment.game_reason): rows just wait
         self.store, self.side, self.load_cfg, self.save_cfg = store, side, load_cfg, save_cfg
         self.dashboard_fn, self.game_fn, self.log, self.clock, self.owner_fn = dashboard_fn, game_fn, log, clock, owner_fn
         self.around: list = []            # [{"name", "uuid", "voice", "distance", "owner"}] from the last good answer: everyone
@@ -217,11 +265,16 @@ class ReadyVoices:
         self._owners: dict = {}           # uuid -> what the custom-voice check said (kept: asked once per character)
         self.getting: Optional[str] = None
         self._failed: dict = {}           # voice -> when it last could not be made ready
+        self._fails: dict = {}            # voice -> how many times in a row it could not
         self._last_poll = -1e9
         self._poke = False
         self._place = None
         self._task = None
         self._told: set = set()           # log lines said once (never names)
+        self._start_of: Optional[str] = None      # the playthrough the game was started or loaded with (None: not heard since MultiProxy started, or the game closed)
+        self._starting: Optional[dict] = None     # the game-start readying until it is summed up: {"at", "keys", "player_at"}
+        self._seen_anyone = False                 # "Around you" has seen someone since that start: it takes over from the remembered list
+        self._poll_task = None
 
     # ---- settings ----
     def settings(self) -> dict:
@@ -240,7 +293,7 @@ class ReadyVoices:
         self._save(s)
         self._poke = True
         if mode == "off":
-            self.around = []
+            self.around, self._starting = [], None
         return True
 
     def set_ranges(self, raw) -> str:
@@ -261,6 +314,36 @@ class ReadyVoices:
     def place_changed(self) -> None:
         """The Skyrim mod sent a new place: ask who is around soon (the next tick)."""
         self._poke = True
+
+    def game_started(self) -> None:
+        """The Skyrim mod says the game started: get the player's voice, followers, pins and last session's company ready."""
+        self._start_of, self._starting, self._seen_anyone = None, None, False
+        if self.settings()["mode"] == "off":
+            return
+        try:
+            self._start_of = self.store.current_id()
+        except Exception:
+            return
+        self._starting = {"at": self.clock(), "keys": None, "player_at": None}
+        self.around, self.sight = [], "waiting"
+        self._failed.clear()
+        self._fails.clear()
+        forget = getattr(self.side, "forget_ready", None)
+        if forget is not None:
+            forget()
+        self._poke = True
+
+    def save_loaded(self) -> None:
+        """A save loaded. Loading again in the same playthrough changes nothing; another playthrough (or a start never heard) is readied from the beginning."""
+        try:
+            now_in = self.store.current_id()
+        except Exception:
+            return
+        if now_in != self._start_of:
+            self.game_started()
+
+    def game_closed(self) -> None:
+        self._start_of, self._starting = None, None
 
     def radius_units(self) -> int:
         s = self.settings()
@@ -312,6 +395,12 @@ class ReadyVoices:
         self.around, self.left_out, self.sight = out, left, "ok"
         if check and self.owner_fn is not None:
             self._check_owners(check, out)
+        if out:                                  # (nobody at all: the main menu or a load screen, so the last company is kept)
+            self._seen_anyone = True
+            try:
+                self.store.set_last_around([a for a in order_around(out) if a.get("voice")])
+            except Exception:
+                pass
 
     def _check_owners(self, npcs: list, rows: list) -> None:
         """Fix this voice's custom-voice check for the nearest few not known yet; the answers are kept, so each character is asked once."""
@@ -374,15 +463,91 @@ class ReadyVoices:
             return []
         return [{"name": p["name"], "why": p["why"], "voice": known.get(p["name"]), "lines": int((chars.get(p["name"]) or {}).get("lines") or 0)} for p in rows]
 
-    def wanted(self) -> list:
-        """The voices to keep ready right now, in order (pinned first, then the nearest), cut to the room the engine has."""
+    def player_voice(self) -> Optional[str]:
+        """The voice the player's own lines are spoken with: the one heard for the player's character, else the one SkyrimNet registered as `player_...`."""
         try:
-            room = keep_room(int(self.side.slots()))
+            heard = self._known_voices().get(self.store.player())
+            if heard:
+                return heard
+            return next((k for k in self.side.registered() if PLAYER_VOICE.match(k)), None)
         except Exception:
-            room = 0
+            return None
+
+    def _company(self) -> list:
+        """Around you; between a game start and the first time it sees anyone, the people who were around last time."""
+        if self._start_of is None or self._seen_anyone:
+            return self._around_now()
+        try:
+            known = self._known_voices()
+            return [{"voice": known.get(r.get("name")) or _voice_key(r.get("voice")), "distance": None} for r in self.store.last_around()]
+        except Exception:
+            return []
+
+    def first_voices(self) -> list:
+        """The voices that come before everyone else, in order: the player's own (not with the switch Off), then every pinned one. All of them, whether or not they fit."""
         pinned = [r["voice"] for r in self.pinned_rows() if r["voice"]]
-        around = self._around_now() if self.settings()["mode"] != "off" else []
-        return plan(pinned, [a for a in around if a.get("voice")], room)
+        player = self.player_voice() if self.settings()["mode"] != "off" else None
+        return list(dict.fromkeys(([player] if player else []) + pinned))
+
+    def _slots(self) -> int:
+        try:
+            return int(self.side.slots())
+        except Exception:
+            return 0
+
+    def kept(self) -> list:
+        """Those of `first_voices` the engine has places for (the listed order)."""
+        return plan(self.first_voices(), [], self._slots())
+
+    def wanted(self) -> list:
+        """The voices to keep ready right now, in order. The player's own and the pinned may take every place; the nearest fill what is left, short of the few kept free."""
+        first = self.kept()
+        if self.settings()["mode"] == "off":
+            return first
+        return plan(first, [a for a in self._company() if a.get("voice")], max(len(first), keep_room(self._slots())))
+
+    def _owed(self, key: str, mem) -> bool:
+        """A pinned voice that is not ready and can be made so."""
+        if key in mem or self._fails.get(key, 0) >= GIVE_UP_AFTER:
+            return False
+        try:
+            return bool(self.side.has_clip(key))
+        except Exception:
+            return False
+
+    def waiting(self) -> bool:
+        """True while a pinned voice that fits is not ready yet: other background voice work waits (Automatic voices)."""
+        try:
+            if not self.side.ready():
+                return False
+            mem = set(self.side.in_memory())
+            return any(self._owed(k, mem) for k in self.kept())
+        except Exception:
+            return False
+
+    def is_kept(self, key: str) -> bool:
+        try:
+            return key in self.kept()
+        except Exception:
+            return False
+
+    def turn_for(self, key: str) -> str:
+        """May something else (the clip preparer, the engine after a start) prepare `key` in the background now? "go"; "wait" (a pinned voice is owed first, or is next to be
+        pushed out and is about to be spoken again); "skip" (the pinned voices take every place)."""
+        try:
+            if not self.side.ready():
+                return "go"
+            slots, first = self._slots(), self.kept()
+            if not first or key in first:
+                return "go"
+            if len(first) >= slots:
+                return "skip"
+            mem = list(self.side.in_memory())
+            if any(self._owed(k, mem) for k in first) or (len(mem) >= slots and mem[0] in first):
+                return "wait"
+        except Exception:
+            pass
+        return "go"
 
     # ---- the loop ----
     async def step(self) -> Optional[str]:
@@ -398,16 +563,37 @@ class ReadyVoices:
         if self.settings()["mode"] == "off":
             self.around = []
         elif self._poke or now - self._last_poll >= POLL_SECONDS:
-            await asyncio.to_thread(self.poll)
+            if self._starting is None:
+                await asyncio.to_thread(self.poll)
+            elif self._poll_task is None or self._poll_task.done():          # (game start: readying does not wait for the dashboard to answer)
+                self._poll_task = asyncio.ensure_future(asyncio.to_thread(self.poll))
         try:
-            if not side.ready() or side.busy():
+            if not side.ready():
                 return None
-            mem = set(side.in_memory())
+            order = list(side.in_memory())          # the engine's oldest first
+            mem = set(order)
+            self._sum_up_start(mem, now)
+            if side.busy():
+                return None
+            held = self.hold_fn()
         except Exception:
             return None
-        for key in self.wanted():
-            if key in mem or now - self._failed.get(key, -1e9) < RETRY_SECONDS:
+        first = self.player_voice() if self._starting is not None else None
+        pinned = set(self.kept())
+        todo = [k for k in self.wanted() if k not in mem]
+        if order and order[0] in pinned and len(order) >= self._slots() and any(k not in pinned for k in order):
+            todo.insert(0, order[0])          # every place is taken and a pinned voice would be the next to go: speak it again, so someone unpinned goes instead
+        owed = False                          # a pinned voice is waiting to be tried again: nobody unpinned meanwhile
+        for key in todo:
+            is_pinned = key in pinned
+            if owed and not is_pinned:
+                return None
+            if now - self._failed.get(key, -1e9) < RETRY_SECONDS:
+                owed = owed or (is_pinned and 0 < self._fails.get(key, 0) < GIVE_UP_AFTER)
                 continue
+            urgent = key == first            # the player's own voice at game start: not held back by typing, talking, fighting or a busy card
+            if held and not urgent:
+                return None
             try:
                 if not side.has_clip(key):
                     self._failed[key] = now
@@ -416,6 +602,13 @@ class ReadyVoices:
                 continue
             if side.busy():                  # (speech first: a line may have come in meanwhile)
                 return None
+            if not urgent and self.gate is not None:
+                # (background only. Someone unpinned waits for a quiet graphics card: busy, or it can't be measured and one voice just went. A pinned voice lets a line pass and waits for memory)
+                wait = getattr(self.gate, "pinned_wait_reason", self.gate.wait_reason) if is_pinned else self.gate.wait_reason
+                if wait():
+                    return None
+            if self.gate is not None:
+                self.gate.started()
             self.getting = key
             try:
                 ok = await side.prepare(key)
@@ -425,9 +618,35 @@ class ReadyVoices:
                 self.getting = None
             if not ok:
                 self._failed[key] = self.clock()
+                self._fails[key] = self._fails.get(key, 0) + 1
                 return None
+            self._fails.pop(key, None)
             return key
         return None
+
+    def _sum_up_start(self, mem: set, now: float) -> None:
+        """One log line once everything wanted at the game start is ready (or could not be)."""
+        s = self._starting
+        if s is None:
+            return
+        wanted = self.wanted()
+        if s["keys"] is None:
+            s["keys"] = wanted or None
+        late = now - s["at"] >= START_GIVE_UP_SECONDS
+        if s["keys"] is None:
+            if late:
+                self._starting = None
+            return
+        player = self.player_voice()
+        if s["player_at"] is None and player in mem:
+            s["player_at"] = now - s["at"]
+        waiting = [k for k in s["keys"] if k in wanted and k not in mem and k not in self._failed]
+        if waiting and not late:
+            return
+        ready = sum(1 for k in s["keys"] if k in mem)
+        yours = f" (your own after {s['player_at']:.1f} s)" if s["player_at"] is not None else ""
+        self.log(f"Ready voices: game start, {ready} of {len(s['keys'])} voices ready in {now - s['at']:.1f} s{yours}.")
+        self._starting = None
 
     async def run(self) -> None:
         while True:
@@ -477,7 +696,8 @@ class ReadyVoices:
             place = ""
         return {"applies": applies, "mode": s["mode"], "ranges": s["ranges"], "defaults": dict(DEFAULT_RANGES), "slots": slots, "inMemory": len(mem),
                 "covers": len(covered), "sight": self.sight if s["mode"] != "off" else "off", "place": place, "pinned": pinned, "around": around,
-                "leftOut": sum(1 for a in around if not a.get("voice")) if s["mode"] != "off" else 0, "names": self.names()}
+                "leftOut": sum(1 for a in around if not a.get("voice")) if s["mode"] != "off" else 0, "names": self.names(),
+                "tooMany": 0 < slots < len(self.first_voices())}          # more pinned (with the player's own) than this voice keeps
 
     def names(self) -> list:
         """Names for the pin box: who has talked in this playthrough and who is around now (SkyrimNet's list), not already pinned. Sorted, at most 300."""

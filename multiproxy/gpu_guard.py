@@ -21,10 +21,10 @@ import datetime
 import json
 import os
 import re
+import threading
 import time
 from typing import Callable, Optional
 
-import manual_start
 
 READ_SECONDS = 2.0               # how often the free memory is read while the game is running
 TRIP_SECONDS = 5.0               # free memory must stay below the reserve this long, in a row: one dip while the game loads a cell must not trip it
@@ -38,6 +38,15 @@ RESUME_HOLD_SECONDS = 10.0       # the free memory must stay enough this long, i
 RESUME_HEADROOM_MB = 1024        # the room needed is the reserve above + the model's file size + this much for its working memory
 REPEAT_STOPS = 3                 # this many guard stops of one model within REPEAT_WINDOW_SECONDS: it stops starting itself and the Overview says so
 REPEAT_WINDOW_SECONDS = 600.0
+# Not loading what cannot fit (2026-12-09). A model bigger than the card runs partly in system memory, so it never needs more free than this share of the card.
+BIG_MODEL_SHARE = 0.75
+# Too many models (2026-12-09, `OverloadWatch`): protecting the PC and MultiProxy itself, game or no game. All estimates, change them here.
+RECENT_SECONDS = 120.0           # a model that finished loading this recently still counts as "loading did this"
+OVERLOAD_FREE_MB = 768           # with no game: less free graphics memory than this (below the 1 GB the engine itself leaves) while two or more models are on it
+RAM_FLOOR_MB = 1024              # system memory: less available than this ...
+RAM_PERCENT = 4.0                # ... or than this share of it, is where Windows starts to swap everything and the PC stops responding
+RAM_TRIP_SECONDS = 10.0          # for this long, in a row
+BUSY_SECONDS = 15.0              # MultiProxy's own loop has not answered for this long while two or more models are loading or loaded
 
 # Every word the player sees from this feature. Kept here so the design side's wording pass has one place to read and change.
 WORDS = {
@@ -47,9 +56,14 @@ WORDS = {
     "wait": "It restarts on its own when there's room.",
     "repeatNotice": "Stopped for Skyrim memory · Stopped `{model}` three times recently while Skyrim's graphics memory was nearly full.",
     "repeat": "Press **Start** when ready.",
+    # A model MultiProxy did not load because there was no room for it (it waits like a stopped one).
+    "noRoomGame": "Paused for Skyrim memory · Not enough free graphics memory to load `{model}` while Skyrim is running.",
+    "noRoom": "Paused for graphics memory · Not enough free graphics memory to load `{model}`.",
+    "noRoomWait": "It starts on its own when there's room.",
+    "noRoomAnswer": "Your local model is waiting for free graphics memory. It will start when there is room.",
     "answer": "Your local model was stopped to protect Skyrim's graphics memory. It will start again when there is room.",
     "switchTitle": "Protect Skyrim's graphics memory",
-    "switchHint": "On: Stops the local chat model if Skyrim runs low on graphics memory.<br>Off: Never stops the model automatically.",
+    "switchHint": "On: Stops the local chat model if Skyrim runs low on graphics memory.<br>Off: Doesn't stop a model for Skyrim. Too many models still get stopped.",
     "unreadable": "Memory guard inactive · Guard can't read this card, so it isn't protecting your graphics memory.",
 }
 
@@ -62,8 +76,9 @@ def can_read(gpu, cards=()) -> bool:
     return any(getattr(c, "vendor", "") == "nvidia" for c in cards)
 
 
-def notice(model_name: str, repeated: bool = False) -> str:
-    return WORDS["repeatNotice" if repeated else "notice"].format(model=model_name)
+def notice(model_name: str, repeated: bool = False, no_room: bool = False, game: bool = False) -> str:
+    key = "repeatNotice" if repeated else ("noRoomGame" if game else "noRoom") if no_room else "notice"
+    return WORDS[key].format(model=model_name)
 
 
 def plain(line: str) -> str:
@@ -105,6 +120,8 @@ class GraphicsGuard:
         self._history: dict = {}                      # model id -> clock times of its guard stops (kept while the game runs: the repeat count and the minimum wait)
         self._room_since: dict = {}                   # model id -> when the free memory first was enough to start it again (this run of readings)
         self.starts: list = []                        # model ids this guard started again, in order (tests, and the log has the same)
+        self.services: dict = {}                      # key -> {"name", "needMb", "start", "wanted", "game"}: the voice, speech to text or decision model waiting for room
+        self.overload: Optional["OverloadWatch"] = None          # too many models: it stops them all for good instead of this guard's pause (multiproxy.py)
         if not hasattr(local, "guard_repeat"):
             local.guard_repeat = set()                # models stopped REPEAT_STOPS times lately: they no longer start by themselves
 
@@ -120,10 +137,94 @@ class GraphicsGuard:
     def _game_closed(self) -> None:
         self._assume = False
         self._low_since.clear()
-        self._room_since.clear()
+        for mid in [m for m in self._room_since if not self.local.guard_stops.get(m, {}).get("noRoom") and m not in self.services]:
+            del self._room_since[mid]
         self._history.clear()
         self.local.guard_repeat.clear()
-        self.local.guard_stops.clear()                # the note is only for while the game runs: afterwards the model is just stopped
+        for mid, stop in list(self.local.guard_stops.items()):
+            if stop.get("noRoom"):
+                stop["game"] = False                  # never loaded for lack of room: still waiting, game or no game
+            else:
+                del self.local.guard_stops[mid]       # the note is only for while the game runs: afterwards the model is just stopped
+
+    # ---- before anything loads by itself ----------------------------------------------------------------------
+    async def _game_now(self) -> bool:
+        if self.game_up():
+            return True
+        try:
+            return (await asyncio.to_thread(self.monitor.skyrim_alive)) is True
+        except Exception:
+            return False
+
+    def _model_need_mb(self, model_id: str, total_mb: float) -> float:
+        return min(self._room_needed_mb(model_id, total_mb), total_mb * BIG_MODEL_SHARE)
+
+    async def hold_if_no_room(self, model_id: str) -> bool:
+        """LocalModels.room_gate: True when this model cannot fit in the free graphics memory right now (the game included). It is then marked as waiting, the guard's
+        loop starts it when there is room, and nothing is loaded only to be stopped. A card that can't be read (not NVIDIA) holds nothing back."""
+        cfg = getattr(self.local, "_cfg", None)
+        if cfg is not None and (cfg().get("engine") or {}).get("kind") == "cpu":
+            return False
+        readings = await asyncio.to_thread(self.monitor.card_memory)
+        idx = await self._card_of(model_id, readings) if readings and any(readings) else None
+        if idx is None:
+            return False
+        used, total = readings[idx]
+        need = self._model_need_mb(model_id, total)
+        if total - used >= need:
+            return False
+        name = next((m.name for m in self.local.installed() if m.id == model_id), model_id)
+        self.local.guard_stops[model_id] = {"at": self.wall().isoformat(timespec="seconds"), "name": name, "noRoom": True, "game": await self._game_now()}
+        self.log.info(f"{name} was not loaded: it needs about {int(need)} MB of graphics memory and {int(total - used)} MB is free. It starts when there is room")
+        self._wake.set()
+        return True
+
+    async def hold_service(self, key: str, name: str, need_mb: float, start: Callable, wanted: Callable[[], bool]) -> bool:
+        """The same for the voice, speech to text and the decision model when MultiProxy starts them: True when `need_mb` does not fit; `start()` runs once it does, if
+        `wanted()` still says so (not shut down or started by hand meanwhile)."""
+        readings = await asyncio.to_thread(self.monitor.card_memory)
+        cards = [r for r in readings or [] if r]
+        if not cards or need_mb <= 0:
+            return False
+        used, total = max(cards, key=lambda r: r[1])
+        game = await self._game_now()
+        need = min(need_mb + (threshold_mb(total) if game else 0), total * BIG_MODEL_SHARE)
+        if total - used >= need:
+            return False
+        self.services[key] = {"name": name, "needMb": need, "start": start, "wanted": wanted, "game": game}
+        self.log.info(f"{name} was not loaded: it needs about {int(need)} MB of graphics memory and {int(total - used)} MB is free. It starts when there is room")
+        self._wake.set()
+        return True
+
+    def waiting_services(self) -> list:
+        """[{"key", "line"}] for the Overview: what still waits for room."""
+        return [{"key": k, "line": f'{notice(s["name"], no_room=True, game=s["game"])} {WORDS["noRoomWait"]}'} for k, s in self.services.items() if s["wanted"]()]
+
+    def _waiting(self) -> bool:
+        return bool(self.services) or any(s.get("noRoom") for s in self.local.guard_stops.values())
+
+    async def _resume_services(self) -> None:
+        for key in [k for k, s in self.services.items() if not s["wanted"]()]:
+            del self.services[key]
+        if not self.services:
+            return
+        readings = await asyncio.to_thread(self.monitor.card_memory)
+        cards = [r for r in readings or [] if r]
+        if not cards:
+            return
+        used, total = max(cards, key=lambda r: r[1])
+        now = self.clock()
+        for key, s in list(self.services.items()):
+            if total - used < s["needMb"]:
+                self._room_since.pop(key, None)
+                continue
+            if now - self._room_since.setdefault(key, now) < RESUME_HOLD_SECONDS:
+                continue
+            self._room_since.pop(key, None)
+            del self.services[key]
+            self.log.info(f'Starting {s["name"]}: there is room now')
+            asyncio.ensure_future(s["start"]())
+            return                                    # one at a time: the next one is judged with this one loaded
 
     # ---- one look ------------------------------------------------------------------------------------------
     def _running_models(self) -> list:
@@ -180,6 +281,9 @@ class GraphicsGuard:
         return stopped
 
     async def _trip(self, model_ids: list, free_mb: float, total_mb: float) -> list:
+        if self.overload is not None and self.overload.too_many():          # not the game needing room: models were loaded on top of each other
+            await self.overload.trip("the graphics memory is full while more models load")
+            return []
         names = {m.id: m.name for m in self.local.installed()}
         done = []
         for mid in model_ids:
@@ -218,19 +322,19 @@ class GraphicsGuard:
         size_mb = (getattr(inst, "size", 0) or 0) / (1024 * 1024)
         return threshold_mb(total_mb) + size_mb + RESUME_HEADROOM_MB
 
-    async def _resume(self, running: list) -> list:
+    async def _resume(self, running: list, no_room_only: bool = False) -> list:
         """The models the guard stopped wait for room, then start again (once per model per RESUME_MIN_SECONDS, and not at all after REPEAT_STOPS stops in REPEAT_WINDOW_SECONDS:
         that model and Skyrim do not fit together, so the player decides). Requests never start a model; only this does, and the player's Start button."""
-        load = getattr(self.local, "_load_cfg", None)
-        if load is not None and manual_start.is_on(load()):
-            return []                       # "Start local models myself": a model the guard stopped waits for the person's Start
         now = self.clock()
         for mid in [m for m in self.local.guard_repeat if self._recent_stops(m) < REPEAT_STOPS]:
             self.local.guard_repeat.discard(mid)            # the stops are old enough now: it may start itself again
         waiting = [mid for mid in self.local.guard_stops if mid not in running and mid not in self.local.guard_repeat]
-        for mid in [m for m in self._room_since if m not in waiting]:
+        for mid in [m for m in self._room_since if m not in waiting and m not in self.services]:
             del self._room_since[mid]
-        due = [mid for mid in waiting if now - (self._history.get(mid) or [now])[-1] >= RESUME_MIN_SECONDS]
+        stops = self.local.guard_stops
+        if no_room_only:
+            waiting = [mid for mid in waiting if stops[mid].get("noRoom")]
+        due = [mid for mid in waiting if (stops[mid].get("noRoom") and not self._history.get(mid)) or now - (self._history.get(mid) or [now])[-1] >= RESUME_MIN_SECONDS]
         if not due:
             return []
         self.reads += 1
@@ -242,7 +346,8 @@ class GraphicsGuard:
                 self._room_since.pop(mid, None)             # no reading is no news
                 continue
             used, total = readings[idx]
-            if total - used < self._room_needed_mb(mid, total):
+            need = self._model_need_mb(mid, total) if self.local.guard_stops[mid].get("noRoom") else self._room_needed_mb(mid, total)
+            if total - used < need:
                 self._room_since.pop(mid, None)
                 continue
             since = self._room_since.setdefault(mid, now)
@@ -253,6 +358,8 @@ class GraphicsGuard:
                 await self.local.start(mid)                 # (this also ends the "stopped to protect Skyrim" note)
             except Exception:
                 self.log.exception(f"Graphics memory guard could not start {mid} again")
+                continue
+            if (self.local.guard_stops.get(mid) or {}).get("noRoom"):                # no room after all: it waits again
                 continue
             self.starts.append(mid)
             started.append(mid)
@@ -274,15 +381,25 @@ class GraphicsGuard:
         """One turn of the loop (a test drives this directly)."""
         if not self.game_up():
             self._game_closed()
-            return await self._wait_for_game()
+            if not self._waiting():
+                return await self._wait_for_game()
+            await self._resume(self._running_models(), no_room_only=True)          # (closing the game is what frees the room)
+            await self._resume_services()
+            return await self.sleep(READ_SECONDS)
         self._ticks += 1
         if self._ticks % PROCESS_CHECK_EVERY == 0:
             alive = await asyncio.to_thread(self.monitor.skyrim_alive)
             if alive is False:
                 self._gone = True
                 return
+        for stop in self.local.guard_stops.values():
+            if stop.get("noRoom"):
+                stop["game"] = True
         if self._enabled():
             await self.tick()
+        else:
+            await self._resume(self._running_models(), no_room_only=True)          # (the switch is about stopping a model; one that never loaded still waits for room)
+        await self._resume_services()
         await self.sleep(READ_SECONDS)
 
     async def _wait_for_game(self) -> None:
@@ -309,6 +426,170 @@ class GraphicsGuard:
         self._task = asyncio.create_task(self.run())
 
     async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+
+
+class OverloadWatch:
+    """Too many local models for this PC (2026-12-09): stop every one of them, load no more by itself, and have the dashboard say so (LocalModels.overload_stop). Runs on
+    this PC and on a Courier, with or without Skyrim, whatever the "Protect Skyrim's graphics memory" switch says. It only reads what can be measured:
+
+      * graphics memory (NVIDIA, the driver's figure): nearly full while two or more of our models are on the card and one is loading or has just loaded;
+      * system memory (Windows / Linux): nearly none available while one of ours is loading or has just loaded;
+      * MultiProxy itself: its event loop has not answered for BUSY_SECONDS while two or more models are up and one is loading. A thread sees this (the loop cannot), ends
+        the engines' programs at once and does the bookkeeping when the loop is back.
+
+    `cannot_fit` is the same judgement made before a person's own Start (LocalModels.fit_gate)."""
+
+    def __init__(self, local, card_memory: Callable[[], list], ram: Callable[[], Optional[dict]], log, *, game_running: Callable[[], bool] = lambda: False,
+                 changed: Callable[[], None] = lambda: None, kill: Optional[Callable[[int], None]] = None, clock: Callable[[], float] = time.monotonic):
+        self.local, self.card_memory, self.ram, self.log = local, card_memory, ram, log
+        self.game_running, self.changed, self.clock, self._kill = game_running, changed, clock, kill
+        self._since: dict = {}                    # "graphics" / "ram" -> when it first read overloaded (this run of readings)
+        self._busy = threading.Event()            # set by the thread after it ended the engines: the loop does the rest
+        self._task: Optional[asyncio.Task] = None
+        self._thread: Optional[threading.Thread] = None
+        self._stop_thread = threading.Event()
+        self._beat, self._asked = clock(), False
+
+    # ---- what is loaded ------------------------------------------------------------------------------------
+    def _active(self) -> list:
+        return [(mid, s) for mid, s in list(self.local.servers.items()) if s.state in ("starting", "running")]
+
+    def _fresh(self, active: list) -> bool:
+        now = self.clock()
+        return any(s.state == "starting" or now - getattr(s, "loaded_at", 0.0) < RECENT_SECONDS for _, s in active)
+
+    def too_many(self) -> bool:
+        """Two or more models up and one of them loading or just loaded: a full card is then the models' doing, not the game asking for room."""
+        active = self._active()
+        return len(active) >= 2 and self._fresh(active)
+
+    def _held_long_enough(self, key: str, bad: bool, seconds: float) -> bool:
+        if not bad:
+            self._since.pop(key, None)
+            return False
+        return self.clock() - self._since.setdefault(key, self.clock()) >= seconds
+
+    # ---- one look ------------------------------------------------------------------------------------------
+    def check(self) -> str:
+        """What is overloaded right now ("" for nothing). Blocking (reads the driver and the system); run it in a thread."""
+        active = self._active()
+        if not active or not self._fresh(active):
+            self._since.clear()
+            return ""
+        mem = self.ram() or {}
+        total, used = mem.get("total_mb"), mem.get("used_mb")
+        low_ram = bool(total) and used is not None and total - used < max(RAM_FLOOR_MB, total * RAM_PERCENT / 100.0)
+        if self._held_long_enough("ram", low_ram, RAM_TRIP_SECONDS):
+            return f"only {int(total - used)} MB of system memory is left"
+        full = False
+        if self.too_many():
+            limit = None
+            for r in [r for r in self.card_memory() or [] if r]:
+                card_used, card_total = r
+                limit = threshold_mb(card_total) if self.game_running() else OVERLOAD_FREE_MB
+                full = full or card_total - card_used < limit
+        if self._held_long_enough("graphics", full, TRIP_SECONDS):
+            return "the graphics memory is full while more models load"
+        return ""
+
+    async def trip(self, why: str) -> list:
+        """Stop everything -> the names stopped."""
+        self._since.clear()
+        if not self._active():
+            return []
+        self.log.warning(f"Too many local models: {why}. Stopping them all; nothing loads again until you press Start")
+        names = await self.local.overload_stop()
+        self.changed()
+        return names
+
+    # ---- before a person's Start ---------------------------------------------------------------------------
+    def _size_mb(self, model_id: str) -> float:
+        inst = next((m for m in self.local.installed() if m.id == model_id), None)
+        return (getattr(inst, "size", 0) or 0) / (1024 * 1024)
+
+    async def cannot_fit(self, model_id: str) -> bool:
+        """True when loading this model now would overload the PC: it does not fit in the free graphics memory (what is still loading counted), or, with no card to use,
+        in the free system memory. A figure that cannot be read refuses nothing."""
+        size = self._size_mb(model_id)
+        mem = await asyncio.to_thread(self.ram) or {}
+        spare_ram = mem["total_mb"] - mem["used_mb"] if mem.get("total_mb") and mem.get("used_mb") is not None else None
+        cfg = getattr(self.local, "_cfg", None)
+        if cfg is not None and (cfg().get("engine") or {}).get("kind") == "cpu":
+            return spare_ram is not None and size + RESUME_HEADROOM_MB > spare_ram
+        cards = [r for r in await asyncio.to_thread(self.card_memory) or [] if r]
+        if not cards:
+            return False
+        used, total = max(cards, key=lambda r: r[1])
+        loading = sum(self._size_mb(mid) + RESUME_HEADROOM_MB for mid, s in self._active() if s.state == "starting" and mid != model_id)
+        free = total - used - loading
+        need = min(size + RESUME_HEADROOM_MB + (threshold_mb(total) if self.game_running() else 0), total * BIG_MODEL_SHARE)
+        return free < need or (spare_ram is not None and size > max(free, 0) + spare_ram)
+
+    # ---- MultiProxy too busy to answer ---------------------------------------------------------------------
+    def busy_check(self, silent_seconds: float) -> bool:
+        """The thread's judgement: the loop has been silent this long. True = it ended the engines' programs."""
+        active = self._active()
+        if silent_seconds < BUSY_SECONDS or self._busy.is_set() or len(active) < 2 or not any(s.state == "starting" for _, s in active):
+            return False
+        self._busy.set()
+        self.local.hold_now = True
+        for _, s in active:
+            proc = s.proc
+            s.stopping = True
+            if proc is not None and proc.returncode is None and self._kill is not None:
+                self._kill(proc.pid)
+        self.log.warning(f"MultiProxy has not been able to answer for {int(silent_seconds)} s while local models load: ending their engines")
+        return True
+
+    def _watch_loop(self, loop) -> None:
+        def answered() -> None:
+            self._beat, self._asked = self.clock(), False
+        while not self._stop_thread.wait(1.0):
+            try:
+                if self._asked:
+                    self.busy_check(self.clock() - self._beat)
+                else:
+                    self._beat, self._asked = self.clock(), True
+                    loop.call_soon_threadsafe(answered)
+            except RuntimeError:                  # the loop is closed
+                return
+            except Exception:
+                self.log.warning("The overload watch could not look at MultiProxy")
+
+    # ---- the loop ------------------------------------------------------------------------------------------
+    async def step(self) -> None:
+        if self._busy.is_set():
+            await self.trip("MultiProxy could not answer while they loaded")
+            self._busy.clear()
+            return
+        why = await asyncio.to_thread(self.check)
+        if why:
+            await self.trip(why)
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.step()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                self.log.warning("The overload watch failed once; it carries on")
+            await asyncio.sleep(READ_SECONDS)
+
+    def start(self) -> None:
+        if self._task and not self._task.done():
+            return
+        self._stop_thread.clear()
+        self._thread = threading.Thread(target=self._watch_loop, args=(asyncio.get_running_loop(),), name="overload-watch", daemon=True)
+        self._thread.start()
+        self._task = asyncio.create_task(self.run())
+
+    async def stop(self) -> None:
+        self._stop_thread.set()
         if self._task:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)

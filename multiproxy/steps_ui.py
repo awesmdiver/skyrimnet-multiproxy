@@ -11,6 +11,7 @@ step numbers" and "since this is CSS, it's a global change for these".
 
 Plain strings spliced into multiproxy.py's page (so no doubled braces).
 """
+import json
 
 CSS = r"""
   /* ---- Steps: one look for every set of steps (2026-11-23) -- mp-* classes. Change the look HERE and every steps card follows. Theme variables only. ---- */
@@ -68,6 +69,21 @@ CSS = r"""
   .mp-wl > .mp-wl-text { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-weight:400 }
   .mp-wl .mp-wl-lead { color:var(--warn-text); font-weight:600 }
   .mp-wl.bad .mp-wl-lead { color:var(--err-text) }
+  /* The main page's `.bad` paints a red background (its status dots): a red line is words, never a red bar (2026-12-05: the bar with only a dot and no words). */
+  /* MultiProxy isn't running (5.1, "One box over the page when MultiProxy isn't running"): one centred box over every tab; the page behind is dimmed and can't be clicked or reached
+     with the keyboard (the rest of the page is inert while it shows), so nothing stale can be read or pressed. No close button: it goes by itself when MultiProxy answers.
+     It is the page's own pop-up (op-modal scrim, op-modal-box card), shown by body.mp-gone. */
+  .op-modal.mp-gone-box { display:none; z-index:9000 }
+  body.mp-gone .op-modal.mp-gone-box { display:flex }
+  .mp-gone-box:focus { outline:none }
+  /* Stacked (design/mockup-mp-gone-box-words.html, Approved): the sign in a narrow first column; the title, the two lines and "Waiting for MultiProxy…" lined up in the second.
+     Its words never change while it shows, so neither does its size. */
+  .op-modal-box.mp-gone-card { width:min(560px, 100%); padding:22px 26px; display:grid; grid-template-columns:22px minmax(0,1fr); column-gap:12px; row-gap:4px; align-items:start }
+  .mp-gone-card .mp-gone-ico { line-height:1.4 }
+  .mp-gone-card .mp-gone-title { color:var(--err-text); font-weight:700; line-height:1.4 }
+  .mp-gone-card .mp-gone-text { grid-column:2; color:var(--text) }
+  .mp-gone-card .mp-gone-check { grid-column:2; color:var(--muted); font-size:0.88rem; margin-top:10px }
+  .mp-wl.bad, b.mp-wl-lead.bad { background:none }
   .mp-wl .mp-wl-sep, .mp-wl-sep { color:var(--muted) }
   b.mp-wl-lead { color:var(--warn-text); font-weight:600 } b.mp-wl-lead.bad { color:var(--err-text) }          /* mpWarnText: the same words outside a line */
   code.mp-wl-v { font-family:Consolas, monospace; font-size:0.85em; padding:0 6px; border-radius:4px; background:var(--bg); border:1px solid var(--line); color:var(--text) }
@@ -92,6 +108,15 @@ CSS = r"""
   :is(.mp-steps, .ov-urls, .mp-plainline) code.mp-cp:hover, :is(.mp-steps, .ov-urls, .mp-plainline) code.mp-cp:focus-visible { border-color:var(--accent) }
   :is(.mp-steps, .ov-urls, .mp-plainline) code.mp-cp.done { color:var(--ok-text); border-color:color-mix(in srgb, var(--ok) 55%, var(--mp-card-line)) }
 """
+
+# The box over the page while MultiProxy isn't running (5.1): drawn once, first in the page, shown by body.mp-gone (mpGoneShow fills the card, #mpGoneLine, with mpGoneHTML).
+# Its words (Gemini's, design/gemini-mp-gone-box-words.md, approved 2026-12-05): the title, two lines, and the muted line under them. Quick Test's one-line message (MP_GONE) is
+# the same title and lines in the inline "Lead-in · details" shape.
+GONE_TITLE = "MultiProxy isn't running"
+GONE_BODY = ("Start it from the Start menu or system tray.", "This page will reconnect on its own.")
+GONE_CHECK = "Waiting for MultiProxy…"
+GONE_BOX_HTML = ('<div class="op-modal mp-gone-box" id="mpGoneBox" role="alertdialog" aria-modal="true" aria-labelledby="mpGoneTitle" aria-describedby="mpGoneText" tabindex="-1">'
+                 '<div class="op-modal-box mp-gone-card" id="mpGoneLine"></div></div>')
 
 JS = r"""// ---------------- Steps: one look for every set of steps (steps_ui.py) ----------------
 const MP_COPY_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
@@ -167,9 +192,43 @@ function mpCopyIcon(btn) {
   const o = btn.innerHTML; btn.textContent = 'Copied'; setTimeout(() => { btn.innerHTML = o; }, 1200);
 }
 // ---- the one fold rule (the person's own click wins; until then the card opens by itself while the thing is not ready) ----
-const mpFoldUser = {};                   // key -> true/false once the person has opened or folded that card (kept while the page stays open)
-function mpFoldOpen(key, auto) { return mpFoldUser[key] !== undefined ? !!mpFoldUser[key] : !!auto; }
-function mpFoldClick(ev, key, effective) { ev.preventDefault(); mpFoldUser[key] = !effective; }          // (the card draws itself again right after, see `redraw` below)
+// Every fold on the dashboard is remembered here, in this browser, so it comes back as it was after a reload, a restart or an update:
+//   user  what the person last chose;   shut  a fold that closed by itself because the thing got set up (it does not open again by itself).
+// `auto`: true = open by itself, false = the thing is set up (closed, and remembered), null or nothing = closed for now, nothing to remember.
+const MP_FOLD_STORE = 'mpFolds';
+function mpFoldRead() {
+  try { const s = JSON.parse(localStorage.getItem(MP_FOLD_STORE) || '{}') || {}; return { user: s.user || {}, shut: s.shut || {} }; } catch (e) { return { user: {}, shut: {} }; }
+}
+function mpFoldKeep(part, key, value) {          // (read again first: another open tab's folds are not lost)
+  try { const s = mpFoldRead(); s[part][key] = value; localStorage.setItem(MP_FOLD_STORE, JSON.stringify(s)); } catch (e) {}
+}
+const mpFoldUser = mpFoldRead().user;          // key -> true/false once the person has opened or folded that card
+const mpFoldShut = mpFoldRead().shut;
+const mpFoldDrawn = {};                        // key -> how it was last drawn, to tell a click from the 'toggle' a newly drawn open <details> sends
+function mpFoldSet(key, open) { mpFoldUser[key] = mpFoldDrawn[key] = !!open; mpFoldKeep('user', key, !!open); }
+function mpFoldOpen(key, auto) {
+  let open = false;
+  if (mpFoldUser[key] !== undefined) open = !!mpFoldUser[key];
+  else if (!mpFoldShut[key]) {
+    open = !!auto;
+    if (auto === false) { mpFoldShut[key] = true; mpFoldKeep('shut', key, true); }
+  }
+  mpFoldDrawn[key] = open;
+  return open;
+}
+function mpFoldClick(ev, key, effective) { ev.preventDefault(); mpFoldSet(key, !effective); }          // (the card draws itself again right after, see `redraw` below)
+function mpFoldToggled(key, el) { if (el.isConnected !== false && !!el.open !== mpFoldDrawn[key]) mpFoldSet(key, el.open); }
+// A device block that opens and closes, with the Voice tab's triangle (Decisions and Speech to text). `open` null: nothing to open, an empty space keeps the names in line.
+function mpTri(open, label, toggle) {
+  if (open === null) return '<span class="vc-ar mp-ar" aria-hidden="true"></span>';
+  return '<button type="button" class="vc-ar mp-ar" aria-expanded="' + open + '" aria-label="' + mpEsc(label) + '" onclick="event.stopPropagation(); ' + toggle + '">' + (open ? '&#9662;' : '&#9656;') + '</button>';
+}
+// A click on the block's top row opens or closes it, except on its buttons, links and warnings (and never from the opened part below).
+function mpTriClick(ev) { const t = ev && ev.target; return !!(t && t.closest && t.closest('.dc-dev') && !t.closest('button, a, select, input, .dc-act, .dc-extra')); }
+// For a plain <details>: its `open` and its `ontoggle`, inside the opening tag.
+function mpFoldAttrs(key, auto) {
+  return (mpFoldOpen(key, auto) ? ' open' : '') + ' ontoggle="mpFoldToggled(\'' + mpEsc(String(key).replace(/\\/g, '\\\\').replace(/'/g, "\\'")) + '\', this)"';
+}
 // The card around a set of steps. opts:
 //   title   the heading (a card that does not fold keeps its own heading), tag: 'h3' | 'h4' (default h4)
 //   fold    { key, auto, redraw, chip } -> the card folds: the fold line IS the heading (no second heading inside), the address chip sits right beside it. `auto` = open by itself
@@ -224,15 +283,89 @@ function mpWarnSoft(text) { return String(text == null ? '' : text).indexOf(' ·
 // With `html` some callers pass words they already made safe (the Overview's device notes, the Decisions rows) and some don't (the Voice tab, Providers): the lead-in is
 // undone first and made safe once, so it never reads "didn&#39;t" on screen and is never left raw.
 function mpWarnUnesc(s) { return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); }
+// The page's server is gone (MultiProxy not running, 2026-12-05). The browser's own words for a request that never reached the server (Chrome/Edge, Firefox, Safari) become this line.
+// Pages that show it poll again by themselves and take it away once MultiProxy answers.
+const MP_GONE_WORDS = __GONE_WORDS__;          // (steps_ui.py GONE_TITLE, GONE_BODY, GONE_CHECK)
+const MP_GONE = '🛑 ' + MP_GONE_WORDS.title + ' · ' + MP_GONE_WORDS.body.join(' ');
+// The box's card, stacked: the sign, the title (red, bold), the two lines (normal text), then the muted "Waiting for MultiProxy…".
+function mpGoneHTML() {
+  return '<span class="mp-gone-ico" aria-hidden="true">🛑</span><b class="mp-gone-title" id="mpGoneTitle">' + mpEsc(MP_GONE_WORDS.title) + '</b>' +
+    '<span class="mp-gone-text" id="mpGoneText">' + MP_GONE_WORDS.body.map(mpEsc).join('<br>') + '</span><span class="mp-gone-check">' + mpEsc(MP_GONE_WORDS.check) + '</span>';
+}
+function mpIsGone(msg) { return /^(Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|Network request failed)$/i.test(String(msg == null ? '' : msg).trim()); }
+// Every tab (5.1, "One box over the page when MultiProxy isn't running"): ONE box over the whole page (#mpGoneBox, GONE_BOX_HTML), shown when any request finds MultiProxy gone
+// (mpGoneSeen, from a page's own failed request) or the small check every few seconds can't reach it (/alive), and taken away by that check once MultiProxy answers. While it
+// shows, the rest of the page is inert (no clicks, no keyboard) and keyboard focus is in the box; focus goes back where it was afterwards.
+// Each page's own poll redraws it as normal once MultiProxy is back ('mp-back' is sent for any page that wants to ask at once).
+let mpGone = false, mpBeatBusy = false, mpGoneFrom = null;
+function mpGoneShow(on) {
+  on = !!on;
+  if (on === mpGone) return;
+  mpGone = on;
+  if (document.body && document.body.classList) document.body.classList.toggle('mp-gone', on);
+  const el = document.getElementById('mpGoneLine');
+  if (el) el.innerHTML = on ? mpGoneHTML() : '';
+  const box = document.getElementById('mpGoneBox');
+  try {
+    for (const c of Array.from((document.body && document.body.children) || [])) {
+      if (c === box) continue;
+      if (on && !c.hasAttribute('inert')) { c.setAttribute('inert', ''); c.setAttribute('data-mp-gone-inert', ''); }          // (only what this box made inert is freed again)
+      else if (!on && c.hasAttribute('data-mp-gone-inert')) { c.removeAttribute('inert'); c.removeAttribute('data-mp-gone-inert'); }
+    }
+    if (on) { mpGoneFrom = document.activeElement; if (box && box.focus) box.focus(); }
+    else { if (mpGoneFrom && mpGoneFrom.focus && document.body.contains(mpGoneFrom)) mpGoneFrom.focus(); mpGoneFrom = null; }
+  } catch (e) {}
+  if (!on) { try { document.dispatchEvent(new Event('mp-back')); } catch (e) {} }
+}
+function mpGoneSeen() { mpGoneShow(true); }
+async function mpBeat() {
+  if (mpBeatBusy) return;          // (a hidden tab checks in too, when the browser lets its timer run: an update's restart must see that a dashboard tab is open)
+  mpBeatBusy = true;
+  try { const r = await fetch('/alive', { cache: 'no-store' }); mpGoneShow(false); let a = null; try { a = await r.json(); } catch (e) {} mpNewVersion(a && a.served); if (a && a.overload && typeof lmOverload === 'function') lmOverload(a.overload); }
+  catch (e) { if (mpIsGone(e && e.message)) mpGoneShow(true); }
+  finally { mpBeatBusy = false; }
+}
+// An update (2026-12-05, "An open dashboard reloads itself after an update"): the page was drawn by one MultiProxy (MP_SERVED_AS, written into the page) and /alive now
+// answers from another version or build. The page reloads itself once, on the tab it was showing; if the reloaded page is still the old one (a cached copy), once more
+// with the cache bypassed, then it is left alone. No words: the box goes and the page comes back new. The same version (a plain restart) changes nothing.
+const MP_RELOAD_KEY = 'mpReloadFor', MP_RELOAD_TAB = 'mpReloadTab', MP_RELOADS_MAX = 2;
+function mpNewVersion(served, go) {
+  if (typeof MP_SERVED_AS !== 'string' || !served) return false;
+  let store = null; try { store = window.sessionStorage; } catch (e) {}
+  if (served === MP_SERVED_AS) { try { store && store.removeItem(MP_RELOAD_KEY); } catch (e) {} return false; }
+  let tries = 0;
+  try { const was = JSON.parse((store && store.getItem(MP_RELOAD_KEY)) || 'null'); if (was && was.to === served) tries = was.n || 0; } catch (e) {}
+  if (tries >= MP_RELOADS_MAX) return false;          // (never a loop: two tries for this version, then the page is left as it is)
+  try { store && store.setItem(MP_RELOAD_KEY, JSON.stringify({ to: served, n: tries + 1 })); if (store && typeof curMainTab === 'string') store.setItem(MP_RELOAD_TAB, curMainTab); if (store && curMainTab === 'local' && typeof ldTab === 'string') store.setItem('mpReloadLd', ldTab); } catch (e) {}
+  (go || mpReloadPage)(tries === 0);
+  return true;
+}
+function mpReloadPage(first) {
+  if (first) { location.reload(); return; }
+  const u = new URL(location.href); u.searchParams.set('mpv', String(Date.now()));          // (the second try: a new address, so no cached copy can answer)
+  location.replace(u.toString());
+}
+// After such a reload: back on the tab it was showing (a #setup/... or #help/... address already opens its own place).
+try { if (typeof window !== 'undefined' && window.document === document && !window.MP_NO_BEAT) setTimeout(() => {
+  let t = null; try { t = window.sessionStorage.getItem(MP_RELOAD_TAB); window.sessionStorage.removeItem(MP_RELOAD_TAB); } catch (e) {}
+  if (t && typeof showMainTab === 'function' && String(location.hash || '').indexOf('#' + t) !== 0) { try { showMainTab(t); } catch (e) {} }
+}, 0); } catch (e) {}
+try { if (typeof window !== 'undefined' && window.document === document && !window.MP_NO_BEAT) {          // (a real page only: never under the tests' stand-in pages)
+     setInterval(mpBeat, 3000); document.addEventListener('visibilitychange', () => { if (!document.hidden) mpBeat(); }); } } catch (e) {}
+const MP_COURIER_LEADS = ['Courier needs update', 'Courier version mismatch', 'Courier updating', 'Courier update waiting'];
+// The words with a device name back in backticks, whether the caller passed them plain or already as HTML.
+function mpCourierSaid(text) { return String(text).replace(/<code[^>]*>/g, '`').replace(/<\/code>/g, '`').replace(/&#39;/g, "'"); }
 function mpWarn(text, opts) {
   const o = opts || {}, p = mpWarnParts(text), err = !!o.err || p.sign === '🛑';
   if (!p.lead && !p.rest) return '';
   const sign = err ? '🛑' : '⚠️', tag = o.tag === 'span' ? 'span' : 'div';
   const rest = o.html ? p.rest : mpWarnRest(p.rest);
+  // A line about a Courier that needs updating ends with the way there (other_pcs_ui.py ucFixAfter), unless it already has its own button (`after`, or `nofix`).
+  const after = o.after || (!o.nofix && MP_COURIER_LEADS.indexOf(p.lead) >= 0 && typeof ucFixAfter === 'function' ? ucFixAfter(mpCourierSaid(text), o.device) : '');
   const title = o.title != null ? o.title : (o.html ? String(mpWarnPlain(text)).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'") : mpWarnPlain(text));
   return '<' + tag + ' class="mp-wl' + (err ? ' bad' : '') + (o.cls ? ' ' + mpEsc(o.cls) : '') + '"' + (o.id ? ' id="' + mpEsc(o.id) + '"' : '') + (title ? ' title="' + mpEsc(title) + '"' : '') + (o.attrs ? ' ' + o.attrs : '') + '>' +
     '<span class="mp-wl-sign">' + sign + '</span><span class="mp-wl-text">' + (p.lead ? '<b class="mp-wl-lead">' + mpEsc(o.html ? mpWarnUnesc(p.lead) : p.lead) + '</b>' : '') + (p.lead && p.rest ? '<span class="mp-wl-sep"> · </span>' : '') + rest + '</span>' +
-    (o.after ? '<span class="mp-wl-after">' + o.after + '</span>' : '') + '</' + tag + '>';
+    (after ? '<span class="mp-wl-after">' + after + '</span>' : '') + '</' + tag + '>';
 }
 // The same words and line built as elements, for pages that never set innerHTML from what the server sent (Quick Test). mpWarnNodes: the words alone (like mpWarnText);
 // mpWarnEl: the whole line (like mpWarn; opts: err, cls, tag, role). mpWarnNodes gives a list of elements and strings, for append(...) or replaceChildren(...).
@@ -257,6 +390,11 @@ function mpWarnEl(text, opts) {
   sign.className = 'mp-wl-sign'; sign.textContent = err ? '🛑' : '⚠️';
   words.className = 'mp-wl-text'; words.append(...mpWarnNodes(text, err));
   line.append(sign, words);
+  if (MP_COURIER_LEADS.indexOf(p.lead) >= 0 && typeof ucFixAfter === 'function') {          // (the slot is our own markup; nothing from the server is set as HTML)
+    const after = document.createElement('span');
+    after.className = 'mp-wl-after'; after.innerHTML = ucFixAfter(String(text), o.device);
+    line.append(after);
+  }
   return line;
 }
 
@@ -275,3 +413,5 @@ async function mpModOpen(btn) {
   if (url) window.open(url, '_blank', 'noopener');          // no zip here (or it went missing): the release page instead
 }
 """
+
+JS = JS.replace("__GONE_WORDS__", json.dumps({"title": GONE_TITLE, "body": list(GONE_BODY), "check": GONE_CHECK}, ensure_ascii=False))

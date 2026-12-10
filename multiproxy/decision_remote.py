@@ -73,7 +73,7 @@ class RemoteDecisionEngine:
         return bool(b.get("installed")) and (key is None or key in (b.get("installedModels") or [key]))
 
     def model_label(self) -> str:
-        key = self.block().get("model") or de.DEFAULT_MODEL
+        key = self.block().get("runningModel") or self.block().get("model") or de.DEFAULT_MODEL
         return de.MODELS[key].label if key in de.MODELS else key
 
     def not_ready_message(self) -> str:
@@ -115,7 +115,7 @@ class RemoteDecisionEngine:
 
     async def answer(self, state, questions: dict, received: Optional[float] = None) -> dict:
         """{"answers", "usage"} from the model on that device, or DecisionNotReady (at once: unreachable, not installed, stopped) / DecisionTooSlow / Unanswerable."""
-        if not self.reachable() or not self.block().get("installed") or self.block().get("state") != "ready":
+        if not self.reachable() or self.block().get("state") != "ready":          # (ready is enough: it may be running a model other than the one picked)
             raise de.DecisionNotReady(self.not_ready_message())
         limit = self.limit_seconds()
         now = time.time()
@@ -441,14 +441,15 @@ class DecisionRemote:
             await asyncio.sleep(1.0)
 
     # ---- the rest of the engine's actions, on that device -------------------------------------------------------------------------------------
-    async def act(self, pc: str, action: str) -> dict:
+    async def act(self, pc: str, action: str, answer_now: bool = False) -> dict:
+        """`answer_now` (a start or restart a person asked for): that device answers as soon as it is starting. An older Courier ignores it."""
         if action not in ("start", "stop", "restart", "uninstall", "cancel"):
             raise de.DecisionError(400, "Unknown action · MultiProxy didn't recognize that action.")
         r = self.remotes._courier(pc)
         try:
             if action in ("start", "restart"):
                 await self._push_settings(r)
-            out = await r.client.decisions_post(action, {}, timeout=300 if action in ("start", "restart") else 60)
+            out = await r.client.decisions_post(action, {"answerNow": True} if answer_now and action in ("start", "restart") else {}, timeout=300 if action in ("start", "restart") else 60)
         except Exception as e:
             raise de.DecisionError(getattr(e, "status", 502), getattr(e, "message", f"{r.label} didn't answer."))
         await self._refresh(r)

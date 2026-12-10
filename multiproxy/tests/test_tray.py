@@ -735,9 +735,30 @@ def test_adding_again_uses_pystrays_own_visible_switch():
 
 def test_the_real_check_says_nothing_off_windows_and_never_raises_on_a_stand_in(monkeypatch):
     monkeypatch.setattr(mt.sys, "platform", "linux")
-    assert mt.windows_icon_present(object()) is None
+    assert mt.windows_icon_present(object()) is None and mt.windows_icon_in_view(object()) is None
     monkeypatch.setattr(mt.sys, "platform", "win32")
     assert mt.windows_icon_present(object()) is None, "an icon with no window handle can't be asked about: cannot tell, not missing"
+    assert mt.windows_icon_in_view(object()) is None
+
+
+def test_an_icon_in_the_hidden_icons_is_there_left_alone_and_said_once():
+    """2026-12-05, a tester's PC: the icon sat in Windows 11's hidden icons, the old check read that as missing, took it out and put it back five times and gave up."""
+    t = FakeTaskbar([True])
+    k = mt.IconKeeper(t.present, t.add_again, t.lines.append, t.wait, in_view=lambda: False)
+    assert k.run() == "ok" and t.adds == 0
+    assert t.lines == ["The tray icon is in Windows' hidden icons (the ^ arrow next to the clock), not on the taskbar itself"]
+    t2 = FakeTaskbar([True])
+    for answer in (True, None):
+        assert mt.IconKeeper(t2.present, t2.add_again, t2.lines.append, t2.wait, in_view=lambda a=answer: a).run() == "ok"
+    assert t2.lines == [], "on the taskbar, or can't tell: nothing logged"
+
+
+def test_the_present_check_asks_only_whether_windows_has_the_icon(monkeypatch):
+    """The 'where is its square' call is not part of 'is it there' any more (it fails for a hidden icon)."""
+    import inspect
+    src = inspect.getsource(mt.windows_icon_present)
+    assert "NIM_MODIFY" in src and "Shell_NotifyIconGetRect" not in src.split('"""', 2)[2]
+    assert "Shell_NotifyIconGetRect" in inspect.getsource(mt.windows_icon_in_view)
 
 
 def test_a_second_launch_is_not_touched_by_the_keeper():
@@ -750,7 +771,7 @@ def test_a_second_launch_is_not_touched_by_the_keeper():
 def test_every_menu_action_has_the_two_parameters_pystray_demands():
     """pystray refuses a menu action that doesn't take exactly 0, 1 or 2 parameters (found by running the real thing); keep that true."""
     import inspect
-    ctl = mt.Controller(ROOT)
+    ctl = mt.Controller(ROOT, registry=FakeRegistry())
     tray = mt.Tray.__new__(mt.Tray)
     tray.ctl = ctl
     assert len(inspect.signature(mt.Tray._action(tray, "quit")).parameters) == 2
@@ -762,7 +783,7 @@ def test_the_real_pystray_accepts_the_whole_menu():
         ps = pytest.importorskip("pystray")
     except Exception as e:      # noqa: BLE001 -- on Linux pystray itself refuses to import without a screen (a bare container, ssh)
         pytest.skip(f"pystray needs a display here: {type(e).__name__}")
-    tray = mt.Tray(mt.Controller(ROOT))
+    tray = mt.Tray(mt.Controller(ROOT, registry=FakeRegistry()))
     assert len(tray._menu().items) >= 8
 
 

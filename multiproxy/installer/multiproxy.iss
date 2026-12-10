@@ -131,6 +131,10 @@ begin
     Result := Result + ' --models-folder ' + Quoted(Trim(ModelsEdit.Text));
   if Trim(OldEdit.Text) <> '' then
     Result := Result + ' --import-from ' + Quoted(Trim(OldEdit.Text));
+  if ChkWindows.Checked then
+    Result := Result + ' --start-with-windows on'
+  else
+    Result := Result + ' --start-with-windows off';
 end;
 
 function DashboardUrl(Param: String): String;
@@ -149,17 +153,24 @@ end;
 { The helper that opens the dashboard once the address answers (installer_helper.py open-dashboard). }
 function OpenDashboardArgs(Param: String): String;
 begin
-  Result := Quoted(ExpandConstant('{app}') + '\installer_helper.py') + ' open-dashboard --url ' + Quoted(DashboardUrl('')) + ' --wait 20';
+  Result := Quoted(ExpandConstant('{app}') + '\installer_helper.py') + ' open-dashboard --url ' + Quoted(DashboardUrl('')) + ' --wait 20 --settings-dir ' + Quoted(SettingsFolder);
 end;
 
 { True when "open the dashboard on start" is off in the settings the program will use: then MultiProxy does not open it, and this step is the only opener.
-  When it is on (an upgrade keeps the person's multiproxy.ini), MultiProxy opens it itself once it is ready, and this step is not offered. }
+  When it is on (an upgrade keeps the person's choice), MultiProxy opens it itself once it is ready, and this step is not offered.
+  The choice is in config.json once MultiProxy has moved multiproxy.ini into it ("settings_moved" names the file); before that it is still in multiproxy.ini. }
 function ProgramWillNotOpenDashboard: Boolean;
 var
-  Ini: String;
+  Cfg, Ini: String;
 begin
-  Ini := LowerCase(TextFromFile(SettingsFolder + '\multiproxy.ini'));
-  Result := not ((Pos('openbrowseronstart = true', Ini) > 0) or (Pos('openbrowseronstart=true', Ini) > 0));
+  Cfg := LowerCase(TextFromFile(SettingsFolder + '\config.json'));
+  if Pos('"multiproxy.ini"', Cfg) > 0 then
+    Result := not ((Pos('"openbrowseronstart": true', Cfg) > 0) or (Pos('"openbrowseronstart": "true"', Cfg) > 0))
+  else
+  begin
+    Ini := LowerCase(TextFromFile(SettingsFolder + '\multiproxy.ini'));
+    Result := not ((Pos('openbrowseronstart = true', Ini) > 0) or (Pos('openbrowseronstart=true', Ini) > 0));
+  end;
 end;
 
 { ---- the mod package, placed in MultiProxy's own folder (never Skyrim's), so Open folder works before and after Install ---- }

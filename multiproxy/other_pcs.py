@@ -335,6 +335,14 @@ def short_hostname() -> str:
     return socket.gethostname().split(".")[0] or "this-pc"
 
 
+def courier_log_name(device: str) -> str:
+    """`courier-<device name>.log`: what a Courier's log is called, on its own PC and in Get log's zip, so the file says which PC it is. Only letters, digits, `-` and `_`
+    of the name are kept (safe as a file name everywhere)."""
+    part = "".join(c if c.isalnum() or c in "-_" else "-" for c in str(device or ""))
+    part = re.sub("-{2,}", "-", part).strip("-_")[:40].rstrip("-_")
+    return f"courier-{part or 'pc'}.log"
+
+
 # --------------------------------------------------------------------------------------------
 # Servers on other devices (the main device's side)
 # --------------------------------------------------------------------------------------------
@@ -569,7 +577,7 @@ def courier_program_label(report: Optional[dict]) -> str:
     return " + ".join(names) or "llama.cpp"
 
 
-CAP_ENGINE_EXACT_UPDATE = "engine-exact-update.v2"          # a Courier that takes {"action": "update", "build": "bNNNNN"} for ANY build, also one off the newest-30 list (Courier build 14 on; build 13 had v1 and could only take a build still on that list)
+CAP_ENGINE_EXACT_UPDATE = "engine-exact-update.v3"          # a Courier that takes {"action": "update", "build": "bNNNNN"} for the builds MultiProxy now asks for: v3 (Courier build 49 on) finds the CUDA 13.5 files; v2 (14 to 48) looked for 13.4 only, v1 (13) only took a build still on the newest-30 list
 
 
 def engine_update_offer(info: dict, pinned: str, can_courier_update: bool = False) -> dict:
@@ -916,13 +924,13 @@ class RemoteServers:
             pass
         return result
 
-    async def courier_log(self, rid: str) -> list:
-        """A Courier device's recent log, for the Log button. An offline device says so plainly instead."""
+    async def courier_log(self, rid: str, lines: Optional[int] = None) -> list:
+        """A Courier device's recent log, for the Log button and Get log (`lines`: how many to ask for; none is the Log button's own 200). An offline device says so plainly instead."""
         r = self._courier(rid)
         if r.online is False:
             raise OtherPcsError(502, log_offline_text(r.id))
         try:
-            return await r.client.log()
+            return await (r.client.log() if lines is None else r.client.log(lines))
         except OtherPcsError as e:
             raise OtherPcsError(502, log_offline_text(r.id)) if e.status == 502 else e
 

@@ -41,7 +41,7 @@ def collect() -> list[tuple[Path, str]]:
     entries += [(ROOT / "courier" / f, f) for f in SETUP_FILES]
     entries += [(ROOT / src, dest) for dest, src in DATA_FILES.items()]
     for path, name in entries:
-        if name in NEVER or name.endswith(".tmp") or "claude" in Path(name).parts[:-1] or packed_files.is_compiled(name):
+        if name in NEVER or re.search(r"\.log(\.\d+)?$", name) or name.endswith(".tmp") or "claude" in Path(name).parts[:-1] or packed_files.is_compiled(name):
             raise SystemExit(f"Refusing to package {name}: it must never be published.")
         if not path.is_file():
             raise SystemExit(f"Can't build the package: {path} is missing.")

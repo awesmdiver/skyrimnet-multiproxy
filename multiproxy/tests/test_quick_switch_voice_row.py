@@ -84,3 +84,39 @@ def test_multiproxy_is_answered_by_the_voice_chosen_on_the_other_device():
     assert chosen(service({"state": "stopped", "installed": True, "model": "breeze"})) is True, "stopped but chosen: still that voice"
     assert chosen(service({"state": "not_installed", "installed": False, "model": "higgs"})) is False, "nothing set up there: the plain 'choose a voice' answer"
     assert chosen(service({"state": "unreachable", "installed": False})) is True, "an unreachable device is reported by the line itself, not as 'choose a voice'"
+
+
+def inworld_stand_in(proxy_module, monkeypatch, confirmed=True):
+    """Inworld's key saved; turning it on or off writes the one setting, as voice_wiring's own set_cloud does."""
+    def set_cloud(on):
+        cfg = proxy_module._load_config()
+        cfg.pop("voice_cloud", None)
+        if on:
+            cfg["voice_cloud"] = "inworld"
+        proxy_module._save_config(cfg)
+    monkeypatch.setattr(proxy_module.voice_handles, "set_cloud", set_cloud, raising=False)
+    monkeypatch.setattr(proxy_module.voice_handles, "cloud_card", lambda: {"hasKey": True, "on": proxy_module._VoicePort.cloud_on(), "confirmed": confirmed}, raising=False)
+    set_cloud(False)
+
+
+def test_inworld_is_one_more_voice_and_picking_it_or_a_device_voice_turns_it_on_and_off(proxy_module, monkeypatch):
+    fake = put_on(proxy_module, monkeypatch, BREEZE_ON_MSI)
+    inworld_stand_in(proxy_module, monkeypatch, confirmed=False)
+    rows = proxy_module._voice_picker_models()
+    mine = next(r for r in rows if r["ai"] == "inworld")
+    assert mine["name"] == "Inworld" and mine["downloaded"] and mine["ask"] is True
+    port = proxy_module._VoicePort()
+    before = port.snapshot()
+    asyncio.run(port.set("Voice", "inworld"))
+    first = port.get()["first"]
+    assert (first["ai"], first["service"], first["model"]) == ("inworld", "Inworld", "Inworld") and port.snapshot() == {"model": "inworld"}
+    asyncio.run(port.restore(before))                          # Undo
+    assert port.snapshot() == before and fake.acted == [], "the device kept its voice, so nothing is asked of it"
+    asyncio.run(port.restore({"model": "inworld"}))            # a saved setup
+    asyncio.run(port.set("Voice", "qwen3tts"))
+    assert not port.cloud_on() and fake.acted == [("MSI", "select", {"id": "MSI", "model": "qwen3tts"})]
+
+
+def test_inworld_is_not_listed_without_a_key(proxy_module):
+    assert all(r["ai"] != "inworld" for r in proxy_module._voice_picker_models())
+

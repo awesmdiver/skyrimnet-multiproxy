@@ -14,6 +14,7 @@ unescaped newline inside a JSON string value -- not any of the three safe repair
 performs, so it's correctly reported broken rather than guessed at).
 """
 import json
+import logging
 import sqlite3
 
 import pytest
@@ -154,14 +155,20 @@ class TestRepairJsonReply:
         assert applied == []
 
 
-def _post_json(test_client, proxy_module, stream=False, model=None):
-    return test_client.post("/v1/chat/completions", json={
+def _post_json(test_client, proxy_module, stream=False, model=None, response_format=None):
+    body = {
         "model": model or (proxy_module.GLM_PREFIX + "glm-4.6"), "stream": stream,
         "messages": [
             {"role": "system", "content": JSON_SYSTEM_PROMPT},
             {"role": "user", "content": "Generate a memory for what just happened."},
         ],
-    })
+    }
+    if response_format:
+        body["response_format"] = response_format
+    return test_client.post("/v1/chat/completions", json=body)
+
+
+JSON_FORMAT = {"type": "json_object"}
 
 
 def _patch_glm_direct_sequence(monkeypatch, proxy_module, replies):
@@ -323,7 +330,9 @@ class TestNonStreamingEndToEnd:
 class TestStreamingJsonHold:
     """Confirmed live (step 1): 0 of 345 real captured streaming requests ever asked for JSON --
     built to spec anyway, since a future job could. These prove the hold-and-check-at-the-end
-    mechanics work, not that this path sees real traffic today."""
+    mechanics work, not that this path sees real traffic today. Since 2026-12-05 a streamed request is
+    held for JSON only when it sets a JSON `response_format` (a streamed request is Dialogue or Combat,
+    always prose), so these send one."""
 
     def _patch_glm_streaming_sequence(self, monkeypatch, proxy_module, chunk_lists):
         calls = {"n": 0}
@@ -348,7 +357,7 @@ class TestStreamingJsonHold:
     ):
         chunks = [self._sse(REAL_FENCED_REPLY[:20]), self._sse(REAL_FENCED_REPLY[20:]), "data: [DONE]\n\n"]
         calls = self._patch_glm_streaming_sequence(monkeypatch, proxy_module, [chunks])
-        resp = _post_json(test_client, proxy_module, stream=True)
+        resp = _post_json(test_client, proxy_module, stream=True, response_format=JSON_FORMAT)
         assert resp.status_code == 200
         events = [e + "\n\n" for e in resp.text.split("\n\n") if e]
         text_events = [e for e in events if e.startswith("data: {")]
@@ -364,7 +373,7 @@ class TestStreamingJsonHold:
         broken_chunks = [self._sse(REAL_BROKEN_REPLY), "data: [DONE]\n\n"]
         ok_chunks = [self._sse(VALID_JSON_REPLY), "data: [DONE]\n\n"]
         calls = self._patch_glm_streaming_sequence(monkeypatch, proxy_module, [broken_chunks, ok_chunks])
-        resp = _post_json(test_client, proxy_module, stream=True)
+        resp = _post_json(test_client, proxy_module, stream=True, response_format=JSON_FORMAT)
         assert resp.status_code == 200
         assert calls["n"] == 2
         rows = _speed_rows(proxy_module.SPEED_HISTORY_DB)
@@ -375,11 +384,70 @@ class TestStreamingJsonHold:
     ):
         broken_chunks = [self._sse(REAL_BROKEN_REPLY), "data: [DONE]\n\n"]
         self._patch_glm_streaming_sequence(monkeypatch, proxy_module, [broken_chunks, broken_chunks])
-        resp = _post_json(test_client, proxy_module, stream=True)
+        resp = _post_json(test_client, proxy_module, stream=True, response_format=JSON_FORMAT)
         assert resp.status_code == 502
         rows = _speed_rows(proxy_module.SPEED_HISTORY_DB)
         assert rows[0]["success"] == 0
         assert rows[0]["fail_reason"] == "broken reply"
+
+
+# A dialogue prompt carrying a mod's action descriptions (Political Engine, a player's log 2026-12-05): they say "JSON only" many times, the reply is spoken prose.
+MOD_ACTIONS_DIALOGUE_PROMPT = (
+    "You are Hemming Black-Briar, a Male Nord in Skyrim. Speak as him, in one or two lines.\n"
+    "## Available actions\n"
+    "- ProposeTreaty: the speaker offers a treaty. Parameters: Return JSON only, with the keys target and terms.\n"
+    "- DeclareRivalry: Respond with a JSON object naming the rival faction.\n"
+    "- ShareIntel: parameters as ```json {\"topic\": \"...\"}```, JSON only.\n"
+)
+PROSE_REPLY = "Mind your tongue, stranger. The Black-Briars don't take kindly to threats in Riften."
+
+
+class TestWhenAReplyMustBeJson:
+    """(2026-12-05) In this order: a JSON response_format says yes; a job that is always prose (Dialogue, Combat, any streamed request) says no; else the prompt text."""
+
+    def test_the_order_of_the_rules(self, proxy_module):
+        ask = proxy_module._expects_json_reply
+        assert ask(JSON_SYSTEM_PROMPT, [])                                                     # a memory prompt, nothing else known: still checked
+        assert ask(JSON_SYSTEM_PROMPT, [], job_key="memory")
+        assert not ask(MOD_ACTIONS_DIALOGUE_PROMPT, [], job_key="dialogue")
+        assert not ask(MOD_ACTIONS_DIALOGUE_PROMPT, [], job_key="dialogue/combat")
+        assert not ask(MOD_ACTIONS_DIALOGUE_PROMPT, [], streamed=True)                         # SkyrimNet not linked: no job known, but it streams
+        assert ask(MOD_ACTIONS_DIALOGUE_PROMPT, [], job_key="dialogue/memory")                 # might be a JSON job: the prompt decides
+        assert ask("Say hello.", [], job_key="dialogue", streamed=True, response_format={"type": "json_schema", "json_schema": {}})
+        assert not ask("Say hello.", [], response_format={"type": "text"})
+
+    def test_a_streamed_dialogue_reply_is_passed_through_untouched(self, test_client, proxy_module, monkeypatch, caplog):
+        caplog.set_level(logging.INFO)
+        calls = {"n": 0}
+
+        async def streaming(system_prompt, messages, model, max_tokens, **extra):
+            calls["n"] += 1
+            for part in (PROSE_REPLY[:30], PROSE_REPLY[30:]):
+                yield TestStreamingJsonHold._sse(part)
+            yield "data: [DONE]\n\n"
+
+        monkeypatch.setattr(proxy_module, "call_glm_streaming", streaming)
+        resp = test_client.post("/v1/chat/completions", json={
+            "model": proxy_module.GLM_PREFIX + "glm-4.6", "stream": True,
+            "messages": [{"role": "system", "content": MOD_ACTIONS_DIALOGUE_PROMPT}, {"role": "user", "content": "What do you want?"}]})
+        assert resp.status_code == 200 and calls["n"] == 1
+        said = "".join(json.loads(e[6:])["choices"][0]["delta"].get("content") or "" for e in resp.text.split("\n\n") if e.startswith("data: {"))
+        assert said == PROSE_REPLY
+        assert "asked again" not in caplog.text and "valid JSON" not in caplog.text
+        assert _speed_rows(proxy_module.SPEED_HISTORY_DB)[0]["reply_repair"] in (None, "fine")
+
+    def test_a_json_response_format_is_still_checked(self, test_client, proxy_module, monkeypatch):
+        calls = _patch_glm_direct_sequence(monkeypatch, proxy_module, [PROSE_REPLY, VALID_JSON_REPLY])
+        resp = test_client.post("/v1/chat/completions", json={
+            "model": proxy_module.GLM_PREFIX + "glm-4.6", "stream": False, "response_format": JSON_FORMAT,
+            "messages": [{"role": "user", "content": "Describe the weather."}]})          # (no word about JSON in the prompt)
+        assert resp.status_code == 200 and calls["n"] == 2
+        assert _speed_rows(proxy_module.SPEED_HISTORY_DB)[0]["reply_repair"] == "asked_again"
+
+    def test_a_memory_prompt_is_still_checked(self, test_client, proxy_module, monkeypatch):
+        calls = _patch_glm_direct_sequence(monkeypatch, proxy_module, [PROSE_REPLY, VALID_JSON_REPLY])
+        resp = _post_json(test_client, proxy_module)
+        assert resp.status_code == 200 and calls["n"] == 2
 
 
 class TestRepairLineDashboard:

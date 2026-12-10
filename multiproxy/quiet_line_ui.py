@@ -13,6 +13,9 @@ CSS = r"""
     border:2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color:var(--accent); animation:qlSpin 0.8s linear infinite }
   @keyframes qlSpin { to { transform:rotate(360deg) } }
   @media (prefers-reduced-motion:reduce) { .ql-ring { display:none } }
+  /* On the Voice tab the words sit at the end of the voice's own row (2026-12-05, design/mockup-voice-quiet-line-placement.html): " · " only when there are words */
+  .ql-in { color:var(--muted) }
+  .ql-in:not(:empty)::before { content:' \00B7  ' }
 """
 
 JS = r"""
@@ -33,6 +36,11 @@ function qlLine() {
   if (!qlTimer) { qlTimer = setInterval(qlTick, 1000); setTimeout(qlTick, 0); }
   const h = qlInner(qlState);
   return '<div class="ql-line" data-ql role="status" aria-live="polite" title="' + qlEsc(h ? h.replace(/<[^>]*>/g, '') : '') + '">' + h + '</div>';
+}
+// The same words inline, at the end of a row (the Voice tab's voice row): empty when all is quiet, and the row's height never changes.
+function qlInline() {
+  if (!qlTimer) { qlTimer = setInterval(qlTick, 1000); setTimeout(qlTick, 0); }
+  return '<span class="ql-in" data-ql role="status" aria-live="polite">' + qlInner(qlState) + '</span>';
 }
 async function qlTick() {
   const els = Array.from(document.querySelectorAll('[data-ql]'));

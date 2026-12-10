@@ -21,6 +21,7 @@ speak: it would say the dialogue twice. Never logs a line's text, a key or a sam
 """
 import asyncio
 import collections
+import contextlib
 import base64
 import binascii
 import io
@@ -29,6 +30,7 @@ import struct
 import time
 import wave
 from array import array
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, FastAPI, Request
@@ -36,10 +38,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from lipsync_estimate import MouthShaper
 from voice_clips import voice_key
-from voice_engine import NEEDS_WORDS, STREAMING_VOICES, WORDS_HEADER, WORDS_NOTE, EngineBusy, NeedsWords, VoiceEngineError
-from voice_service import ENROLL_MAX_BYTES, STALE, Job, convert_tags, count_words, has_words, line_reason, voice_line_row, voice_uses_tags
+from voice_engine import (LINE_FAILED, NEEDS_WORDS, SRC_RATE, STREAMING_VOICES, WORDS_HEADER, WORDS_NOTE, EngineBusy, NeedsWords, VoiceEngineError,
+                          engine_pieces, stream_rate_of)
+from voice_service import ENROLL_MAX_BYTES, GAME_SOUND_MAX_BYTES, STALE, Job, convert_for, count_words, has_words, line_reason, voice_line_row
+import voice_backups
+import voice_inworld_cloud
 
-SRC_RATE = 24000                  # what Breeze makes (mono, signed 16-bit little-endian)
 DEFAULT_RATE = 48000              # when a request names no rate
 VOICE_PREFIX = "23__"             # SkyrimNet asks for `23__<name>` after it cloned `<name>`
 MODEL_ID = "inworld-tts-2"        # echoed back, as Inworld does
@@ -66,18 +70,17 @@ LIPSYNC_MODE = "estimated"        # ONE place to change the mouth data: "estimat
 # What a person can be told (quoted in the handoff; the design side sends them through a Gemini pass).
 NO_KEY = "SkyrimNet key needed · SkyrimNet sent no key. Enter any text in its API key box for the Inworld engine."
 DOOR_OFF = "Streaming voice off · Streaming voice isn't turned on in MultiProxy."
-NOT_BREEZE = "Works with Breeze only · Streaming voice only works with Breeze. Choose Breeze in the Voice tab."
+NOT_BREEZE = "Works with Breeze and Fish Audio only · Choose **Breeze** or **Fish Audio** in the Voice tab."
 ELSEWHERE = "Can't reach Breeze PC · MultiProxy can't reach the PC running Breeze. Check it's on, or use SkyrimNet's OpenAI-Compatible engine."
 OLD_COURIER = "Courier can't stream yet · Courier on the Breeze PC is older and can't stream yet. Update it, or use OpenAI-Compatible in SkyrimNet."
 NOT_RUNNING = "Breeze not running · Press Start in MultiProxy."
 RESTARTING = "Breeze restarting · Breeze stopped and MultiProxy is starting it again. Try the line again in a moment."
-STARTING = "Breeze still starting · Try the line again in a moment."
+STARTING = "Voice still starting · Try again."
 TOO_MANY = "Voice queue full · Too many lines are waiting for the voice, so this one was dropped."
 NO_WORDS = "Clip words missing · Couldn't read words in `{voice}`'s clip for Breeze. Add a clear clip or type its words on the **Voice** page."
 NO_VOICE = "Voice not registered · That voice isn't registered yet—SkyrimNet will clone it first."
 BAD_REQUEST = "Couldn't read request · MultiProxy couldn't read that request."
 NO_CLIP = "Voice sample missing · The clone request included no voice sample."
-LINE_FAILED = "Voice line not made · Breeze couldn't make this line."
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -134,46 +137,6 @@ def lipsync_for(start_s: float, dur_s: float, pcm: bytes = b"", rate: int = DEFA
         except Exception:                                    # mouths are never worth a lost line: fall back to the flat data
             pass
     return {"lipsyncAlignment": {"visemes": ["sil"], "visemeStartTimeSeconds": [round(start_s, 4)], "visemeEndTimeSeconds": [round(start_s + dur_s, 4)]}}
-
-
-async def engine_pieces(r):
-    """The PCM pieces of an engine answer, as they arrive: (pcm bytes, their sample rate). A streamed answer (SSE events with base64 `audio`) comes piece by piece; an engine that was
-    started without a streaming entry answers with one whole WAV instead, which is handed on as a single piece (the line then arrives all at once, but it still arrives)."""
-    if r.headers.get("X-Sample-Rate"):                                   # the second Breeze engine: raw 16-bit PCM, whole samples (voice_breezecpp.PcmBody)
-        rate = int(r.headers["X-Sample-Rate"])
-        async for piece in r.content.iter_any():
-            yield piece, rate
-        return
-    if "event-stream" not in (r.headers.get("Content-Type") or ""):
-        data = await r.read()
-        try:
-            with wave.open(io.BytesIO(data)) as w:
-                yield w.readframes(w.getnframes()), w.getframerate()
-        except (wave.Error, EOFError):
-            raise VoiceEngineError(502, LINE_FAILED)
-        return
-    buf = b""
-    async for chunk in r.content.iter_any():
-        buf += chunk
-        while b"\n\n" in buf:
-            event, buf = buf.split(b"\n\n", 1)
-            for line in event.split(b"\n"):
-                if not line.startswith(b"data:"):
-                    continue
-                try:
-                    j = json.loads(line[5:])
-                except ValueError:
-                    continue
-                if not isinstance(j, dict):
-                    continue
-                if j.get("type") == "error" or j.get("error"):
-                    raise VoiceEngineError(502, LINE_FAILED)
-                a = j.get("audio")
-                if a:
-                    try:
-                        yield base64.b64decode(a), SRC_RATE
-                    except (binascii.Error, ValueError):
-                        continue
 
 
 class DryWatch:
@@ -282,6 +245,11 @@ class Line:
         self.words = count_words(text)          # (for the line's record: the number only, never the words)
         self.reason = ""                       # why it was not made (voice_service.LINE_REASONS)
         self.new_voice: Optional[bool] = None
+        self.heard = text                      # the words as SkyrimNet sent them (set by the door), for Quick Test's Recent lines
+        self.spoken_by = ""                    # with voice backups: the place that made it, and why the first one did not
+        self.spoken_why = ""
+        self.cloud = door.cloud()              # Inworld's own cloud voice, when it is the voice as the line arrives (a line never switches once it is being made)
+        self.kept = bytearray() if getattr(door.service, "on_game_sound", None) is not None else None          # the line's sound for Recent lines (memory only, capped)
 
     def start(self) -> None:
         self.task = asyncio.ensure_future(self._run())
@@ -311,6 +279,7 @@ class Line:
         door, service = self.door, self.door.service
         got_turn = False
         job = Job(event_id="inworld", text="", arrived=self.arrived)
+        getattr(service, "on_talk", lambda: None)()
         began = getattr(service, "line_began", None)
         if began is not None:
             began(id(self), self.arrived, self.text)          # "Why is it quiet?": a game line is in progress (quiet_line.py)
@@ -324,27 +293,16 @@ class Line:
                 self.waited = max(0.0, self.turn_at - self.arrived - job.pause)
                 self.new_voice = service.is_new_voice(self.key) if hasattr(service, "is_new_voice") else None
                 left = service.stale_after - (time.time() - self.arrived - job.pause)
-                if not has_words(self.text):
+                if self.cloud.says_nothing(self.text) if self.cloud is not None else not has_words(self.text):
                     await self._silence()
                     return
-                resampler: Optional[Resampler] = None
                 service.note_game_voice(self.key)
-                async with door.runner.open_speech(self.text, None, voice=self.key, busy_timeout_ms=int(max(1, left) * 1000), timeout=ENGINE_TIMEOUT_SECONDS, stream=True) as r:
-                    try:
-                        self.words_note = (getattr(r, "headers", None) or {}).get(WORDS_HEADER) or WORDS_NOTE.get()          # (relayed: the Courier's header; this device: set in this task)
-                    except Exception:
-                        pass
-                    async for pcm, rate in engine_pieces(r):
-                        if resampler is None:
-                            resampler = Resampler(rate, self.rate)
-                        out = await asyncio.to_thread(resampler.feed, pcm) if len(pcm) > 9600 else resampler.feed(pcm)
-                        if not out:
-                            continue
-                        self.held += out
-                        if self.cushion is None or self.cushion.arrived(time.time(), len(out) / 2 / self.rate):
-                            await self._flush()
-                await self._flush()                                            # a line that ended inside the cushion: all of it now
-                if getattr(service, "prep", None) is not None: service.prep.note_spoken(self.key, None)          # (the engine prepared this voice's clip: the same clip and words as a standard line, so the same prepared voice)
+                strength = service.strength_of(self.text, self.arrived) if hasattr(service, "strength_of") else None          # the speaker's own emotion strength, else Everyone's
+                if getattr(service, "covered", lambda: False)():
+                    await self._speak_covered(strength, left)
+                else:
+                    await self._speak_stream(strength, left)
+                if self.cloud is None and getattr(service, "prep", None) is not None: service.prep.note_spoken(self.key, None)          # (the engine prepared this voice's clip: the same clip and words as a standard line, so the same prepared voice)
                 await self._put(("end", None))
             except asyncio.CancelledError:
                 self.hung_up = True
@@ -357,8 +315,9 @@ class Line:
                 if isinstance(e, NeedsWords) or e.message == NEEDS_WORDS:                   # the words of this voice's clip were never found: a clear message, never a line in a wrong voice
                     await self._fail(400, NO_WORDS.format(voice=self.key))
                     return
-                door.maybe_restart(e)
-                await self._fail(e.status if 400 <= e.status < 600 else 502, RESTARTING if door.restarting else (e.message or LINE_FAILED))
+                if self.cloud is None:
+                    door.maybe_restart(e)
+                await self._fail(e.status if 400 <= e.status < 600 else 502, RESTARTING if door.restarting and self.cloud is None else (e.message or LINE_FAILED))
             except Exception as e:                              # never let a line vanish without its caller hearing why
                 service.log(f"Streaming voice line failed: {e.__class__.__name__}")
                 self.reason = "other"
@@ -366,10 +325,13 @@ class Line:
         finally:
             if got_turn:
                 service.queue.release()
+            getattr(service, "on_talk", lambda: None)()          # (quiet is counted from the end of the line)
             ended = getattr(service, "line_ended", None)
             if ended is not None:
                 ended(id(self))
             door.lines.discard(self)
+            if not self.hung_up and hasattr(service, "tell_spoken"):
+                service.tell_spoken(self.spoken_by, self.spoken_why, time.time() - self.arrived, self.waited, self.error)
             if self.stream and self.spoke and not self.hung_up:          # the gap count ends when the last piece has really left: wait for the reader (never for long)
                 try:
                     await asyncio.wait_for(self.left.wait(), DRAIN_WAIT_SECONDS)
@@ -377,6 +339,90 @@ class Line:
                     pass
             self._log_end()
             self._record()
+            if not self.error and not self.hung_up and self.spoke and hasattr(service, "game_sound"):
+                service.game_sound(self.heard, self.key, wav_chunk(bytes(self.kept), self.rate) if self.kept else None, getattr(self, "who", None))
+
+    async def _speak_stream(self, strength, left: float) -> None:
+        """The line from the first place's voice (a device's engine, or Inworld's cloud), handed on as it is made."""
+        if self.cloud is not None:
+            async with contextlib.aclosing(self.cloud.stream(self.text, voice=self.key, timeout=ENGINE_TIMEOUT_SECONDS)) as pieces:
+                await self._hand_on(pieces)
+            return
+        async with self.door.runner.open_speech(self.text, None, voice=self.key, busy_timeout_ms=int(max(1, left) * 1000), timeout=ENGINE_TIMEOUT_SECONDS, stream=True,
+                                                **({"guidance_scale": strength} if strength is not None else {})) as r:
+            try:
+                self.words_note = (getattr(r, "headers", None) or {}).get(WORDS_HEADER) or WORDS_NOTE.get()          # (relayed: the Courier's header; this device: set in this task)
+            except Exception:
+                pass
+            await self._hand_on(engine_pieces(r, stream_rate_of(self.door.service.engine.status().get("model"))))          # (the engine does not say its pieces' rate: Fish's are 44.1 kHz, Breeze's 24)
+
+    async def _hand_on(self, pieces) -> None:
+        """(PCM, rate) pieces as they are made -> SkyrimNet's rate, through the start cushion."""
+        resampler: Optional[Resampler] = None
+        async for pcm, rate in pieces:
+            if resampler is None:
+                resampler = Resampler(rate, self.rate)
+            out = await asyncio.to_thread(resampler.feed, pcm) if len(pcm) > 9600 else resampler.feed(pcm)
+            if not out:
+                continue
+            self.held += out
+            if self.cushion is None or self.cushion.arrived(time.time(), len(out) / 2 / self.rate):
+                await self._flush()
+        await self._flush()                                            # a line that ended inside the cushion: all of it now
+
+    async def _speak_covered(self, strength, left: float) -> None:
+        """With voice backups: stream from the first place while it can; when it can't start the line, a backup makes it whole. Once a line is playing it never switches."""
+        service = self.door.service
+        backups = service.backups
+        first = backups.chain()[0]
+        tried: tuple = ()
+        if (first == voice_backups.CLOUD) == (self.cloud is not None) and backups.pick() == first and self.door.first_refusal() is None:
+            self.spoken_by = first
+            stream = asyncio.ensure_future(self._speak_stream(strength, left))
+            try:
+                limit = voice_backups.LINE_DEADLINE - voice_backups.RESERVE_SECONDS - (time.time() - self.arrived)
+                done, _ = await asyncio.wait({stream}, timeout=max(voice_backups.MIN_ATTEMPT, limit))
+                if not done and not self.spoke and not self.held:
+                    free = getattr(self.door.runner, "free_after_timeout", None) if self.cloud is None else None
+                    if free is not None:
+                        free(self.key)
+                    backups.failed(first, "took too long")
+                    if self.cloud is not None:          # a paid line is never asked of Inworld twice
+                        tried = (first,)
+                        if backups.pick(tried) is None:
+                            raise VoiceEngineError(503, voice_inworld_cloud.TIMED_OUT)
+                else:
+                    try:
+                        await stream
+                        backups.worked(first)
+                        self.spoken_by = first
+                        return
+                    except VoiceEngineError as e:
+                        if self.spoke or self.held or not voice_backups.place_failure(e):
+                            raise
+                        backups.failed(first, str(e.message).split(" · ")[0].replace("`", "").lower())
+                        if self.cloud is not None:
+                            tried = (first,)
+                            if backups.pick(tried) is None:
+                                raise
+            finally:
+                if not stream.done():
+                    stream.cancel()
+                    await asyncio.gather(stream, return_exceptions=True)
+        def asking(place, why):          # kept as each place is asked, so a failed line names the right one
+            self.spoken_by, self.spoken_why = place or "", why
+        res, _spoken, self.spoken_by, self.spoken_why = await service.speak_covered(self.heard, self.text, None, None, None, None, self.key, self.arrived, strength, asking, **({"tried": tried} if tried else {}))
+        if res.path:
+            try:
+                wav = await asyncio.to_thread(Path(res.path).read_bytes)
+            finally:
+                Path(res.path).unlink(missing_ok=True)
+        else:
+            wav = res.wav
+        with wave.open(io.BytesIO(wav), "rb") as w:
+            rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+        self.held += await asyncio.to_thread(Resampler(rate, self.rate).feed, pcm)
+        await self._flush()
 
     def _record(self) -> None:
         """Save the line's small row (mode `stream`, with the time to the first sound), as a standard line is saved. A line the caller hung up on is not saved, like a standard one. Never touches the line."""
@@ -414,6 +460,11 @@ class Line:
         for at in range(0, len(out), self.slice_bytes):
             first = not self.spoke
             pcm = out[at: at + self.slice_bytes]
+            if self.kept is not None:
+                if len(self.kept) + len(pcm) <= GAME_SOUND_MAX_BYTES:
+                    self.kept += pcm
+                else:
+                    self.kept = None          # (too long to keep: Recent lines gets the words only)
             self.to_leave.append(len(pcm) / 2 / self.rate)
             await self._put(("audio", self._line_piece(pcm, first)))
             if first:
@@ -439,10 +490,10 @@ class Line:
         self.who = service.speaker_of(self.text, self.arrived) if hasattr(service, "speaker_of") else None          # (who said it, from SkyrimNet's log: saved with the line too, never the words)
         if self.error or self.hung_up:
             why = f"stopped after {self.sent_seconds:.1f} s of speech: {self.error}" if self.error and self.spoke else self.error or "SkyrimNet hung up"
-            service.log_line("Inworld", self.key, None, total, why, None, mode=mode, details=details, who=self.who)
+            service.log_line("Inworld", self.key, None, total, why, None, mode=mode, details=details, who=self.who, place=self.spoken_by, why=self.spoken_why)
         else:
             service.log_line("Inworld", self.key, None, total, "", self.sent_seconds, mode=mode, first_sound=self.first_audio, details=details,
-                             outcome=self.dry.note() if self.stream else "", who=self.who)
+                             outcome=self.dry.note() if self.stream else "", who=self.who, place=self.spoken_by, why=self.spoken_why)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -485,7 +536,8 @@ class InworldDoor:
         as clones (`source` IVC, the id the clone call gave)."""
         enrolled = self.service.enrolled()
         voices = [{"voiceId": n, "displayName": n, "langCode": "EN_US", "description": "", "tags": [], "name": n, "source": "SYSTEM"} for n in await self.voice_names()]
-        voices += [{"voiceId": VOICE_PREFIX + k, "displayName": k, "langCode": "EN_US", "description": "", "tags": [], "name": k, "source": "IVC"} for k in sorted(enrolled)]
+        voices += [{"voiceId": VOICE_PREFIX + k, "displayName": k, "langCode": "EN_US", "description": (enrolled[k] or {}).get("note") or "", "tags": [], "name": k, "source": "IVC"}
+                   for k in sorted(enrolled)]
         return {"voices": voices}
 
     def tell(self, what: str, message: str) -> None:
@@ -500,9 +552,16 @@ class InworldDoor:
     def local(self):
         return getattr(self.service.engine, "local", self.service.engine)
 
-    def _remote(self):
-        """The engine on another PC when Breeze runs there, else None."""
+    def cloud(self):
+        """Inworld's cloud voice while it is the player's voice, else None."""
         eng = self.service.engine
+        return eng.cloud if getattr(eng, "cloud_on", lambda: False)() else None
+
+    def _remote(self):
+        """The engine on another PC when Breeze runs there, else None (also while Inworld is the voice: no device speaks then)."""
+        eng = self.service.engine
+        if self.cloud() is not None:
+            return None
         return getattr(eng, "remote", None) if getattr(eng, "location", "this") != "this" else None
 
     @property
@@ -546,10 +605,19 @@ class InworldDoor:
             self.restarting = False
 
     def refusal(self) -> Optional[tuple]:
-        """(status, message) when the door can't answer now, else None."""
-        eng = self.service.engine
+        """(status, message) when the door can't answer now, else None. With voice backups a usable one answers for a first place that can't."""
         if not getattr(self.local, "inworld_door", False):
             return 503, DOOR_OFF
+        no = self.first_refusal()
+        if no and getattr(self.service, "covered", lambda: False)() and self.service.backups.pick() is not None:
+            return None
+        return no
+
+    def first_refusal(self) -> Optional[tuple]:
+        """Why the first place can't stream a line now, else None."""
+        eng = self.service.engine
+        if self.cloud() is not None:
+            return None if eng.status().get("ready") else (503, eng.not_ready_message() or NOT_RUNNING)
         if getattr(eng, "location", "this") != "this":
             rem = self._remote()
             return self._remote_refusal(rem) if rem is not None else (503, ELSEWHERE)
@@ -616,8 +684,10 @@ class InworldDoor:
         if self.service.queue.waiting >= MAX_WAITING:
             self.service.log(f"Streaming voice: {self.service.queue.waiting} lines are already waiting, so this one was dropped.")
             return error_response(TOO_MANY, 429, 8)
-        text, _dropped = convert_tags(text, sounds=voice_uses_tags(self.service.engine.status().get("model")))
+        heard = text
+        text, _dropped = convert_for(self.service.engine.status().get("model"), text)
         line = Line(self, text, key, rate, wants_lip=stream and "lipsyncConfig" in body, stream=stream)
+        line.heard = heard
         self.lines.add(line)
         line.start()
         first = None
@@ -711,16 +781,18 @@ class InworldDoor:
             return error_response(BAD_REQUEST, 400, 3)
         if not getattr(self.local, "inworld_door", False):
             return error_response(DOOR_OFF, 503)
-        if getattr(self.service.engine, "location", "this") != "this":
+        if self.cloud() is None and getattr(self.service.engine, "location", "this") != "this":
             rem = self._remote()
             if rem is None or rem.status().get("state") == "unreachable":
                 return error_response(ELSEWHERE, 503)
             if not rem.can_relay_stream():
                 return error_response(OLD_COURIER, 503)
         try:
-            await self.service.enroll(name, wav, "")                         # the existing registration; the sample is kept nowhere new
+            note = body.get("description") if isinstance(body.get("description"), str) else ""
+            await self.service.enroll(name, wav, "", note=note)              # the existing registration; the sample is kept nowhere new
         except VoiceEngineError as e:
             return error_response(e.message, e.status if 400 <= e.status < 600 else 400, 3)
+        self._names_at = 0.0                                                 # (the next question about voices reads the list again)
         await self._words(key)
         voice = {"voiceId": VOICE_PREFIX + key, "langCode": body.get("langCode") or "EN_US", "displayName": body.get("displayName") or name, "name": key,
                  "description": body.get("description") or "", "source": "IVC", "owned": True}
@@ -731,7 +803,7 @@ class InworldDoor:
         registered, the log says plainly what is missing and the lines for it get the clear message until words are found (or typed on the Voice page)."""
         service = self.service
         try:
-            if not service._needs_words() or self.local.clips.words_for(key):
+            if not service._needs_words() or key in service.words_kept or self.local.clips.words_for(key):
                 return
             service.start_words(key)
             task = service.words_tasks.get(key)
@@ -807,7 +879,10 @@ def build_router(service) -> APIRouter:
             return bad
         key = key_of(voice_id)
         if key and key in service.enrolled():
-            return {"voiceId": VOICE_PREFIX + key, "name": key, "displayName": key, "langCode": "EN_US", "source": "IVC", "owned": True}
+            # SkyrimNet writes which sample a clone came from into `description` and replaces a clone that does not say (its log: "made from a different sample").
+            # Said only while the device that speaks still has the clip, so a lost one is sent again.
+            note = service.enrolled()[key].get("note") if key in await door.voice_names() else None
+            return {"voiceId": VOICE_PREFIX + key, "name": key, "displayName": key, "langCode": "EN_US", "source": "IVC", "owned": True, **({"description": note} if note else {})}
         return error_response(NO_VOICE, 404, 5)
 
     @r.delete("/voices/v1/voices/{voice_id}")
@@ -816,7 +891,9 @@ def build_router(service) -> APIRouter:
             return bad
         key = key_of(voice_id)
         if key:
+            await service.learn_words(key)          # (before its words file goes with the clip)
             service.forget(key)
+            door._names_at = 0.0
         return {}
 
     @r.post("/voices/v1/voices:clone")

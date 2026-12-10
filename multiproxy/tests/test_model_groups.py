@@ -211,8 +211,8 @@ class TestTheRestOfTheProviders:
         assert g[0] == "typesafe/jev-1.13" and g[-1] in ("typesafe/jev-latest", "typesafe/jev-preview")
 
     def test_kilo_keeps_the_family_not_the_maker(self):
-        res = {f: c for f, c, _ in fam("kilo", OTHERS["kilo"])}
-        assert res == {"Sonnet": 1, "Opus": 1, "GPT": 1, "Flash": 1, "Grok": 1, "Kilo Auto": 1}
+        got = _run({}, f"console.log(JSON.stringify(mgGroupRows('kilo', {json.dumps(OTHERS['kilo'])}).map(g => [g.family, g.groups.map(f => f.family)])));")
+        assert got == [["Anthropic", ["Sonnet", "Opus"]], ["OpenAI", ["GPT"]], ["Google", ["Flash"]], ["xAI", ["Grok"]], ["Kilo", ["Kilo Auto"]]]          # several makers: maker first
 
     def test_a_name_that_leaves_nothing_is_other_and_goes_last(self):
         res = fam("kilo", [["a/x", "5.5", ""], ["a/y", "Sonnet 5", ""], ["a/z", "V2", ""]])

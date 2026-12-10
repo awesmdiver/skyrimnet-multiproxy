@@ -648,7 +648,7 @@ class TestNoLeak:
         seen.append(await courier.call("GET", "/courier/v1/log"))
         seen.append(await courier.call("POST", "/courier/v1/claude/signout"))
         leak_scan(world, *seen, "\n".join(x.getMessage() for x in caplog.records))
-        logfile = courier.courier.settings.path.parent / "logs" / "courier.log"
+        logfile = cr.courier_log_path(courier.courier.settings.path.parent)
         if logfile.exists():
             assert GOOD not in logfile.read_text(errors="replace")
 

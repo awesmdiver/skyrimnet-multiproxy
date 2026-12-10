@@ -17,10 +17,10 @@ class TestNewJobs:
         got = job_names.parse_text_table(text)
         assert got["player_option_translation"] == {"name": "Player Option Translation", "about": "Translates the dialogue menu."}
 
-    async def test_a_job_nobody_described_shows_its_raw_name_and_a_plain_line_not_an_error(self):
+    async def test_a_job_nobody_described_shows_a_readable_name_and_a_plain_line_not_an_error(self):
         j = job_names.JobNames()
         info = j.info("bard_play_song")
-        assert info["name"] == "bard_play_song" and info["about"] == job_names.NO_DESCRIPTION
+        assert info["name"] == "Bard Play Song" and info["about"] == job_names.NO_DESCRIPTION
 
     async def test_an_unknown_job_still_routes_to_other_and_other_has_a_label(self):
         table = {"dialogue": {"max_tokens": 100, "temperature": 0.7}, "UniversalTranslator": {"max_tokens": 50, "temperature": 0.2}}

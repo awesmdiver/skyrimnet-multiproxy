@@ -47,8 +47,11 @@ from fastapi.responses import JSONResponse, Response
 
 import field_log
 import stt_capture
+import voice_backups
 from voice_clips import BAD_CLIP, REFERENCE_MAX_SECONDS, ClipFormatError, clip_facts, prepare_reference, voice_key  # noqa: F401  (moved there: the Courier needs it too)
 from voice_engine import BREEZE_VOICE_SLOTS, EngineBusy, EngineRefusedBusy, EngineTokenLimit, NEEDS_WORDS, REFERENCE_MAX_BYTES, VOICE_MODELS, NeedsWords, VoiceEngine, VoiceEngineError
+from voice_engine import FREE_TAG, drop_free_tags, free_tags_of, free_words, is_free_tag, is_sound
+from voice_inworld_cloud import inworld_sounds
 import readable_json
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -127,6 +130,21 @@ ALLOWED_TAGS = {f"{kind}:{name}" for kind, names in (("emotion", EMOTIONS), ("st
 _NATIVE_TAG = re.compile(r"<\|\s*([a-z]+)\s*:\s*([a-z_]+)\s*\|>", re.I)      # what SkyrimNet sends today: <|emotion:fear|>
 _BRACKET_TAG = re.compile(r"\[\s*(emotion|prosody|style|sfx)\s*-\s*([a-z_]+)\s*\]", re.I)        # SkyrimNet's own spelling before it converts: [emotion-fear]
 _ANY_PIPE_TAG = re.compile(r"<\|[^|>]*\|>")
+# Anything shaped like a voice tag: lowercase words joined by hyphens in square brackets, maybe with a stray "!" or ":" (2026-12-05: a small model garbled them, "[makeup-excitement]",
+# "[emotion-emotion-affection!emotion-awe]", "[style-a-a-a-shock]"). Not on the allowed list and not something a tag can be read from, it would be read out loud, so it goes. Real words
+# in brackets ("[Lydia smiles]", "[sighs]") have no such shape: they are free-form tags (voice_engine.is_free_tag), as is a hyphenated one with no stray mark. The page's own copy is quicktest_voice_ui.py's QT_BROKEN_TAG; MultiProxy's reply fixer uses this one.
+TAG_SHAPED = re.compile(r"\[([a-z][a-z_!:]*-[a-z_!:\-]*)\]")
+_TAG_KINDS = ("emotion", "prosody", "style", "sfx")
+
+
+def mapped_tag(inner: str) -> Optional[str]:
+    """The allowed tag ("prosody:speed_slow") a tag-shaped token's inside means ("prosody-speed-slow"), or None when it means none."""
+    parts = [p for p in re.split(r"[-!:]+", inner.lower()) if p]
+    if len(parts) >= 2 and parts[0] in _TAG_KINDS:
+        key = f"{parts[0]}:{'_'.join(parts[1:])}"
+        if key in ALLOWED_TAGS:
+            return key
+    return None
 
 
 _SFX_RUN = re.compile(r"(?:\s*<\|sfx:[a-z]+\|>\s*)+")
@@ -161,6 +179,34 @@ def voice_uses_tags(model_key) -> bool:
         return False                                          # Inworld's cloud voice (voice_inworld_cloud.py): it does not know Higgs's tags
     vm = VOICE_MODELS.get(str(model_key or ""))
     return True if vm is None else bool(vm.uses_tags)
+
+
+def free_tags_for(model_key) -> str:
+    """voice_engine.free_tags_of for a voice by its key; "instruct" for Inworld's cloud voice, which takes the words in brackets (voice_inworld_cloud.inworld_parts)."""
+    key = str(model_key or "")
+    return "instruct" if key == "inworld" else free_tags_of(VOICE_MODELS.get(key))
+
+
+def voice_sounds(model_key):
+    """What convert_tags does with a sound tag for this voice: True writes the sound after the tag (Higgs), "keep" leaves the tag for the voice to word itself (Fish Audio's brackets), False removes it."""
+    vm = VOICE_MODELS.get(str(model_key or ""))
+    if vm is not None and vm.brackets:
+        return "keep"
+    return voice_uses_tags(model_key)
+
+
+def convert_for(model_key, text: str) -> tuple:
+    """convert_tags as the voice `model_key` needs it: (text for the engine, tags removed)."""
+    return convert_tags(text, sounds=voice_sounds(model_key), free=free_tags_for(model_key))
+
+
+def nothing_to_say(model_key, converted: str, dropped: list) -> bool:
+    """A converted line left with no words (only sounds or tags), to be answered with silence."""
+    if str(model_key or "") == "inworld":          # a custom tag is an instruction there, not words; a sound such as "[laughs]" is made
+        converted = FREE_TAG.sub(lambda m: m.group(0) if is_sound(free_words(m.group(1))) else "", converted)
+    if has_words(converted):
+        return False
+    return not voice_uses_tags(model_key) or bool(dropped and not _ANY_PIPE_TAG.search(converted))
 
 
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
@@ -201,10 +247,12 @@ def has_words(text: str) -> bool:
     return re.search(r"[A-Za-z0-9\u00C0-\uFFFF]", _ANY_PIPE_TAG.sub("", text or "")) is not None
 
 
-def convert_tags(text: str, sounds: bool = True) -> tuple:
+def convert_tags(text: str, sounds: bool = True, free: str = "keep") -> tuple:
     """(text for the engine, tags removed). Only the 43 tags the model knows pass: an unknown one would be read out loud, so it is removed. A
     sound-effect tag gets its written sound straight after it (`sounds` False, for a voice that cannot make the sound: the tag goes and nothing is written, see
-    drop_sound_tags). SkyrimNet's bracket spelling is turned into the engine's spelling."""
+    drop_sound_tags). SkyrimNet's bracket spelling is turned into the engine's spelling.
+    `free`: what the voice does with a free-form tag (free_tags_for): "keep" leaves words in brackets as they came, "remove" takes them out, "direct" hands each one on as
+    <|say:words|> for the engine's device to turn into a direction (sounds like "[laughs]" stay in the line), "instruct" leaves them all, hyphenated ones too, for Inworld, and turns a sound tag into Inworld's sound."""
     dropped: list = []
 
     def keep(m: "re.Match") -> str:
@@ -217,6 +265,17 @@ def convert_tags(text: str, sounds: bool = True) -> tuple:
     text = _NATIVE_TAG.sub(keep, text)
     text = _BRACKET_TAG.sub(keep, text)
 
+    def shaped(m: "re.Match") -> str:              # a garbled tag: kept when a real tag can be read from it ("[prosody-speed-slow]"), else removed
+        key = mapped_tag(m.group(1))
+        if key:
+            return f"<|{key}|>"
+        if free != "keep" and is_free_tag(m.group(1)):          # "[half-whispering]": dealt with below, with the other free-form tags
+            return m.group(0)
+        dropped.append(m.group(0))
+        return ""
+
+    text = TAG_SHAPED.sub(shaped, text)
+
     def leftover(m: "re.Match") -> str:             # anything else shaped like a tag (odd spelling, no colon) isn't the model's, so it isn't spoken
         if m.group(0)[2:-2] in ALLOWED_TAGS:
             return m.group(0)
@@ -224,6 +283,17 @@ def convert_tags(text: str, sounds: bool = True) -> tuple:
         return ""
 
     text = _ANY_PIPE_TAG.sub(leftover, text)
+    if free == "direct":
+        def say(m: "re.Match") -> str:
+            words = free_words(m.group(1)) if is_free_tag(m.group(1)) else ""
+            return f"<|say:{words}|>" if words and not is_sound(words) else m.group(0)
+        text = FREE_TAG.sub(say, text)
+    if free in ("direct", "remove"):
+        text = drop_free_tags(text, keep_sounds=free == "direct", dropped=dropped)
+    if free == "instruct":
+        text = inworld_sounds(text)                              # (a sound Inworld has no tag for is removed below)
+    if sounds == "keep":                           # the sound tags stay as they are (Fish Audio words them itself: voice_engine.bracket_line)
+        return re.sub(r"[ \t]{2,}", " ", text).strip(), dropped
     if not sounds:
         return re.sub(r"[ \t]{2,}", " ", drop_sound_tags(text)).strip(), dropped
     out, i = [], 0
@@ -351,6 +421,7 @@ class LineQueue:
         self.waiting = 0
         self.parallelism = parallelism
         self.active = 0                    # lines holding a turn now
+        self.last_real_end: Optional[float] = None   # time.monotonic() when a real line last finished (not a preparation): background voice work leaves a short gap after it
         self._debt = 0                     # turns to swallow when they are given back (after the number of lines at once went down)
 
     def resize(self, n: int) -> None:
@@ -381,8 +452,10 @@ class LineQueue:
         self.active += 1
         return time.time() - arrived
 
-    def release(self) -> None:
+    def release(self, real: bool = True) -> None:
         self.active = max(0, self.active - 1)
+        if real:
+            self.last_real_end = time.monotonic()
         if self._debt:
             self._debt -= 1
             return
@@ -399,10 +472,11 @@ class LineQueue:
 # while nothing else is waiting, makes that first real line as fast as the rest. The sound is thrown away. Higgs and Chatterbox are left as they are.
 # ---------------------------------------------------------------------------------------------------------------------------------
 PREPARE_WORD = "Hm."
-PREPARE_MODELS = {"breeze": ("Hm.", BREEZE_VOICE_SLOTS, 0.0), "qwen3tts": ("Hm.", 4, 300.0)}       # {model key: (the word spoken, the clips the engine keeps prepared (voice_engine.py: the cache slots of that row), keep seconds)}
+PREPARE_MODELS = {"breeze": ("Hm.", BREEZE_VOICE_SLOTS, 0.0), "qwen3tts": ("Hm.", 128, 300.0), "fish": ("Hm.", 128, 0.0)}       # {model key: (the word spoken, the clips the engine keeps prepared (voice_engine.py: the cache slots of that row), keep seconds)}
 # Keep seconds: with this few slots a new voice's preparation pushes the oldest prepared clip out of the engine. When every slot is taken, a voice that is not prepared yet is left to
 # its first real line unless the oldest prepared clip has not been used for this long (a scene's characters talk within it), so a 5th character never pushes out the 4 of the scene in progress.
 PREPARE_SLOTS = BREEZE_VOICE_SLOTS  # the most clips any model keeps prepared (Breeze); `slots()` gives the number for the model running now
+OLD_COURIER_SLOTS = {"breeze": 128, "qwen3tts": 4, "fish": 4}          # what a Courier that doesn't say (`voiceSlots`) really keeps
 PREPARE_RETRY_SECONDS = 2.0        # when a real line is being made: look again in this long
 PREPARE_TRIES = 15                 # ...this many times, then leave that voice to its first real line
 PREPARE_SECONDS = 20.0             # the longest one preparation may take
@@ -416,6 +490,57 @@ WORDS_STEP_SECONDS = 90.0          # the longest the words step itself may take 
 WORDS_REFUSE_SECONDS = 30.0        # after the words could not be worked out: lines for that voice are refused from memory for this long, without bothering the engine
 
 
+WORDS_MEMORY_KEEP = 3000           # sounds whose words are remembered (the oldest are forgotten first)
+WORDS_ASK_SECONDS = 3.0            # the longest SkyrimNet's delete waits for another device to say a voice's words
+
+
+class WordsMemory:
+    """`words-by-sound.json` beside the registry: the words of every clip SkyrimNet registered, by the sound's own fingerprint (sha-256 of the bytes it sent), so the same
+    sound never needs them worked out again, even after SkyrimNet deletes the voice (its words file goes with the clip) and registers it once more."""
+
+    def __init__(self, path_fn: Callable[[], Path]):
+        self.path_fn = path_fn
+
+    def _all(self) -> dict:
+        try:
+            d = json.loads(Path(self.path_fn()).read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, d: dict) -> None:
+        try:
+            path = Path(self.path_fn())
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".part")
+            tmp.write_text(readable_json.text(d), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            pass
+
+    def get(self, sha: str) -> Optional[dict]:
+        """{"words", "typed", "voice"} for that sound, or None."""
+        row = self._all().get(sha or "")
+        return row if isinstance(row, dict) and isinstance(row.get("words"), str) and row["words"] else None
+
+    def put(self, sha: str, voice: str, words: str, typed: bool = False) -> None:
+        """Remember a sound's words; no words forgets it."""
+        if not sha:
+            return
+        d = self._all()
+        d.pop(sha, None)
+        if words:
+            d[sha] = {"voice": voice, "words": words, "typed": bool(typed)}
+        while len(d) > WORDS_MEMORY_KEEP:
+            d.pop(next(iter(d)))
+        self._save(d)
+
+    def had_another_sound(self, voice: str, sha: str) -> bool:
+        """Words are remembered for this voice's name, but none for this sound."""
+        d = self._all()
+        return sha not in d and any(isinstance(r, dict) and r.get("voice") == voice for r in d.values())
+
+
 class ClipPreparer:
     def __init__(self, service: "VoiceService"):
         self.service = service
@@ -425,6 +550,10 @@ class ClipPreparer:
         self._proc = None                  # the engine process `done` belongs to (a restart empties it)
         self._task = None
         self._not_before = 0.0
+        self.hold_fn: Callable[[], Optional[str]] = lambda: None          # the game says it is talking or fighting: clips wait (quiet_moment.game_reason)
+        self.turn_fn: Callable[[str], str] = lambda key: "go"             # pinned voices first (ready_voices.ReadyVoices.turn_for): "go", "wait" or "skip"
+        self.kept_fn: Callable[[str], bool] = lambda key: False           # is this voice pinned (or the player's own)
+        self.spoken_listeners: list = []                                  # (key) -> None: a real line was made with this voice, wherever it runs
 
     def _local(self):
         eng = self.service.engine
@@ -448,7 +577,7 @@ class ClipPreparer:
     def _would_push_out_a_live_clip(self, key: str) -> bool:
         """True when preparing `key` now would push out a clip prepared or used within the keep time (every slot taken, `key` not one of them)."""
         keep = PREPARE_MODELS.get(self._model(), (PREPARE_WORD, PREPARE_SLOTS, 0.0))[2]
-        if keep <= 0 or key in self.done or len(self.done) < self.slots():
+        if keep <= 0 or key in self.done or len(self.done) < self.slots() or self.kept_fn(key):          # (a pinned voice always goes back in)
             return False
         oldest = min((self.used.get(k, 0.0) for k in self.done), default=0.0)
         return time.time() - oldest < keep
@@ -489,7 +618,14 @@ class ClipPreparer:
     def note_spoken(self, voice: Optional[str], ref: Optional[bytes]) -> None:
         """A real line was made with this voice's clip, so the engine has prepared it."""
         key = voice_key(voice or "")
-        if not key or not self.applies():
+        if not key:
+            return
+        for fn in list(self.spoken_listeners):
+            try:
+                fn(key)
+            except Exception:
+                pass
+        if not self.applies():
             return
         self._sync()
         self.pending.pop(key, None)
@@ -550,9 +686,19 @@ class ClipPreparer:
                 if not self.applies():
                     self.pending.clear()
                     return
+                if self.hold_fn():                       # (not one of the tries: it can be a long fight)
+                    await asyncio.sleep(PREPARE_RETRY_SECONDS)
+                    continue
                 self._sync()
                 key = next(reversed(self.pending))
                 item = self.pending[key]
+                turn = self.turn_fn(key)
+                if turn == "skip":                       # (the pinned voices take every place: this one's first real line does its own work)
+                    self.pending.pop(key, None)
+                    continue
+                if turn == "wait":
+                    await asyncio.sleep(PREPARE_RETRY_SECONDS)
+                    continue
                 if not self.service.queue.idle:
                     item[2] += 1
                     if item[2] >= PREPARE_TRIES:
@@ -569,25 +715,28 @@ class ClipPreparer:
         except Exception:
             self.pending.clear()
 
-    async def _one(self, key: str, voice: Optional[str], ref: Optional[bytes]) -> None:
+    async def _one(self, key: str, voice: Optional[str], ref: Optional[bytes]) -> bool:
         svc = self.service
         try:
             await svc.queue.turn(1.0, time.time())
         except EngineBusy:
-            return
+            return False
+        again = key in self.done                     # (spoken again to stay among the newest: nothing to say in the log)
         began = time.time()
         try:
             try:
                 await asyncio.wait_for(svc.engine.synthesize(self.word(), ref, busy_timeout_ms=1, timeout=PREPARE_SECONDS, voice=voice), PREPARE_SECONDS)
             finally:
-                svc.queue.release()
+                svc.queue.release(real=False)
         except Exception:
-            return                                   # quietly: the first real line then does the work, as before
+            return False                             # quietly: the first real line then does the work, as before
         if not self.applies():
-            return
+            return False
         self._sync()
         self._remember(key, ref)
-        svc.log(f"Prepared the voice clip for {key} in {time.time() - began:.1f} s.")
+        if not again:
+            svc.log(f"Prepared the voice clip for {key} in {time.time() - began:.1f} s.")
+        return True
 
 
 class ReadySide:
@@ -595,11 +744,34 @@ class ReadySide:
     engine holds); on a Courier PC the word is sent by voice name and the Courier speaks it with its own clip (no Courier change: the line is an ordinary one, thrown away).
     `copies` (ready_voices.PreparedCopies) keeps each prepared clip and its words on disk."""
 
-    def __init__(self, service: "VoiceService", copies=None):
+    def __init__(self, service: "VoiceService", copies=None, log=lambda m: None):
         self.service, self.copies = service, copies
+        import background_gate
+        self.gate = background_gate.BackgroundGate(self.card_load, lambda: self.service.queue.last_real_end, log=log)    # background voice work waits for a quiet card
         self._remote_done: dict = {}       # on a Courier PC: {voice key: (when made ready, checksum of the SkyrimNet clip registered for it then)} (oldest first, at most its slots)
         self._remote_who = None            # (pc, model) the record above belongs to
         service.replaced_listeners.append(lambda key: self._remote_done.pop(key, None))          # a new sound or words for a voice: made ready again
+        getattr(service.prep, "spoken_listeners", []).append(self._note_remote_line)
+
+    def _note_remote_line(self, key: str) -> None:
+        """A real line on another device: its engine holds this voice as the newest now, and may have let the oldest go."""
+        model = self._remote_model()
+        if model:
+            self._remember_remote(key, model)
+
+    def _remember_remote(self, key: str, model: str) -> None:
+        self._remote_done.pop(key, None)
+        self._remote_done[key] = (time.time(), self._enrolled_sha(key))
+        while len(self._remote_done) > self._remote_slots(model):
+            self._remote_done.pop(next(iter(self._remote_done)))
+
+    def _remote_slots(self, model: str) -> int:
+        """The places the voice on the other device really has: it says (`voiceSlots`); an older Courier does not."""
+        try:
+            said = self.service.engine.status().get("voiceSlots")
+        except Exception:
+            said = None
+        return said if isinstance(said, int) and not isinstance(said, bool) and said > 0 else OLD_COURIER_SLOTS.get(model, 4)
 
     def _enrolled_sha(self, key: str):
         """The checksum of the clip SkyrimNet registered for that voice (None for one it didn't): a voice made ready with another sound under the same name is not ready."""
@@ -615,6 +787,8 @@ class ReadySide:
             return ""
         model = str(st.get("model") or "")
         if not st.get("ready") or model not in PREPARE_MODELS:
+            if st.get("state") not in (None, "ready"):
+                self._remote_who = None          # (it stopped or is starting again: what it held is gone)
             return ""
         who = (st.get("pc"), model)
         if who != self._remote_who:
@@ -630,7 +804,7 @@ class ReadySide:
     def slots(self) -> int:
         model = self._remote_model()
         if model:
-            return PREPARE_MODELS[model][1]
+            return self._remote_slots(model)
         return self.service.prep.slots() if self.service.prep.applies() else 0
 
     def in_memory(self) -> list:
@@ -648,14 +822,36 @@ class ReadySide:
     def busy(self) -> bool:
         return not self.service.queue.idle
 
+    def card_load(self):
+        """The card that runs the voice: {"busy", "free_mb"} or None (can't be measured). This PC: the NVML reader; a Courier device: the card figures it already reports."""
+        import background_gate
+        eng = self.service.engine
+        if getattr(eng, "location", "this") == "this":
+            return background_gate.read_local_card()
+        try:
+            return background_gate.card_from_report(eng.remote._remote().report)
+        except Exception:
+            return None
+
     def _clips(self):
         return getattr(self.service.prep._local(), "clips", None)
+
+    def forget_ready(self) -> None:
+        """The game has started: what another device was holding is asked for again (its voice may have restarted since). This PC's record follows its own engine."""
+        self._remote_done.clear()
+
+    def registered(self) -> list:
+        """Every voice there is a registration or a kept copy for (Ready voices finds the player's own among them)."""
+        names = set(self.service.enrolled())
+        if self.copies is not None:
+            names.update(self.copies.keys())
+        return sorted(names)
 
     def has_clip(self, key: str) -> bool:
         if self._remote_model():
             return True                    # (the Courier PC has its own clips: a voice it has no clip for fails once and is tried again later)
         clips = self._clips()
-        return clips is not None and clips.current_clip(key) is not None
+        return clips is not None and (clips.current_clip(key) is not None or (self.copies is not None and self.copies.has(key)))
 
     async def prepare(self, key: str) -> bool:
         model = self._remote_model()
@@ -665,11 +861,14 @@ class ReadySide:
         if clips is None or not prep.applies() or prep._would_push_out_a_live_clip(key):
             return False
         clip = clips.current_clip(key)
+        copy = self.copies.load(key) if self.copies is not None else None
+        if clip is None and copy is not None and clips.keep_skyrimnet(key, copy[0]):          # not sent this session and no clip here: the copy kept in ready-voices/
+            if copy[1]:
+                clips.save_auto_words(key, copy[0], copy[1])
+            clip = clips.current_clip(key)
         if clip is None:
             return False
-        copy = self.copies.load(key) if self.copies is not None else None
-        await prep._one(key, key, clip)
-        if key not in prep.done:
+        if await prep._one(key, key, clip) is False or key not in prep.done:
             return False
         if self.copies is not None and (copy is None or copy[0] != clip):
             await asyncio.to_thread(self.copies.save, key, clip, clips.words_for(key) or "")
@@ -685,7 +884,7 @@ class ReadySide:
             try:
                 res = await asyncio.wait_for(svc.engine.synthesize(PREPARE_MODELS[model][0], None, busy_timeout_ms=1, timeout=PREPARE_SECONDS, voice=key), PREPARE_SECONDS + 5)
             finally:
-                svc.queue.release()
+                svc.queue.release(real=False)
         except Exception:
             return False
         path = getattr(res, "path", None)
@@ -696,10 +895,7 @@ class ReadySide:
                 pass
         if self._remote_model() != model:
             return False
-        self._remote_done.pop(key, None)
-        self._remote_done[key] = (time.time(), self._enrolled_sha(key))
-        while len(self._remote_done) > PREPARE_MODELS[model][1]:
-            self._remote_done.pop(next(iter(self._remote_done)))
+        self._remember_remote(key, model)
         return True
 
 
@@ -737,6 +933,11 @@ class Job:
     new_voice: Optional[bool] = None  # the first line of its voice since the engine started (known only for an engine on this PC)
     started: Optional[float] = None  # when the engine took it (None: it never got its turn)
     heard: str = field(default="", repr=False)          # the words as SkyrimNet sent them, ONLY to find who said them in SkyrimNet's log (skyrimnet_speakers.py); never saved
+    spoken_by: str = ""              # with voice backups: the place that made it ("this", a device's id or "inworld"), and
+    spoken_why: str = ""             # why the first place did not, when a later one did
+
+
+GAME_SOUND_MAX_BYTES = 6 * 1024 * 1024          # a game line's sound handed to Quick Test's Recent lines at most (recent_lines.AUDIO_MAX_BYTES caps the whole line)
 
 
 def voice_line_row(*, arrived: float, mode: str, voice: Optional[str], words: Optional[int], waited: Optional[float], made: Optional[float], audio: Optional[float],
@@ -876,10 +1077,15 @@ def parse_speech_body(body: dict) -> tuple:
 # Quick Test and the game's prepared voices (quicktest_voice.py). Some voice programs keep the worked-out form of only so many voice clips (the numbers are the engine
 # settings in voice_engine.py). While the game is talking, a Quick Test line in a voice that isn't one of those is only made when fewer than half the places are taken,
 # so it can't push a game voice out.
-CLIP_PLACES = {"breeze": BREEZE_VOICE_SLOTS, "qwen3tts": 4, "chatterbox": 4}
+CLIP_PLACES = {"breeze": BREEZE_VOICE_SLOTS, "qwen3tts": 128, "chatterbox": 4, "fish": 128}
 GAME_TALKING_SECONDS = 600.0       # the game counts as talking this long after its last line
 QUICK_POLL_SECONDS = 0.05
 QUICK_PLACES_FULL = "All voice slots busy · The game is using all ready voices. Pick one the game already used, or try again later."          # Gemini's words (2026-12-04)
+
+
+def route_label(route: str) -> str:
+    """The way a line came in, as the log says it. "Inworld" is SkyrimNet's own engine style, not Inworld's cloud voice."""
+    return "SkyrimNet's Inworld engine" if route == "Inworld" else route
 
 
 SKYRIMNET_ENGINES = ("OpenAI-Compatible", "Inworld")          # the routes a real SkyrimNet line comes in on (Standard voice, Streaming voice)
@@ -901,11 +1107,16 @@ class VoiceService:
         self._away_handle = None
         self.words_tasks: dict = {}          # {voice key: the words step running for it}
         self.words_failed: dict = {}         # {voice key: when its words could not be worked out}
+        self.words_memory = WordsMemory(lambda: Path(self._work_dir_fn()) / "words-by-sound.json")
+        self.words_kept: set = set()         # voices whose registration got its words back from that memory
         self.jobs: dict = {}
         self.engine.waiting_fn = lambda: self.queue.waiting
         self.on_stream_line: Optional[Callable[..., None]] = None          # told about every streamed line (voice_inworld): seconds, worked, waited, spoke, audio, chars, first chunk
         self.on_line: Optional[Callable[[float, bool], None]] = None      # told (seconds from arrival to finished, worked or not) for every real line (never a health check)
         self.on_voice_line: Optional[Callable[[dict], None]] = None      # when set, told every game line's record (voice_line_row), skipped ones too, INSTEAD of on_line / on_stream_line
+        self.on_talk: Callable[[], None] = lambda: None          # a game line (or the player's speech) is here: Automatic voices waits for quiet (quiet_moment.py)
+        self.on_speech: Callable[[], None] = lambda: None        # the player's speech alone (game_activity.speech)
+        self.on_game_sound: Optional[Callable[[str, Optional[str], Optional[bytes], Optional[str]], None]] = None          # Quick Test's Recent lines (recent_lines.py): a game line that played, (words as SkyrimNet sent them, voice, its WAV or None, who). Memory only
         self.game_voices: dict = {}      # {voice key: when a game line last used it}, oldest first (Quick Test lines are never put here)
         self.game_line_at = 0.0          # when the last game line was made (0: none since the start)
         self.game_lines: dict = {}       # {id: (arrived, the words as SkyrimNet sent them)}: game lines in progress right now (waiting for their turn or being made), for "Why is it quiet?" (quiet_line.py)
@@ -913,14 +1124,49 @@ class VoiceService:
         self.unrecognised = 0
         self.place_fn = None                 # where the player is now, from the Skyrim mod (playthroughs.Playthroughs.current_place; set by multiproxy.py; None: no place)
         self.speakers = None                 # SkyrimNet's log, to say who is talking (skyrimnet_speakers.SpeakerLog; set by multiproxy.py; None: nobody is named)
+        self.strength_for: Optional[Callable[[Optional[str]], int]] = None          # a speaker's name (or None) -> the line's emotion strength (VoiceEngine.strength_for; set by voice_wiring)
         self.engine_seen: Optional[tuple] = None          # (SkyrimNet's voice engine a real line last came through: "OpenAI-Compatible" or "Inworld", when): the Voice tab's Standard/Streaming check (voice_streaming.py)
         self.health_checks = 0
         self.runaway_cuts = 0
         self._failed: Optional[dict] = None             # lines that failed together, waiting to be written as one log line (see _note_failed)
         self._failed_timer = None
         self.asked_other: Optional[dict] = None        # {asked, answered}: SkyrimNet's Model name was not the running voice (the voice row says so)
+        self.look_fn: Callable[[], None] = lambda: None  # SkyrimNet's voice blocklist is looked at before its registrations are read (voice_blocklist.py)
         self.enroll_hook: Optional[Callable] = None     # async (key, wav, words): keeps an enrolled clip where the voice runs when that is another device (voice_wiring.py)
+        self.deleted_listeners: list = []              # (key) -> None: SkyrimNet deleted this voice (the other devices drop it too)
         self.replaced_listeners: list = []              # (key) -> None: a voice's clip or words changed, so what was made with the old ones goes (ReadySide)
+        self.backups = None                             # the ordered list of voice places (voice_backups.Backups; set by voice_wiring; None or one place: as ever)
+        self.on_spoken: Optional[Callable[[dict], None]] = None          # told about every game line: which place made it and why the first did not (never the words)
+
+    # ---- voice backups (voice_backups.py) ----
+    def covered(self) -> bool:
+        return self.backups is not None and self.backups.has()
+
+    def speaking_engine(self):
+        """The engine the next line goes to: with backups, the first usable place's (None when no place can speak)."""
+        if not self.covered():
+            return self.engine
+        place = self.backups.pick()
+        return self.backups.engine_of(place) if place else None
+
+    def tell_spoken(self, place: str, why: str, seconds: float, waited: Optional[float], error: str) -> None:
+        if self.on_spoken is None:
+            return
+        try:
+            self.on_spoken({"place": place or (self.backups.chain()[0] if self.backups is not None else ""), "why": why, "seconds": seconds, "waited": waited, "error": error})
+        except Exception:                    # the view of it must never touch the line
+            pass
+
+    async def speak_covered(self, heard: str, text: str, ref, temperature, top_p, seed, voice, arrived: float, strength=None, asking=lambda place, why: None, tried: tuple = ()) -> tuple:
+        """One line through the list of places, inside one deadline. (result, the words it was made from, place, why the first place did not)."""
+        backups = self.backups
+
+        async def attempt(place, engine, limit):
+            say = convert_for(backups.model_key(place), heard)[0] if heard else text          # each place gets the tags its own voice model knows
+            return await self._speak_with_retries(say if has_words(say) else text, ref, temperature, top_p, seed, int(limit * 1000), voice,
+                                                  guidance_scale=strength, engine=engine, timeout=limit)
+        (res, spoken), place, why = await backups.speak(arrived + voice_backups.LINE_DEADLINE, voice, attempt, asking, **({"tried": tried} if tried else {}))
+        return res, spoken, place, why
 
     # ---- the voices SkyrimNet's OpenAI-Compatible engine registers ----
     @property
@@ -929,6 +1175,7 @@ class VoiceService:
 
     def enrolled(self) -> dict:
         """{voice id: {title, sha, words}} (the registry kept beside the work files; never holds the sound itself)."""
+        self.look_fn()
         try:
             d = json.loads(self._enrolled_file.read_text(encoding="utf-8"))
             return d if isinstance(d, dict) else {}
@@ -941,9 +1188,10 @@ class VoiceService:
         tmp.write_text(readable_json.text(d), encoding="utf-8")
         os.replace(tmp, self._enrolled_file)
 
-    async def enroll(self, title: str, data: bytes, words: str) -> str:
+    async def enroll(self, title: str, data: bytes, words: str, note: str = "") -> str:
         """Register a voice: the clip is kept under the voice made from `title`, with its words. The same title with the same sound and words changes nothing; another
-        sound for the same title replaces the old. Returns the voice id (what SkyrimNet then asks speech with). Raises VoiceEngineError with a plain sentence."""
+        sound for the same title replaces the old. `note`: what the streaming engine wrote about the sample (its `description`), handed back when it asks about the voice.
+        Returns the voice id (what SkyrimNet then asks speech with). Raises VoiceEngineError with a plain sentence."""
         key = voice_key(title)
         if not key:
             raise VoiceEngineError(400, "Voice name missing · SkyrimNet registered a voice without a name.")
@@ -956,25 +1204,95 @@ class VoiceService:
         sha = hashlib.sha256(data).hexdigest()
         reg = self.enrolled()
         old = reg.get(key) or {}
+        note = str(note or "")[:600]
         if old.get("sha") == sha and old.get("words", "") == words:
+            if note and old.get("note") != note:
+                reg[key] = {**old, "note": note}
+                self._save_enrolled(reg)
             return key
+        other_sound = not words and self.words_memory.had_another_sound(key, sha)
         if self.enroll_hook is not None:
-            await self.enroll_hook(key, data, words)
+            restored = await self.enroll_hook(key, data, words)
         else:
+            restored = False
             clips = getattr(getattr(self.engine, "local", self.engine), "clips", None)
             if clips is not None:
                 clips.enroll(key, data, words)
-        reg[key] = {"title": title[:120], "sha": sha, "words": words}
+                restored = not words and self.restore_words(clips, key, data)
+        reg = self.enrolled()
+        reg[key] = {"title": title[:120], "sha": sha, "words": words, **({"note": note} if note else {})}
         self._save_enrolled(reg)
-        self.log(f"SkyrimNet registered the voice {key}" + (" (with its words)." if words else " (without its words)."))
+        self.log(f"SkyrimNet registered the voice {key}" + (" (with its words)." if words else " (without its words; the ones kept for this sound are used)." if restored else " (without its words)."))
+        if other_sound:
+            self.log(f"The sound SkyrimNet sent for {key} is not the one it sent before, so its words are worked out again.")
         self._voice_replaced(key)
-        if not words and self._needs_words():
+        if restored:
+            self.words_kept.add(key)
+        if not words and not restored and self._needs_words():
             self.start_words(key)
         else:
             self.prep.request(key)
         return key
 
     # ---- the words of a registered voice's clip ----
+    def restore_words(self, clips, key: str, data: bytes) -> bool:
+        """This PC: write the remembered words of this very sound beside it. Not when the player has a clip of their own for the voice (those words are that clip's)."""
+        known = self.words_memory.get(hashlib.sha256(data).hexdigest())
+        if known is None or key in clips._yours():
+            return False
+        try:
+            if known.get("typed"):
+                clips.set_words(key, known["words"])
+                return True
+            return clips.save_auto_words(key, data, known["words"])
+        except OSError:
+            return False
+
+    async def restore_remote_words(self, remote, pc: str, key: str, data: bytes) -> bool:
+        """Another device that has just been given this sound: send the remembered words (the Courier keeps them as typed ones), unless the player has a clip of their own there."""
+        known = self.words_memory.get(hashlib.sha256(data).hexdigest())
+        if known is None:
+            return False
+        try:
+            if await remote.clips_audio(pc, key, "yours") is not None:
+                return False
+            await remote.clips_words(pc, key, known["words"])
+            return True
+        except Exception:
+            return False                     # (the device works them out itself, as before)
+
+    async def learn_words(self, key: str) -> None:
+        """Remember the words of the sound registered for `key`, wherever the voice keeps them (this PC, or the device that runs it). Never raises."""
+        try:
+            row = self.enrolled().get(key) or {}
+            sha = row.get("sha")
+            if not sha or row.get("words") or self.words_memory.get(sha) is not None:
+                return
+            if getattr(self.engine, "location", "this") == "this":
+                clips = getattr(getattr(self.engine, "local", self.engine), "clips", None)
+                if clips is None or key in clips._yours():
+                    return
+                kept = clips.audio(key, "skyrimnet")
+                if kept is None or hashlib.sha256(kept).hexdigest() != sha:
+                    return
+                words, how = clips.words_info(key)
+            else:
+                rows = await asyncio.wait_for(self.engine.remote.clip_rows(), WORDS_ASK_SECONDS)
+                there = next((r for r in rows if r.get("voice") == key), None)
+                if there is None or there.get("source") != "skyrimnet":
+                    return
+                words, how = there.get("words") or "", there.get("wordsFrom")
+            self.words_memory.put(sha, key, words, typed=how == "typed")
+        except Exception:
+            return
+
+    def words_typed(self, voice: str, row: Optional[dict]) -> None:
+        """The player typed (or cleared) words on the Voice tab. `row`: that voice's line in the clips list; only words for SkyrimNet's own sound are remembered by it."""
+        key = voice_key(voice or "")
+        sha = (self.enrolled().get(key) or {}).get("sha")
+        if sha and isinstance(row, dict) and row.get("source") == "skyrimnet":
+            self.words_memory.put(sha, key, row.get("words") if row.get("wordsFrom") == "typed" else "", typed=True)
+
     def _needs_words(self) -> bool:
         """True when the voice that runs now cannot speak a clip without the words said in it (Qwen3-TTS, Breeze)."""
         try:
@@ -997,6 +1315,7 @@ class VoiceService:
             return
         self.words_failed.pop(key, None)
         self.words_tasks.pop(key, None)          # (not cancelled: a line may be waiting on it; it ends by itself, and the new sound gets a job of its own)
+        self.words_kept.discard(key)
         self.prep.forget(key)
         for fn in list(self.replaced_listeners):
             try:
@@ -1033,6 +1352,7 @@ class VoiceService:
         else:
             self.log(f"Worked out the words for {key} in {time.time() - began:.1f} s.")
             self.prep.note_spoken(key, None)
+            await self.learn_words(key)
             return
         self.words_failed[key] = time.time()
         self.log(f"Couldn't work out the words for {key}" + (f" ({reason})" if reason else "") + "; they have to be typed.")
@@ -1058,15 +1378,26 @@ class VoiceService:
         if failed is not None and time.time() - failed < WORDS_REFUSE_SECONDS:
             raise VoiceEngineError(503, NEEDS_WORDS)
 
+    def set_aside_registrations(self, voices: set) -> None:
+        """SkyrimNet's voice blocklist changed: no voice counts as registered any more, so SkyrimNet sends each one again, and what was made with the old sound goes."""
+        old = set(self.enrolled())
+        if old:
+            self._save_enrolled({})
+        for key in sorted(old | set(voices)):
+            self._voice_replaced(key)
+
     def forget(self, voice: str) -> bool:
         key = voice_key(voice)
         reg = self.enrolled()
         found = reg.pop(key, None) is not None
         if found:
             self._save_enrolled(reg)
+        if key:
             clips = getattr(getattr(self.engine, "local", self.engine), "clips", None)
             if clips is not None:
-                clips.forget_enrolled(key)
+                clips.forget_enrolled(key)          # (a copy that came from another device is not in the list above)
+            for fn in list(self.deleted_listeners):
+                fn(key)
         return found
 
     def voice_chosen(self) -> bool:
@@ -1175,28 +1506,50 @@ class VoiceService:
         else:
             self.asked_other = None
 
-    def _line_note(self, route: str, voice: Optional[str], asked: Optional[str], sent_ref: bool) -> str:
+    def _place_name(self, place: str) -> str:
+        """A voice backup's place as the log names it."""
+        if place == voice_backups.CLOUD:
+            return "Inworld's cloud voice"
+        return f"{self.backups.model_name(place)} on {self.backups.where_name(place)}"
+
+    def _passed(self, place: str, why: str) -> str:
+        """For a line the first voice did not take: who was really asked, and why the first one was passed over. "" for every other line."""
+        if not why or self.backups is None:
+            return ""
+        first = self.backups.chain()[0]
+        why = {voice_backups.OFFLINE: "offline", voice_backups.OFF: "off", voice_backups.SETUP: "not set up", voice_backups.COPYING: "still copying voices"}.get(why, why)
+        return (self._place_name(place) if place else "no voice") + f" (backup; {self._place_name(first)} passed over: {why})"
+
+    def _line_note(self, route: str, voice: Optional[str], asked: Optional[str], sent_ref: bool, place: str = "") -> str:
         """The middle of the log line: who was asked for what, with which clip and which words."""
         parts = []
         if asked:
-            fits = re.sub(r"[^a-z0-9]", "", self._clean_name(asked).lower()) in self._running_names()
+            fits = bool(place) or re.sub(r"[^a-z0-9]", "", self._clean_name(asked).lower()) in self._running_names()
             parts.append(f"SkyrimNet asked for model {self._clean_name(asked)}" + ("" if fits else " (accepted as the running voice)"))
-        clips = self._clips_here()
+        clips = self._clips_for(place)
         if clips is not None:
             parts.append("clip: " + clips.describe(voice))
             info = clips.words_info(voice)[1]
-            need = getattr(getattr(getattr(self.engine, "local", self.engine), "vmodel", None), "needs_words", False)
+            need = not place and getattr(getattr(getattr(self.engine, "local", self.engine), "vmodel", None), "needs_words", False)
             parts.append("words: " + {"typed": "typed or given by SkyrimNet", "auto": "worked out by the voice"}.get(info, "none" if need else "not needed"))
         else:
-            where = self.engine.status().get("pc") or "the other device"
+            where = (self.backups.where_name(place) if place else self.engine.status().get("pc")) or "the other device"
             parts.append(f"clip and words: chosen on {where}" + (" (SkyrimNet's clip was sent along)" if sent_ref else ""))
         return "; ".join(parts)
 
-    def _voice_note(self, voice: Optional[str], sent_facts: str) -> str:
+    def _clips_for(self, place: str):
+        """The clip store a line used: this device's for a backup here or in the cloud, none for a backup on another device; no `place`: as the first voice's."""
+        if not place:
+            return self._clips_here()
+        if place in (voice_backups.THIS, voice_backups.CLOUD):
+            return getattr(getattr(self.engine, "local", self.engine), "clips", None)
+        return None
+
+    def _voice_note(self, voice: Optional[str], sent_facts: str, place: str = "") -> str:
         """For a failed line: which voice it was for and what its clip says about itself ("voice skeleton, kept from SkyrimNet: PCM, 1 channel, ..."). Never the speech text."""
         key = voice_key(voice or "")
         facts = ""
-        clips = self._clips_here()
+        clips = self._clips_for(place)
         if clips is not None and key:
             facts = clips.facts(voice)
         if not facts and sent_facts:
@@ -1204,26 +1557,30 @@ class VoiceService:
         return (f"voice {key}" if key else "no named voice") + (f", {facts}" if facts else "")
 
     def log_line(self, route: str, voice: Optional[str], asked: Optional[str], seconds: float, error: str, audio_seconds: Optional[float], sent_ref: bool = False,
-                 sent_facts: str = "", mode: str = "Standard", first_sound: Optional[float] = None, details: str = "", outcome: str = "", who: Optional[str] = None) -> None:
+                 sent_facts: str = "", mode: str = "Standard", first_sound: Optional[float] = None, details: str = "", outcome: str = "", who: Optional[str] = None,
+                 place: str = "", why: str = "") -> None:
         """THE one line for every line of speech, whichever way it came (Standard, Streaming, Quick Test, Test button), so Standard and Streaming can be compared in the log:
         `Voice line (<route>)[ for <who>]: <voice> on <device> answered; <clip and words>[; <details>]; <mode>, [first sound after X s, ]Y s in all, Z s of speech[, <outcome>].`
-        (`who`: the speaker SkyrimNet's log names for the line, when known.) A line that worked is INFO; a failed one is WARNING (the service's plain `log`)."""
+        (`who`: the speaker SkyrimNet's log names for the line, when known.) A line that worked is INFO; a failed one is WARNING (the service's plain `log`).
+        A line the first voice did not take (`why`) names the backup really asked (`place`) and why the first was passed over."""
         self.note_engine(route)
         try:
-            note = self._line_note(route, voice, asked, sent_ref)
+            passed = self._passed(place, why)
+            backup = place if passed else ""
+            note = self._line_note(route, voice, asked, sent_ref, backup)
             if details:
                 note += "; " + details
             if error:
-                note += "; " + self._voice_note(voice, sent_facts)
+                note += "; " + self._voice_note(voice, sent_facts, backup)
                 end = f"{mode}, failed after {seconds:.1f} s: {str(error).rstrip('. ')}"
-                head = f"{self._answering()} was asked"
+                head = f"{passed or self._answering()} was asked"
             else:
                 parts = ([f"first sound after {first_sound:.1f} s"] if first_sound is not None else []) + [f"{seconds:.1f} s in all"]
                 parts += [f"{audio_seconds:.1f} s of speech"] if audio_seconds is not None else []
                 parts += [outcome] if outcome else []
                 end = mode + ", " + ", ".join(parts)
-                head = f"{self._answering()} answered"
-            message = f"Voice line ({route}){' for ' + who if who else ''}: {head}; {note}; {end}."
+                head = f"{passed or self._answering()} answered"
+            message = f"Voice line ({route_label(route)}){' for ' + who if who else ''}: {head}; {note}; {end}."
             if error:
                 self.log(message)
             else:
@@ -1236,19 +1593,22 @@ class VoiceService:
         info = getattr(self.log, "info", None)
         (info if callable(info) else self.log)(message)
 
-    def _note_failed(self, route: str, voice: Optional[str], asked: Optional[str], seconds: float, error: str, sent_ref: bool, sent_facts: str = "") -> None:
+    def _note_failed(self, route: str, voice: Optional[str], asked: Optional[str], seconds: float, error: str, sent_ref: bool, sent_facts: str = "",
+                     place: str = "", why_passed: str = "") -> None:
         """A line that failed. Several in a row for the same reason become one log line when the run is over (FAILURE_GROUP_SECONDS after the last one)."""
         if FAILURE_GROUP_SECONDS <= 0:
-            self.log_line(route, voice, asked, seconds, error, None, sent_ref, sent_facts)
+            self.log_line(route, voice, asked, seconds, error, None, sent_ref, sent_facts, place=place, why=why_passed)
             return
         now = time.time()
         g = self._failed
         who = voice_key(voice or "")
-        if g is not None and (g["error"] != error or g["voice"] != who):
+        passed = self._passed(place, why_passed)
+        if g is not None and (g["error"] != error or g["voice"] != who or g["passed"] != passed):
             self._flush_failed()
             g = None
         if g is None:
-            g = self._failed = {"error": error, "voice": who, "count": 0, "first": now, "last": now, "args": (route, voice, asked, seconds, error, None, sent_ref, sent_facts)}
+            g = self._failed = {"error": error, "voice": who, "passed": passed, "count": 0, "first": now, "last": now,
+                                "args": (route, voice, asked, seconds, error, None, sent_ref, sent_facts), "where": {"place": place, "why": why_passed}}
         g["count"] += 1
         g["last"] = now
         try:
@@ -1266,10 +1626,10 @@ class VoiceService:
         if not g:
             return
         if g["count"] == 1:
-            self.log_line(*g["args"])
+            self.log_line(*g["args"], **g["where"])
             return
         span = max(1, round(g["last"] - g["first"]))
-        self.log(f"{g['count']} voice lines refused in {span} s" + (f" for voice {g['voice']}" if g["voice"] else "") + f": {str(g['error']).rstrip('. ')}.")
+        self.log(f"{g['count']} voice lines refused in {span} s" + (f" for voice {g['voice']}" if g["voice"] else "") + (f", asked: {g['passed']}" if g["passed"] else "") + f": {str(g['error']).rstrip('. ')}.")
 
     def note_engine(self, route: str) -> None:
         """A real line came in through one of SkyrimNet's voice engines (Quick Test and the Test button are not SkyrimNet, so they are never noted)."""
@@ -1279,7 +1639,7 @@ class VoiceService:
     def log_refused(self, route: str, asked: Optional[str], message: str) -> None:
         self.note_engine(route)
         extra = f"; SkyrimNet asked for model {self._clean_name(asked)}" if asked else ""
-        self.log(f"Voice line ({route}) refused{extra}: {str(message).rstrip('. ')}.")
+        self.log(f"Voice line ({route_label(route)}) refused{extra}: {str(message).rstrip('. ')}.")
 
     def _clips_here(self):
         eng = self.engine
@@ -1331,7 +1691,8 @@ class VoiceService:
 
     async def start_parsed(self, parsed: dict, ref_bytes: Optional[bytes] = None, voice: Optional[str] = None, route: str = "Higgs", asked: Optional[str] = None) -> Job:
         """A line already understood: {text, ref (a path we hold) or `ref_bytes` (a sample that came with the request), temperature, top_p, seed}."""
-        if not self.engine.status()["ready"]:
+        speaker = self.speaking_engine()
+        if speaker is None or not speaker.status()["ready"]:
             starting = self.still_starting()
             if starting:
                 self.turned_away(starting)
@@ -1339,7 +1700,7 @@ class VoiceService:
             raise VoiceEngineError(503, why or NOT_RUNNING)          # (for another device: which device, and why)
         if is_health_check(parsed):
             return self._answer_health_check()
-        st = self.engine.status()
+        st = speaker.status()
         bad = language_problem(st.get("model"), parsed.get("language"), str(st.get("modelName") or ""))
         if bad:
             raise VoiceEngineError(400, bad)
@@ -1357,11 +1718,10 @@ class VoiceService:
                 self.log(UNREADABLE_SAMPLE)
                 self.log(f"The clip for voice {voice_key(voice or '') or '(no name)'} is in a format MultiProxy cannot read ({getattr(e, 'kind', '') or 'unknown'}): {clip_facts(ref_bytes)}.")
                 ref_bytes = None
-        tagged = voice_uses_tags(st.get("model"))          # only Higgs makes the sounds; any other voice gets the tag removed and no written sound left behind
-        text, dropped = convert_tags(parsed["text"], sounds=tagged)
+        text, dropped = convert_for(st.get("model"), parsed["text"])          # only Higgs makes the sounds; any other voice gets the tag removed and no written sound left behind
         if dropped:
             self.log(f"Removed {len(dropped)} tag(s) the voice model doesn't know: {', '.join(sorted(set(dropped)))}")
-        if not tagged and not has_words(text):
+        if nothing_to_say(st.get("model"), text, dropped):
             self.log("A line with nothing to say but sound effects was answered with a moment of silence.")
             return self._answer_silence(text or parsed["text"])
         job = Job(event_id=secrets.token_hex(16), text=text, arrived=time.time(), route=route, asked=asked, voice=voice, clip_facts=facts, words=count_words(parsed["text"]), heard=str(parsed["text"] or ""))          # (the words as SkyrimNet sent them, before any written sound is added for a tag)
@@ -1374,7 +1734,7 @@ class VoiceService:
 
     def sync_slots(self) -> None:
         """Take the engine's own number of lines at once (1 for audio.cpp; the second Breeze engine works it out from the free graphics memory)."""
-        fn = getattr(self.engine, "line_slots", None)
+        fn = getattr(self.speaking_engine(), "line_slots", None)
         try:
             n = int(fn()) if fn else 1
         except Exception:
@@ -1456,6 +1816,15 @@ class VoiceService:
     def line_ended(self, key) -> None:
         self.game_lines.pop(key, None)
 
+    def strength_of(self, words: str, arrived: float) -> Optional[int]:
+        """The emotion strength for a game line: its speaker's own number, or Everyone's (`strength_for`, the voice engine's). None when nothing is wired (the engine's own is used)."""
+        if self.strength_for is None:
+            return None
+        try:
+            return self.strength_for(self.speaker_of(words, arrived))
+        except Exception:
+            return None
+
     def speaker_of(self, words: str, arrived: float) -> Optional[str]:
         """Who said these words, from SkyrimNet's own log (\"Gisli\", \"Narrator\"), or None when it can't be told. Never a reason to fail a line."""
         if self.speakers is None or not words:
@@ -1464,6 +1833,15 @@ class VoiceService:
             return self.speakers.who(words, arrived)
         except Exception:
             return None
+
+    def game_sound(self, words: str, voice: Optional[str], wav: Optional[bytes], who: Optional[str]) -> None:
+        """Hand a game line that played to `on_game_sound` (Quick Test's Recent lines, memory only). A WAV over GAME_SOUND_MAX_BYTES goes as None. Never touches the line."""
+        if self.on_game_sound is None:
+            return
+        try:
+            self.on_game_sound(words, voice, wav if wav and len(wav) <= GAME_SOUND_MAX_BYTES else None, who)
+        except Exception:
+            pass
 
     def record_line(self, row: dict) -> None:
         """Hand one line's record to `on_voice_line`, stamped with where the player is (`place`, beside `who`). Never touches the line."""
@@ -1492,7 +1870,10 @@ class VoiceService:
     def quick_places_problem(self, voice: Optional[str]) -> str:
         """"" when a Quick Test line in `voice` can't push a game voice out of the voice program's prepared places, else the sentence that says why it isn't made."""
         key = voice_key(voice or "")
-        places = CLIP_PLACES.get(str(self.engine.status().get("model") or ""))
+        st = self.engine.status()
+        places = CLIP_PLACES.get(str(st.get("model") or ""))
+        if places and getattr(self.engine, "location", "this") != "this":
+            places = st.get("voiceSlots") or OLD_COURIER_SLOTS.get(str(st.get("model")), places)
         if not key or not places or time.time() - self.game_line_at > GAME_TALKING_SECONDS:
             return ""
         held = set(list(self.game_voices)[-places:]) | set(self.prep.done)
@@ -1517,12 +1898,13 @@ class VoiceService:
         finally:
             self.queue.release()
 
-    async def quick_line(self, text: str, voice: Optional[str], exact: Optional[dict] = None) -> tuple:
+    async def quick_line(self, text: str, voice: Optional[str], exact: Optional[dict] = None, guidance_scale: Optional[int] = None) -> tuple:
         """One Quick Test line, whole, through the same retries and the same cut for a line that runs far too long. `text` has been through the tag conversion; `exact`
         ({"words", "how"}) is spoken as written instead. (wav, the text it was really made from, was it cut). The caller holds `quick_turn`. Nothing is recorded:
         no speed row, no game figure, no prepared voice."""
         started = time.time()
-        res, spoken = await self._speak_with_retries(text, None, None, None, None, int(self.stale_after * 1000), voice, exact=exact, test=True)
+        res, spoken = await self._speak_with_retries(text, None, None, None, None, int(self.stale_after * 1000), voice, exact=exact, test=True,
+                                                     guidance_scale=guidance_scale)          # (the speaker's emotion strength, or the test's own: quicktest_voice.py)
         if res.path:
             try:
                 wav = await asyncio.to_thread(Path(res.path).read_bytes)
@@ -1542,7 +1924,7 @@ class VoiceService:
         return wav, spoken, cut
 
     async def _speak_with_retries(self, text: str, ref: Optional[bytes], temperature, top_p, seed, left_ms: int, voice: Optional[str] = None, exact: Optional[dict] = None,
-                                  test: bool = False):
+                                  test: bool = False, guidance_scale: Optional[int] = None, engine=None, timeout: float = 60):
         """One line through the engine. If the engine reports it ran out of room before the end of the line: once more with a fresh random seed,
         then once more without the control tags, then a clean error. Each retry is logged once, plainly."""
         began = time.time()
@@ -1551,8 +1933,9 @@ class VoiceService:
             while True:
                 left = left_ms / 1000.0 - (time.time() - began)
                 try:
-                    quick = {**({"exact": exact} if exact is not None else {}), **({"test": True} if test else {})}
-                    return await self.engine.synthesize(t, ref, temperature=temperature, top_p=top_p, seed=s, busy_timeout_ms=int(max(1, left * 1000)), timeout=60, voice=voice, **quick)
+                    quick = {**({"exact": exact} if exact is not None else {}), **({"test": True} if test else {}),
+                             **({"guidance_scale": guidance_scale} if guidance_scale is not None else {})}          # (a game line's speaker's own emotion strength)
+                    return await (engine or self.engine).synthesize(t, ref, temperature=temperature, top_p=top_p, seed=s, busy_timeout_ms=int(max(1, left * 1000)), timeout=timeout, voice=voice, **quick)
                 except EngineRefusedBusy as e:
                     if left <= BUSY_RETRY_SECONDS:
                         raise VoiceEngineError(503, f"Voice is busy · Voice was busy for {time.time() - began:.0f} s and couldn't play this line. {e.message.partition(' · ')[2] or e.message}")
@@ -1577,7 +1960,9 @@ class VoiceService:
     async def _run(self, job: Job, ref: Optional[bytes], temperature: Optional[float], top_p: Optional[float] = None, seed: Optional[int] = None,
                    voice: Optional[str] = None) -> None:
         length = None
+        sound: Optional[bytes] = None          # the line's sound, for Quick Test's Recent lines (memory only)
         self.line_began(job.event_id, job.arrived, job.heard)
+        self.on_talk()
         try:
             await self._wait_for_words(job, voice)
             self.sync_slots()
@@ -1586,12 +1971,20 @@ class VoiceService:
             job.new_voice = self.is_new_voice(voice)
             try:
                 left = self.stale_after - (time.time() - job.arrived - job.pause)
-                res, spoken = await self._speak_with_retries(job.text, ref, temperature, top_p, seed, int(max(1, left) * 1000), voice)
+                if self.covered():
+                    def asking(place, why, job=job):          # kept as each place is asked, so a failed or given-up line names the right one
+                        job.spoken_by, job.spoken_why = place or "", why
+                    res, spoken, job.spoken_by, job.spoken_why = await self.speak_covered(job.heard, job.text, ref, temperature, top_p, seed, voice, job.arrived,
+                                                                                          self.strength_of(job.heard, job.arrived), asking)
+                else:
+                    res, spoken = await self._speak_with_retries(job.text, ref, temperature, top_p, seed, int(max(1, left) * 1000), voice,
+                                                                 guidance_scale=self.strength_of(job.heard, job.arrived))
                 job.spoke = time.time() - started
                 self.prep.note_spoken(voice, ref)
                 self.note_game_voice(voice)
             finally:
                 self.queue.release()
+                self.on_talk()          # (quiet is counted from the end of the line)
             cap = cap_seconds(spoken)
             length = wav_file_seconds(res.path) if res.path else wav_seconds(res.wav)
             job.audio = (res.audio_ms / 1000.0) if getattr(res, "audio_ms", None) else length
@@ -1610,6 +2003,8 @@ class VoiceService:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(res.path, dest)
                 job.result_path, job.size = rel, dest.stat().st_size
+                if self.on_game_sound is not None and job.size <= GAME_SOUND_MAX_BYTES:
+                    sound = await asyncio.to_thread(dest.read_bytes)
                 self._tidy(self.results, RESULT_KEEP)
                 return
             name = f"tmp{secrets.token_hex(4)}.wav"
@@ -1617,6 +2012,7 @@ class VoiceService:
             dest = self.results / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(res.wav)
+            sound = res.wav
             job.result_path, job.size = rel, len(res.wav)
             self._tidy(self.results, RESULT_KEEP)
         except EngineBusy as e:
@@ -1640,12 +2036,16 @@ class VoiceService:
             self.record_line(voice_line_row(arrived=job.arrived, mode="standard", voice=job.voice, words=job.words, waited=job.waited, made=made, audio=job.audio,
                                             chars=job.chars if job.chars is not None else len(job.text or ""), first_sound=None, error=job.error, reason=job.reason,
                                             skipped=job.given_up, new_voice=job.new_voice, dry=None, who=who))
+            if not job.given_up:
+                self.tell_spoken(job.spoken_by, job.spoken_why, time.time() - job.arrived, job.waited, job.error)
             if job.given_up:
-                self.log(f"Voice line ({job.route or 'Higgs'}): SkyrimNet hung up after {time.time() - job.arrived:.1f} s, so the line was given up on and stopped.")
+                passed = self._passed(job.spoken_by, job.spoken_why)
+                self.log(f"Voice line ({route_label(job.route or 'Higgs')}){': ' + passed + ' was asked' if passed else ''}: SkyrimNet hung up after {time.time() - job.arrived:.1f} s, so the line was given up on and stopped.")
             elif job.error:
-                self._note_failed(job.route or "Higgs", job.voice, job.asked, time.time() - job.arrived, job.error, ref is not None, job.clip_facts)
+                self._note_failed(job.route or "Higgs", job.voice, job.asked, time.time() - job.arrived, job.error, ref is not None, job.clip_facts, job.spoken_by, job.spoken_why)
             else:
-                self.log_line(job.route or "Higgs", job.voice, job.asked, time.time() - job.arrived, job.error, length, ref is not None, who=who)
+                self.log_line(job.route or "Higgs", job.voice, job.asked, time.time() - job.arrived, job.error, length, ref is not None, who=who, place=job.spoken_by, why=job.spoken_why)
+                self.game_sound(job.heard, job.voice, sound, who)
             if self.on_line is not None and self.on_voice_line is None and not job.given_up:
                 try:
                     total, ok = time.time() - job.arrived, not job.error
@@ -1660,23 +2060,26 @@ class VoiceService:
                     pass
             job.done.set()
 
-    async def speak_test(self, text: str, voice: str) -> bytes:
+    async def speak_test(self, text: str, voice: str, engine=None) -> bytes:
         """One line for the Voice tab's Test button, made exactly the way a line from SkyrimNet is (the same queue, the same retries and the same cut for a line that runs far too
-        long), with the clip of `voice` (on the device the voice runs on). The sound, as a WAV; the engine's own errors go up as they are."""
+        long), with the clip of `voice` (on the device the voice runs on). The sound, as a WAV; the engine's own errors go up as they are.
+        `engine`: a device that is not speaking; its line does not wait in the game's queue."""
         arrived = time.time()
         try:
-            return await self._speak_test(text, voice, arrived)
+            return await self._speak_test(text, voice, arrived, engine)
         except Exception as e:
             self.log_line("Test button", voice, None, time.time() - arrived, getattr(e, "message", None) or "the line couldn't be made", None)
             raise
 
-    async def _speak_test(self, text: str, voice: str, arrived: float) -> bytes:
-        await self.queue.turn(self.stale_after, arrived)
+    async def _speak_test(self, text: str, voice: str, arrived: float, engine=None) -> bytes:
+        if engine is None:
+            await self.queue.turn(self.stale_after, arrived)
         try:
             left = self.stale_after - (time.time() - arrived)
-            res, spoken = await self._speak_with_retries(text, None, None, None, None, int(max(1, left) * 1000), voice)
+            res, spoken = await self._speak_with_retries(text, None, None, None, None, int(max(1, left) * 1000), voice, engine=engine)
         finally:
-            self.queue.release()
+            if engine is None:
+                self.queue.release()
         if res.path:                                         # relayed from another device: streamed to a file, read once and removed
             try:
                 wav = await asyncio.to_thread(Path(res.path).read_bytes)
@@ -1870,6 +2273,7 @@ def build_router(service: VoiceService) -> APIRouter:
 
     @r.delete("/v1/audio/voices/{voice_id}")
     async def voice_delete(voice_id: str):
+        await service.learn_words(voice_key(voice_id))          # (before its words file goes with the clip)
         return {"id": voice_key(voice_id), "deleted": service.forget(voice_id)}
 
     @r.post("/v1/audio/speech")
@@ -1939,7 +2343,7 @@ def mount(app: FastAPI, service: VoiceService, xai_stt=None) -> None:
     router = build_router(service)
     app.include_router(router)
     app.include_router(router, prefix="/voice")
-    stt = stt_capture.build_router(service.log, xai_stt)             # speech to text: off = records the shape of a request, answers 501; on = stt_xai answers
+    stt = stt_capture.build_router(service.log, xai_stt, talk=lambda: (service.on_talk(), service.on_speech()))             # speech to text: off = records the shape of a request, answers 501; on = stt_xai answers
     app.include_router(stt)
     app.include_router(stt, prefix="/voice")
     import voice_inworld                                                # (the Inworld-style streaming door, off until switched on: voice_inworld.py)

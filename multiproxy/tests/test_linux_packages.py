@@ -408,7 +408,7 @@ def test_a_services_output_never_holds_the_pairing_code_but_a_terminal_does(tmp_
     log.info(code_line)
     out = capsys.readouterr().out
     assert "KX7-42M" not in out and "Ready for your main device" in out
-    assert "KX7-42M" not in (tmp_path / "logs" / "courier.log").read_text(encoding="utf-8")
+    assert "KX7-42M" not in courier.courier_log_path(tmp_path).read_text(encoding="utf-8")
     monkeypatch.setattr(courier, "_stdout_is_a_terminal", lambda: True)
     log = courier.setup_logging(tmp_path, console=True)
     log.info(code_line)

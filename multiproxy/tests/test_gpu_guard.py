@@ -263,7 +263,7 @@ def test_the_words_are_in_one_place_and_the_notice_names_the_model():
     assert gg.notice("Gemma 4 26B A4B") == "Paused for Skyrim memory · Stopped `Gemma 4 26B A4B` while Skyrim's graphics memory was nearly full."
     assert gg.notice("Gemma 4 26B A4B", True).startswith("Stopped for Skyrim memory · Stopped `Gemma 4 26B A4B` three times recently")
     assert gg.plain(gg.notice("Gemma") + " " + gg.WORDS["repeat"]) == "Stopped Gemma while Skyrim's graphics memory was nearly full. Press Start when ready."
-    assert set(gg.WORDS) == {"notice", "wait", "repeatNotice", "repeat", "answer", "switchTitle", "switchHint", "unreadable"}
+    assert set(gg.WORDS) == {"notice", "wait", "repeatNotice", "repeat", "answer", "switchTitle", "switchHint", "unreadable", "noRoomGame", "noRoom", "noRoomWait", "noRoomAnswer"}
 
 
 # ---- waiting for room, then starting again (2026-11-19) ---------------------------------------------------------------------------
@@ -436,3 +436,66 @@ def test_the_monitor_reads_the_cards_with_the_light_query(monkeypatch):
     mon = gm.GpuMonitor(SimpleNamespace(), lambda: {}, lambda d: None, log)
     assert mon.card_memory() == [(9000, 32607)]
     assert asked == [["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"]]
+
+
+# ---- never begin loading what cannot fit (2026-12-09) ---------------------------------------------------------
+def _stopped(local, mid="chat"):
+    local.servers[mid].state = "stopped"
+    return local
+
+
+def test_a_model_with_no_room_waits_and_starts_when_there_is_room(tmp_path):
+    async def go():
+        local = _stopped(FakeLocal())
+        local.size = 8 * GB * 1024 * 1024
+        monitor = FakeMonitor()
+        monitor.set_free(4 * GB)
+        g, local, monitor, flags, clock = make(tmp_path, local=local, monitor=monitor, running=False)
+        monitor.alive = False
+        assert await g.hold_if_no_room("chat") is True
+        assert local.guard_stops["chat"]["noRoom"] and local.guard_stops["chat"]["game"] is False
+        await steps(g, 20)                                    # the game is closed: the note stays, nothing loads
+        assert local.started == [] and "chat" in local.guard_stops
+        monitor.set_free(20 * GB)                             # room (the game closed, a program quit)
+        while g._waiting():                                   # (with nothing waiting the guard sleeps until the game starts)
+            await g.step()
+        assert local.started == ["chat"] and local.guard_stops == {}
+        monitor.set_free(20 * GB)
+        assert await g.hold_if_no_room("chat") is False
+    asyncio.run(go())
+
+
+def test_a_card_that_cannot_be_read_holds_nothing_back(tmp_path):
+    async def go():
+        g, local, monitor, flags, clock = make(tmp_path)
+        monitor.cards = []
+        assert await g.hold_if_no_room("chat") is False and local.guard_stops == {}
+    asyncio.run(go())
+
+
+def test_the_voice_waits_for_room_and_not_after_a_shut_down(tmp_path):
+    async def go():
+        monitor = FakeMonitor()
+        monitor.set_free(2 * GB)
+        g, local, monitor, flags, clock = make(tmp_path, local=_stopped(FakeLocal()), monitor=monitor, running=False)
+        monitor.alive = False
+        started, wanted = [], {"yes": True}
+
+        async def start():
+            started.append(1)
+        assert await g.hold_service("voice", "Higgs", 9 * GB, start, lambda: wanted["yes"]) is True
+        assert "Paused for graphics memory" in g.waiting_services()[0]["line"]
+        wanted["yes"] = False                                 # shut down while waiting
+        monitor.set_free(20 * GB)
+        await steps(g, 1)
+        await asyncio.sleep(0)
+        assert started == [] and g.services == {}
+        wanted["yes"] = True
+        monitor.set_free(2 * GB)
+        await g.hold_service("voice", "Higgs", 9 * GB, start, lambda: wanted["yes"])
+        monitor.set_free(20 * GB)
+        while g._waiting():
+            await g.step()
+        await asyncio.sleep(0)
+        assert started == [1] and g.services == {}
+    asyncio.run(go())

@@ -31,12 +31,13 @@ MAX_LEVELS = 10
 
 
 def levels(low: int, high: int) -> list:
-    """The levels of a score question: the numbers themselves up to ten of them, else ten equal bands ("1-10", "11-20", ...)."""
+    """The levels of a score question: the numbers themselves up to ten of them, else ten bands as even as the range allows ("1-10", "11-20", ...).
+    (5.1: the bands now always reach `high`; before, a range that isn't a multiple of ten, like 1 to 25, lost its top numbers. 1 to 100 is unchanged.)"""
     n = high - low + 1
     if n <= MAX_LEVELS:
         return [str(i) for i in range(low, high + 1)]
-    step = n // MAX_LEVELS
-    return [f"{low + i * step}-{low + (i + 1) * step - 1}" for i in range(MAX_LEVELS)]
+    edge = [low + i * n // MAX_LEVELS for i in range(MAX_LEVELS + 1)]
+    return [f"{edge[i]}-{edge[i + 1] - 1}" for i in range(MAX_LEVELS)]
 
 
 def find(scenario_id: str) -> Optional[tuple]:
@@ -62,6 +63,74 @@ def request(scenario_id: str) -> Optional[tuple]:
 def listing() -> list:
     """What the page needs to show a scenario before it is sent."""
     return [{"id": s[0], "name": s[1], "state": s[2], "questions": [{"name": q[0], "text": q[1]} for q in s[3]]} for s in SCENARIOS]
+
+
+# ---- Custom (write your own) (5.1): the player's own scene and one question, checked here (the real guard; the page checks the same with these same words) ----
+CUSTOM_ID = "custom"
+CUSTOM_NAME = "Custom (write your own)"          # (the chat card's own label)
+CUSTOM_PURPOSE = "Tests your own scene and question."
+CUSTOM_QUESTION = "your_question"
+LIMITS = {"scene": 4000, "question": 300, "choice": 40, "minChoices": 2, "maxChoices": 10, "score": 1000}
+KINDS = ("choice", "score", "noul")
+CHECK_WORDS = {
+    "scene": "Scene missing · Write the scene.",
+    "sceneLong": "Scene too long · Keep the scene under 4,000 characters.",
+    "question": "Question missing · Write the question.",
+    "questionLong": "Question too long · Keep the question under 300 characters.",
+    "kind": "Answer type not valid · Pick an answer type.",
+    "choices": "Choices not valid · Give 2 to 10 different choices, separated by commas.",
+    "choiceLong": "Choice too long · Keep each choice under 40 characters.",
+    "score": "Score range not valid · Use whole numbers from -1000 to 1000, with From smaller than To.",
+}
+
+
+def custom_info() -> dict:
+    """What the page needs for Custom: its label, its purpose line, the limits and the words of each check."""
+    return {"id": CUSTOM_ID, "name": CUSTOM_NAME, "purpose": CUSTOM_PURPOSE, "limits": LIMITS, "words": CHECK_WORDS}
+
+
+def _whole(v) -> Optional[int]:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    s = str(v if v is not None else "").strip()
+    if s[:1] in "+-":
+        sign, s = s[0], s[1:]
+    else:
+        sign = ""
+    return int(sign + s) if s.isdigit() else None
+
+
+def custom_request(custom) -> tuple:
+    """The player's own scene and question -> (state, questions, asked), or (None, "Lead-in · details", None) when something isn't right."""
+    c = custom if isinstance(custom, dict) else {}
+    scene, question, kind = str(c.get("scene") or "").strip(), str(c.get("question") or "").strip(), str(c.get("kind") or "")
+    if not scene:
+        return None, CHECK_WORDS["scene"], None
+    if len(scene) > LIMITS["scene"]:
+        return None, CHECK_WORDS["sceneLong"], None
+    if not question:
+        return None, CHECK_WORDS["question"], None
+    if len(question) > LIMITS["question"]:
+        return None, CHECK_WORDS["questionLong"], None
+    if kind not in KINDS:
+        return None, CHECK_WORDS["kind"], None
+    extra = None
+    if kind == "choice":
+        raw = c.get("choices")
+        parts = raw if isinstance(raw, list) else str(raw or "").split(",")
+        extra = [str(p).strip() for p in parts if str(p).strip()]
+        if not LIMITS["minChoices"] <= len(extra) <= LIMITS["maxChoices"] or len({p.casefold() for p in extra}) != len(extra):
+            return None, CHECK_WORDS["choices"], None
+        if any(len(p) > LIMITS["choice"] for p in extra):
+            return None, CHECK_WORDS["choiceLong"], None
+    elif kind == "score":
+        low, high = _whole(c.get("from")), _whole(c.get("to"))
+        if low is None or high is None or not -LIMITS["score"] <= low < high <= LIMITS["score"]:
+            return None, CHECK_WORDS["score"], None
+        extra = (low, high)
+    return scene, {CUSTOM_QUESTION: typed_question(CUSTOM_QUESTION, question, kind, extra)}, [{"name": CUSTOM_QUESTION, "text": question}]
 
 
 def read_answers(questions: dict, answers: dict) -> list:
@@ -118,7 +187,7 @@ def lowest_confidence(questions: dict, answers: dict) -> Optional[float]:
     return low
 
 
-STEP_NAMES = {"local": "the local model", "typesafe": "TypeSafe", "nano": "Nano-GPT", "inworld": "Inworld", "perplexity": "Perplexity", "google": "Google", "ollama": "Ollama", "standin": "another AI standing in"}
+STEP_NAMES = {"local": "the local model", "typesafe": "TypeSafe", "nano": "Nano-GPT", "inworld": "Inworld", "perplexity": "Perplexity", "google": "Google", "qwen": "Qwen Cloud", "ollama": "Ollama", "standin": "another AI standing in"}
 
 
 def next_step(order: list, tried: str) -> str:

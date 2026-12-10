@@ -32,6 +32,7 @@ LAYER_WORDS = ("auto", "all", "none")
 SETTING_LABELS = {
     "layers": "graphics card layers", "ctx": "memory per conversation", "parallel": "requests at the same time",
     "flashAttn": "flash attention", "cacheType": "smaller cache", "fitTargetMb": "memory to keep free for the game",
+    "loadMode": "keep system memory free",
 }
 
 # Setting flags: every spelling a player might paste -> the setting it means.
@@ -61,9 +62,10 @@ _UNSAFE_STOP = "That could make the model stop answering."
 _UNSAFE_EXACT = {}
 for _reason, _flags in (
     (_UNSAFE_WAY_IN, ("--api-key", "--api-key-file", "--ssl-key-file", "--ssl-cert-file", "--path", "--api-prefix", "--reuse-port", "--tools", "--tools-runtime",
-                      "-ag", "--agent", "--mcp-servers-config", "--mcp-servers-json", "--ui-mcp-proxy", "--metrics", "--props", "--embedding", "--embeddings",
+                      "-ag", "--agent", "--mcp-servers-config", "--mcp-servers-json", "--ui-mcp-proxy", "--webui-mcp-proxy", "--ui-mcp-proxy-allow-private-urls",
+                      "--ui-agent", "--allow-unauthenticated-tools", "--media-allow-private-urls", "--metrics", "--props", "--embedding", "--embeddings",
                       "--rerank", "--reranking", "--rpc")),
-    (_UNSAFE_DOWNLOAD, ("-hf", "-hfr", "--hf-repo", "-hff", "--hf-file", "-hft", "--hf-token", "-mu", "--model-url", "-dr", "--docker-repo", "--offline")),
+    (_UNSAFE_DOWNLOAD, ("-hf", "-hfr", "--hf-repo", "-hfd", "-hfrd", "--hf-repo-draft", "-hff", "--hf-file", "-hft", "--hf-token", "-mu", "--model-url", "-dr", "--docker-repo", "--offline")),
     (_UNSAFE_MODEL, ("--models-dir", "--models-preset", "--models-max", "--models-autoload", "--no-models-autoload", "-md", "--spec-draft-model", "--model-draft",
                      "--chat-template-file", "--grammar-file", "-jf", "--json-schema-file")),
     (_UNSAFE_FILES, ("--slot-save-path", "--media-path", "--log-file", "--log-prompts-dir")),
@@ -114,6 +116,15 @@ def problem_line(kind: str, d: dict) -> str:
     return tpl.format(**fill)
 
 
+# The load mode (`-lm`, 2026-12-09): how llama-server reads a model's file. The default maps the file into memory, and on Windows the mapped pages stay in system memory after the model is
+# on the graphics card (a tester's 32 GB filled up); `-lm none` (the old `--no-mmap`) reads it once and keeps no copy. The screens' "Keep system memory free" is `loadMode`:
+# `auto` (MultiProxy adds `-lm none` when the model goes fully onto the card) or `off` (nothing is passed). A pasted `-lm none`, `--load-mode none` or `--no-mmap` fills it as Automatic;
+# any other load mode (`mmap`, `mmap+mlock`, `--mlock`) stays an extra flag, which also stops MultiProxy adding its own.
+LOAD_MODE_FLAGS = ("-lm", "--load-mode", "--no-mmap", "--mlock")
+_LOAD_NONE_FLAGS = ("-lm", "--load-mode")
+# Flags that put part of a model on the processor on purpose (mixture-of-experts experts, or named tensors): the normal load is kept for those.
+CPU_PART_FLAGS = ("--cpu-moe", "-cmoe", "--n-cpu-moe", "-ncmoe", "--override-tensor", "-ot")
+
 # Flags older guides still paste that the pinned build no longer has: flag -> (what to say, its replacement in this build or None).
 _UNAVAILABLE = {
     "--no-mmap": ("The engine now spells this differently.", "-lm none"),
@@ -135,6 +146,12 @@ _FA_OFF = {"off", "0", "false", "no", "disabled"}
 
 def looks_like_flag(tok: str) -> bool:
     return len(tok) > 1 and tok.startswith("-") and not re.fullmatch(r"-\d+(\.\d+)?", tok)
+
+
+def canonical(flag: str) -> str:
+    """A flag as the engine reads it, for comparing with our lists: llama.cpp takes `_` for `-` in a long flag (`--mcp_servers_json` IS `--mcp-servers-json`, run on b11946 and b12977)."""
+    low = flag.lower()
+    return low.replace("_", "-") if low.startswith("--") else low
 
 
 def tokenize(text: str) -> list:
@@ -276,7 +293,11 @@ def parse_command_line(text_or_tokens, build_ok: bool = True) -> ParseResult:
         if not flag:
             res.invalid.append({"flag": value, "value": "", "reason": "That is not a flag, so llama-server would stop at it."})
             continue
-        low = flag.lower()
+        low = canonical(flag)
+        if (low in _LOAD_NONE_FLAGS and [v.lower() for v in values] == ["none"]) or (low == "--no-mmap" and not values):
+            res.settings["loadMode"] = "auto"          # (-lm none is what Automatic adds: the box is filled in, the flag is not kept)
+            last_flag_of["loadMode"] = {"flag": flag, "value": value, "setting": "loadMode", "label": SETTING_LABELS["loadMode"], "becomes": "auto"}
+            continue
         if low in _MANAGED:
             res.refused.append({"flag": flag, "value": value, "reason": _MANAGED[low]})
             continue
@@ -334,13 +355,13 @@ def extra_value(tokens, *flags) -> Optional[str]:
     """The value of the last of `flags` in a list of extra-flag tokens (None when it isn't there)."""
     found = None
     for flag, values in _group([str(t) for t in tokens or []]):
-        if flag.lower() in flags and values:
+        if canonical(flag) in flags and values:
             found = values[0]
     return found
 
 
 def has_extra_flag(tokens, *flags) -> bool:
-    return any(flag.lower() in flags for flag, _ in _group([str(t) for t in tokens or []]))
+    return any(canonical(flag) in flags for flag, _ in _group([str(t) for t in tokens or []]))
 
 
 # --------------------------------------------------------------------------------------------
@@ -349,20 +370,41 @@ def has_extra_flag(tokens, *flags) -> bool:
 @dataclass
 class LaunchPlan:
     cmd: list
-    legacy: bool = False                  # an engine we do not know the spelling of: only the three settings every build takes
+    legacy: bool = False                  # the basic command: only the three settings every build takes
     ctx: int = 0
     parallel: int = 0
     dropped: list = field(default_factory=list)       # extra flags left out, with the reason
 
 
+def load_mode_of(settings: dict, override: Optional[dict] = None) -> str:
+    """`auto` or `off`: the model's own choice, else the device's (a missing or unknown value is `auto`, the default)."""
+    for src in (override or {}, settings or {}):
+        if src.get("loadMode") in ("auto", "off"):
+            return src["loadMode"]
+    return "auto"
+
+
+def wants_load_none(settings: dict, override: Optional[dict] = None, *, gpu_engine: bool = True, fully_on_card: bool = False, skip_extras: bool = False) -> bool:
+    """Does MultiProxy add `-lm none`? Only with Automatic, on a graphics card engine, when layers are All or Automatic, `fully_on_card` (the caller's word: every layer fits, nothing on
+    the processor on purpose), and the player's own flags neither name a load mode nor put part of the model on the processor. A player's own `-lm none` is passed too (it is theirs)."""
+    if not gpu_engine or load_mode_of(settings, override) != "auto" or not fully_on_card or settings.get("layers", "all") not in ("all", "auto"):
+        return False
+    if skip_extras:
+        return True
+    extras = settings.get("extraArgs") or []
+    return not has_extra_flag(extras, *LOAD_MODE_FLAGS, *CPU_PART_FLAGS)
+
+
 def build_chat_command(exe, model_path, mmproj, port: int, alias: str, settings: dict, override: Optional[dict] = None, *, gpu_engine: bool = True,
                        fit_target_mb: Optional[int] = None, skip_extras: bool = False, spelling_known: bool = True,
-                       log_level: Optional[int] = None) -> LaunchPlan:
+                       log_level: Optional[int] = None, fully_on_card: bool = False) -> LaunchPlan:
     """The command that starts one chat model. `settings` is the device's (see `local_engine_settings`), `override` that model's own `{ctx, parallel}`.
 
     `gpu_engine`: False for the processor-only engine (no layer flags at all). `fit_target_mb`: the resolved "memory to keep free" (used only when layers
-    are Automatic). `skip_extras`: leave the player's extra flags out once ("Start without the extra flags"). `spelling_known`: False for an engine that is
-    not the pinned build (a llama-server the player named): only the settings every build takes are passed, in the spelling every build takes."""
+    are Automatic). `skip_extras`: leave the player's extra flags out once ("Start without the extra flags"). `spelling_known`: False for the basic command (an
+    engine too old, a newer llama-server the player named, or a second try after a newer engine refused the settings; `local_models._spelling_known`): only the
+    settings every build takes are passed, in the spelling every build takes. `fully_on_card`: the model is going fully onto the graphics card (the caller works it out: the memory
+    estimate says every layer fits, or layers are All); with Keep system memory free on Automatic that adds `-lm none` (`wants_load_none`)."""
     s = settings
     ov = override or {}
     ctx = int(ov.get("ctx") or s.get("ctx") or 32768)
@@ -401,8 +443,10 @@ def build_chat_command(exe, model_path, mmproj, port: int, alias: str, settings:
         cmd += ["-ctk", cache, "-ctv", cache]
     if log_level:
         cmd += ["-lv", str(log_level)]
-    if not skip_extras:
-        extras = parse_command_line(s.get("extraArgs") or [])
+    extras = None if skip_extras else parse_command_line(s.get("extraArgs") or [])
+    if wants_load_none(s, ov, gpu_engine=gpu_engine, fully_on_card=fully_on_card, skip_extras=skip_extras) or (extras is not None and extras.settings.get("loadMode") == "auto"):
+        cmd += ["-lm", "none"]          # (the second way in: the player's own `-lm none` among the extra flags is passed as theirs, whatever the box says)
+    if extras is not None:
         cmd += extras.extra
         for group in (extras.refused, extras.unavailable, extras.invalid):
             plan.dropped += [f"{d['flag']} {d['value']}".strip() for d in group]

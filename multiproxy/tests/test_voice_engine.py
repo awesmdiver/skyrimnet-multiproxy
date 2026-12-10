@@ -106,7 +106,7 @@ def test_linux_other_cards_are_not_offered_until_vulkan_has_been_measured_on_one
 
 def test_when_vulkan_is_switched_on_linux_other_cards_get_it_with_the_speed_check(monkeypatch):
     monkeypatch.setattr(ve, "LINUX_VULKAN_MEASURED", True)
-    # v0.9.7's Linux Vulkan program asks for C library 2.38 again (v0.9.5 and v0.9.6 asked 2.43), so Ubuntu 24.04 (2.39, the default here) is new enough
+    # v0.9.7's and v0.9.8's Linux Vulkan program asks for C library 2.38 again (v0.9.5 and v0.9.6 asked 2.43), so Ubuntu 24.04 (2.39, the default here) is new enough
     f = ve.assess(lhw(gpu=GpuInfo("AMD Radeon RX 7800", 16384, "amd"), driver=None))
     assert f.build == "linux-vulkan" and f.speed_check and any("test one spoken line" in w for w in f.warnings)
     old = ve.assess(lhw(gpu=GpuInfo("AMD Radeon RX 7800", 16384, "amd"), driver=None, glibc=(2, 37)))
@@ -128,10 +128,10 @@ def test_a_linux_older_than_the_build_needs_is_refused_and_ubuntu_is_named():
 
 def test_the_linux_pinned_files_are_the_publishers_and_the_unpacked_program_gets_marked_executable_later():
     cuda, vk = ve.BUILDS["linux-cuda12.8"], ve.BUILDS["linux-vulkan"]
-    assert cuda.files[0].name == "audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz" and cuda.files[0].sha256 == "c4f4467c43f1b08c946eb9b9fa51bbe89b10e86f91df1fe44c662ff200b6b7d0"
-    assert vk.files[0].name == "audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz" and vk.files[0].sha256 == "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a"
+    assert cuda.files[0].name == "audio-v0.9.8-bin-ubuntu-x64-cuda12.8-colab.tar.gz" and cuda.files[0].sha256 == "412fd386ad79e722378edd07d6227682bcff096834e11aefa9227c11c75fac6d"
+    assert vk.files[0].name == "audio-v0.9.8-bin-ubuntu-x64-vulkan-portable.tar.gz" and vk.files[0].sha256 == "0c37d0bb525408def9835421974c522d40f0e89c3f19f664e030391b8680d735"
     assert cuda.system == vk.system == "linux" and cuda.backend == "cuda" and vk.backend == "vulkan" and vk.needs_speed_check and not cuda.needs_speed_check
-    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/") for b in (cuda, vk) for f in b.files)
+    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/") for b in (cuda, vk) for f in b.files)
 
 
 def test_cuda_libraries_are_found_in_the_system_list_and_the_folder_the_program_itself_searches(tmp_path, monkeypatch):
@@ -172,9 +172,9 @@ def test_a_linux_engine_that_dies_at_once_never_says_the_phrase_the_voice_tab_tu
 
 def test_the_pinned_files_are_the_measured_ones():
     b = ve.BUILDS["win-cuda13.3"]
-    assert [f.sha256 for f in b.files][0] == "151c940ec23a0cfa1b6daba554f086bc4e232762095350c6f519c104b30125c7"
+    assert [f.sha256 for f in b.files][0] == "2cc9080481dc3387dfec1ab61993b80b7ba322e90e4818969512fb7b7dbd7003"
     assert ve.MODEL.size == 5_095_354_048 and ve.MODEL.sha256.startswith("79746822")
-    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/") for f in b.files)
+    assert all(f.url.startswith("https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/") for f in b.files)
 
 
 # ---- install ------------------------------------------------------------------------------------------------------------------------
@@ -572,20 +572,20 @@ def kept_total(fit):
 
 
 def test_every_engine_pin_is_a_v0_9_5_release_file_with_the_publishers_own_size_and_checksum():
-    """The seven engine archives (2026-11-30, audio.cpp v0.9.7): name, size and SHA-256 are the release page's own, and each was downloaded and hashed again here."""
+    """The seven engine archives (2026-11-30, audio.cpp v0.9.8, 2026-12-09): name, size and SHA-256 are the release page's own (docs/experiments/2026-12-08-audiocpp-v0-9-8.md), and each was downloaded and hashed again there."""
     want = {
-        "win-cuda13.3": [("audio-v0.9.7-bin-windows-x64-cuda13.3.zip", 284_446_511, "151c940ec23a0cfa1b6daba554f086bc4e232762095350c6f519c104b30125c7"),
-                         ("audio-v0.9.7-cudart-windows-x64-cuda13.3.zip", 575_457_454, "09da3ba1498629ffd21a085ae14d66cc191f3c80faec30307a04301419da74b0")],
-        "win-cuda12.4": [("audio-v0.9.7-bin-windows-x64-cuda12.4.zip", 473_504_040, "441597172ea58ce1ff8d0b78e30e65dbc71897cb8d2abd6df0bc717e64120cce"),
-                         ("audio-v0.9.7-cudart-windows-x64-cuda12.4.zip", 607_273_675, "4a4118d416c211671709c2237cd0ea3b8be4783f02ad894dff8571fabf4cc99a")],
-        "win-vulkan": [("audio-v0.9.7-bin-windows-x64-vulkan.zip", 88_370_681, "cb0ba56ec98371c535703a1f2b86ea295a1298edfcd6aadb3d6d1fd468d992be")],
-        "linux-cuda12.8": [("audio-v0.9.7-bin-ubuntu-x64-cuda12.8-colab.tar.gz", 234_267_567, "c4f4467c43f1b08c946eb9b9fa51bbe89b10e86f91df1fe44c662ff200b6b7d0")],
-        "linux-vulkan": [("audio-v0.9.7-bin-ubuntu-x64-vulkan-portable.tar.gz", 87_567_326, "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a")],
+        "win-cuda13.3": [("audio-v0.9.8-bin-windows-x64-cuda13.3.zip", 286_834_632, "2cc9080481dc3387dfec1ab61993b80b7ba322e90e4818969512fb7b7dbd7003"),
+                         ("audio-v0.9.8-cudart-windows-x64-cuda13.3.zip", 575_457_454, "fafd520e0c8b8183fe7fe7788cda21f4ae0afe011f0f939b2a846f8dd190c09d")],
+        "win-cuda12.4": [("audio-v0.9.8-bin-windows-x64-cuda12.4.zip", 475_886_833, "5236e4919ea3f1f567a85ae1732ce0ec591edc8805c014bec6ee413131cf2801"),
+                         ("audio-v0.9.8-cudart-windows-x64-cuda12.4.zip", 607_273_675, "b40bf8279d8bcbe2547eafa8eb0c8acbb9b4d281c002e0a6abbf3daadeeaf08e")],
+        "win-vulkan": [("audio-v0.9.8-bin-windows-x64-vulkan.zip", 90_758_647, "e070fedd88dd7c109d2782aa0e74f8f4b186034cf9528c1aed712f0a833a5624")],
+        "linux-cuda12.8": [("audio-v0.9.8-bin-ubuntu-x64-cuda12.8-colab.tar.gz", 236_328_304, "412fd386ad79e722378edd07d6227682bcff096834e11aefa9227c11c75fac6d")],
+        "linux-vulkan": [("audio-v0.9.8-bin-ubuntu-x64-vulkan-portable.tar.gz", 91_554_076, "0c37d0bb525408def9835421974c522d40f0e89c3f19f664e030391b8680d735")],
     }
-    assert ve.ENGINE_VERSION == "v0.9.7" and set(ve.BUILDS) == set(want)
+    assert ve.ENGINE_VERSION == "v0.9.8" and set(ve.BUILDS) == set(want)
     for key, files in want.items():
         assert [(f.name, f.size, f.sha256) for f in ve.BUILDS[key].files] == files, key
-        assert all(f.url == "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.7/" + f.name for f in ve.BUILDS[key].files), key
+        assert all(f.url == "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.8/" + f.name for f in ve.BUILDS[key].files), key
     assert ve.BUILDS["linux-cuda12.8"].min_glibc == (2, 35) and ve.BUILDS["linux-vulkan"].min_glibc == (2, 38)
 
 

@@ -220,6 +220,7 @@ class LlamaLauncher:
         except OSError:
             pass
         handle = LlamaHandle(proc, port, slots, log_path, {}, self.pid_file)
+        handle.exe = str(exe)          # which engine folder it runs from (the Models tab will not delete that one)
         try:
             handle.owned = benchmarks_owned.OwnedProcess(proc.pid)
         except Exception:

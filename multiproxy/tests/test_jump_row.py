@@ -11,9 +11,12 @@ import decision_ui
 import jump_ui
 import local_models_ui
 import local_settings_ui
+import npc_voices_ui
 import other_pcs_ui
 import overview_ui
+import ready_voices_ui
 import voice_ui
+import voice_volume_ui
 
 NODE = shutil.which("node")
 
@@ -96,12 +99,7 @@ def test_the_row_never_writes_the_address():
 # Each tab's links are its real headings: the id is on the section and the heading's words are in the tab's own source.
 TABS = [
     ("overview", overview_ui.JS, "ovJump", [("ovMachines", "Machines"), ("ovModels", "Models and services")] ),
-    ("local", local_models_ui.LOCAL_MODELS_CARD_HTML + local_models_ui.LOCAL_MODELS_JS + local_settings_ui.LOCAL_SETTINGS_JS, "lmJump",
-     [("memCard", "Graphics memory"), ("lmYours", "Your local models"), ("lmPick", "Pick a model"), ("lmEngine", "Local engine (llama.cpp)"), ("lsDeviceCard", "How models run on this device")]),
     ("other", other_pcs_ui.OTHER_PCS_JS, "opJump", [("opDevicesCard", "Other devices"), ("opBackupCard", "When a device doesn\\'t answer"), ("opAddCard", "Add a device")]),
-    ("decisions", decision_ui.DECISION_JS, "dcJump", [("dcQuick", "Quick decisions"), ("dcDevices", "Where decisions run"), ("dcWho", "Who answers decisions")]),
-    ("voice", voice_ui.VOICE_JS, "vcJump", [("vcMainCard", "Voice"), ("vcStreamCard", "How SkyrimNet talks to MultiProxy"), ("vcInworldCard", "Inworld voice"),
-                                            ("vcSttCard", "Speech to text"), ("vcClipsCard", "Voice clips")]),
 ]
 
 
@@ -112,6 +110,47 @@ def test_each_tabs_links_match_the_headings_that_exist(name, source, row_id, sec
         assert f"'{sec_id}'" in source.split("jumpRegister", 1)[1].split("\n", 1)[0], (name, sec_id)
         assert re.search(r'id="%s"' % re.escape(sec_id), source), (name, sec_id)
         assert ">" + heading in source or heading + " <span" in source, (name, sec_id, heading)       # the heading's own words (a card's heading may be drawn by the tab's script)
+
+
+def _voice_cards():
+    """(id, heading) of every card the Voice tab's render puts on the page, read from the render itself and the functions it calls."""
+    source = "\n".join((voice_ui.VOICE_JS, ready_voices_ui.JS, npc_voices_ui.JS, voice_volume_ui.JS))
+    render = source.split("function vcRender()", 1)[1].split("\n}", 1)[0]
+    drawn = '<div class="card' + render.split("box.innerHTML = '<div class=\"card", 1)[1].split("wvAfterRender", 1)[0]
+    bodies = [drawn]
+    for name in re.findall(r"\b(\w+Card)\(\)", drawn):
+        fn = name + "Html" if "function " + name + "Html()" in source else name          # (rvCard and nvCard load, then draw with ...Html)
+        bodies.append(source.split("function " + fn + "(", 1)[1].split("\n}", 1)[0])
+    cards = []
+    for body in bodies:
+        found = re.findall(r'<div class="card vc-c[^"]*" id="(\w+)".*?<h3 class="vc-ct">(?:([^<\']+)</h3>|\' \+ esc\((\w+)\.title\))', body, re.S)
+        assert len(found) == 1, "a Voice card needs `card vc-c`, an id and an h3.vc-ct, or it gets no pill: " + body[:120]
+        sec_id, words, table = found[0]
+        cards.append((sec_id, words or (voice_volume_ui.WORDS["title"] if table == "W" else re.search(r"const %s = \{\s*title: '([^']+)'" % table, source).group(1))))
+    return cards
+
+
+def test_every_voice_card_has_a_pill_in_page_order():
+    cards = _voice_cards()
+    assert [c[0] for c in cards] == ["vcMainCard", "rvCard", "nvCard", "vvCard", "vcSttCard", "vcClipsCard"]
+    listed = re.findall(r"'([^']+)'", voice_ui.VOICE_JS.split("const VC_JUMP_ALL = [", 1)[1].split("];", 1)[0])
+    assert listed == [c[1] for c in cards]          # (the room kept in the row: every card's own heading)
+    assert "querySelectorAll('#vcBody .vc-c[id]')" in voice_ui.VOICE_JS          # (the pills are whatever cards are there)
+    for source in (voice_ui.VOICE_JS, ready_voices_ui.JS, npc_voices_ui.JS):
+        assert len(re.findall(r'class="card[ "]', source)) == len(re.findall(r'class="card vc-c[^"]*" id="', source))
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_an_absent_section_keeps_its_room_and_gets_its_pill_when_it_arrives(tmp_path):
+    out = _run(tmp_path, r"""
+jumpRegister('tRow', 'tPane', () => jumpIds(['a', 'b', 'c', 'late']), { reserve: ['First', 'Second', 'Third', 'Late one'] });
+const ghosts = () => [...row.innerHTML.matchAll(/class="jump-ghost" aria-hidden="true">([^<]*)</g)].map(m => m[1]);
+jumpDraw('tRow'); const before = { pills: row._btns.map(b => b.text), ghosts: ghosts() };
+section('late', 3000, 'Late one'); jumpDraw('tRow');
+console.log(JSON.stringify({ before, pills: row._btns.map(b => b.text), ghosts: ghosts() }));
+""")
+    assert out["before"] == {"pills": ["First", "Second", "Third"], "ghosts": ["Late one"]}
+    assert out["pills"] == ["First", "Second", "Third", "Late one"] and out["ghosts"] == []
 
 
 def test_quick_test_links_its_three_cards_by_their_own_titles():
@@ -127,10 +166,23 @@ def test_quick_test_links_its_three_cards_by_their_own_titles():
 
 def test_the_shared_script_comes_before_every_tab_that_registers_a_row():
     src = open(multiproxy_path(), encoding="utf-8").read()
-    assert "{jump_ui.JUMP_JS}" in src and "{jump_ui.JUMP_CSS}" in src and "jump_ui.row('lmJump')" in src
+    assert "{jump_ui.JUMP_JS}" in src and "{jump_ui.JUMP_CSS}" in src
     assert src.index("{jump_ui.JUMP_JS}") < src.index("{local_models_ui.LOCAL_MODELS_JS}") < src.index("{routing_ui.ROUTING_JS}")
 
 
 def multiproxy_path():
     import os
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "multiproxy.py")
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_one_section_at_a_time_row_switches_instead_of_scrolling(tmp_path):
+    out = _run(tmp_path, r"""
+let page = 'b';
+jumpRegister('tRow', 'tPane', () => jumpIds(['a', 'b', 'c']), { minTall: 0, show: id => { page = id; }, current: () => page });
+pane.offsetHeight = 10;          // (a short page still gets its row)
+jumpDraw('tRow'); const first = here();
+jumpTo('tRow', 'c');
+console.log(JSON.stringify({ first, page, lit: here(), scrolls: scrolls.length, hidden: row.hidden }));
+""")
+    assert out == {"first": ["b"], "page": "c", "lit": ["c"], "scrolls": 0, "hidden": False}

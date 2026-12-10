@@ -57,7 +57,7 @@ BEHIND = {"installed": True, "build": "b11890", "update": {"available": False}}
 
 
 def test_a_device_with_the_capability_gets_the_button():
-    assert other_pcs.engine_update_offer({**BEHIND, "capabilities": ["engine-exact-update.v2"]}, "b11946", False)["how"] == "button"
+    assert other_pcs.engine_update_offer({**BEHIND, "capabilities": ["engine-exact-update.v3"]}, "b11946", False)["how"] == "button"
 
 
 def test_a_device_without_it_gets_update_the_courier_first_or_the_plain_line_never_a_button():
@@ -67,7 +67,7 @@ def test_a_device_without_it_gets_update_the_courier_first_or_the_plain_line_nev
 
 def test_courier_build_13_reports_the_capability_and_the_build_is_13():
     assert courier.COURIER_BUILD >= 13 and courier.COURIER_VERSION.endswith(f".{courier.COURIER_BUILD}")          # (the build moves on; the capability below must stay)
-    assert other_pcs.CAP_ENGINE_EXACT_UPDATE == "engine-exact-update.v2" == courier_adapters.CAP_ENGINE_EXACT_UPDATE
+    assert other_pcs.CAP_ENGINE_EXACT_UPDATE == "engine-exact-update.v3" == courier_adapters.CAP_ENGINE_EXACT_UPDATE
     assert "capabilities\": [CAP_ENGINE_EXACT_UPDATE]" in open(courier_adapters.__file__, encoding="utf-8").read()
 
 
@@ -103,6 +103,7 @@ def test_the_engine_row_line_for_each_kind_of_device_and_the_failure_line():
 # ---- a build that has scrolled off the newest-30 list (2026-11-04) ----
 def _svc(monkeypatch, tmp_path, listed, by_tag, kind="cuda-13.4"):
     svc = local_models.LocalModels.__new__(local_models.LocalModels)
+    svc._gpu, svc._gpu_read = None, True                  # no card read: the saved kind stays
     calls = {"download": [], "tag": []}
     monkeypatch.setattr(svc, "_cfg", lambda: {"engine": {"kind": kind}}, raising=False)
     monkeypatch.setattr(svc, "engine_exe", lambda: tmp_path / "x", raising=False)

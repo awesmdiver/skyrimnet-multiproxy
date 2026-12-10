@@ -291,9 +291,9 @@ def test_a_new_task_that_needs_a_decision_is_shown_first_in_the_quick_switch_car
     from tests.test_quick_switch_card import ai, data, entry, node, script
     tasks = [entry(k, k.title(), ai("m", "DeepSeek")) for k in ("dialogue", "memory", "combat", "vision", "mod_scene")]
     out = node(script("function ntPending(k) { return k === 'mod_scene'; }\nconsole.log(JSON.stringify(qsOrdered().map(t => t.key)));", data(tasks)))
-    assert out[0] == "mod_scene" and out[1:] == ["dialogue", "memory", "combat", "vision"], "the short list (4 rows) would otherwise hide it"
+    assert out[0] == "mod_scene" and out[1:] == ["combat", "dialogue", "memory", "vision"], "the short list (4 rows) would otherwise hide it"
     plain = node(script("console.log(JSON.stringify(qsOrdered().map(t => t.key)));", data(tasks)))
-    assert plain == ["dialogue", "memory", "combat", "vision", "mod_scene"], "with nothing pending the order is unchanged"
+    assert plain == ["combat", "dialogue", "memory", "mod_scene", "vision"], "with nothing pending the tasks are A to Z"
 
 
 def test_the_notice_says_the_name_the_player_gave_their_own_provider():

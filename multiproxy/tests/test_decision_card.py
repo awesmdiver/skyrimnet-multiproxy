@@ -21,10 +21,10 @@ WORDING = [
     "'Open <b>AI</b> &gt; <b>Models</b> &gt; <b>Decisions</b>, pick <b>' + esc(s.providerName) + '</b> and type ' + mpPill(s.localName) + ' into the model name.'",
     "'Press <b>Save</b>.'",
     "chip: mpChip('dcAddr', s.address)",
-    "'Model to install'", "<span class=\"dc-lab\">Model</span>", "Run on</label>", "Takes effect next time it starts.", ">Install</button>", ">Cancel</button>",
+    "<span class=\"dc-lab\">Model</span>", "Run on</label>", "Takes effect next time it starts.", ">Cancel</button>",
     "Ready. Using system memory because your graphics card is full. Answers will be slower.",
     "Ready. Using system memory.",
-    "Who answers decisions", "Drag a row", "Order", "Add a key",
+    "Who answers decisions", "Drag a row", "Order", "Add one on the Providers page",
     "Try the next model down if the current one takes longer than ", " seconds or is less than ", " % sure.",
     "Skip the local model if it hasn\\'t answered in",
     "Start when MultiProxy starts", "Waiting limit…", "Uninstall (frees about ",
@@ -147,8 +147,7 @@ def test_the_old_intro_and_first_step_are_gone_from_every_script():
         for old in ("save you money", "answers them instantly on your device", "check the \"needs about", "Leave the defaults exactly as they are"):
             assert old not in text, (mod.__name__, old)
     assert "Select the recommended Kev-4B model" not in decision_ui.DECISION_JS
-    # (the old first step is gone; "Press <b>Install</b>" is back only in the one-line "is not installed yet" warning, #818)
-    assert decision_ui.DECISION_JS.count("Press <b>Install</b>") == 1 and " installed yet. Press <b>Install</b> to download it." in decision_ui.DECISION_JS
+    assert "Press <b>Install</b>" not in decision_ui.DECISION_JS and " Press <b>Download</b>." in decision_ui.DECISION_JS
 
 
 class TestTheNumberedList:
@@ -186,7 +185,7 @@ setTimeout(() => { out.posts = ghost.__posts; console.log(JSON.stringify(out)); 
 
     STATUS = {
         "settings": {"model": "kev-4b", "decision_order": ["perplexity", "local", "typesafe", "nano"], "ask_when_unsure": True, "sure_percent": 60, "paid_limit_seconds": 6},
-        "location": "this", "thisPc": {"name": "Area-51"}, "pcs": [], "models": [{"key": "kev-4b", "label": "Kev-4B"}], "typesafeKey": False, "nanoKey": True,
+        "location": "this", "thisPc": {"name": "Area-51"}, "pcs": [], "models": [{"key": "kev-4b", "label": "Kev-4B"}], "typesafeKey": True, "nanoKey": True, "installed": True,
         "providers": [{"id": "perplexity", "label": "My Perplexity key", "ready": True, "keyOk": True, "models": ["a", "b"], "model": "a", "labels": {"a": "Cheaper and faster"}},
                       {"id": "nano", "label": "My Nano-GPT key", "ready": True, "keyOk": True, "models": ["m1", "m2"], "model": "m1"},
                       {"id": "ollama", "label": "My Ollama decision model", "ready": False, "keyOk": True, "models": []}],
@@ -216,8 +215,9 @@ setTimeout(() => { out.posts = ghost.__posts; console.log(JSON.stringify(out)); 
         assert [r.split('class="dc-n">')[1].split("<")[0] for r in rows] == ["1", "2", "3", "4"]
         assert "op-dot on" in rows[0] and "Ready" in rows[0] and "Cheaper and faster" in rows[0] and "<select" in rows[0]
         assert "op-dot idle" in rows[1] and "Stopped" in rows[1] and "Decision model" in rows[1] and "Kev-4B" in rows[1] and "on Area-51" not in rows[1], "the row says Decision model (MSI is another device, not a local model; director 2026-12-03); the device is in Where decisions run"
-        assert "op-dot idle" in rows[2] and "No key" in rows[2] and "goProviderKey('typesafe')" in rows[2] and 'title="Add a key" aria-label="Add a key"' in rows[2] and ">Add a key<" not in rows[2] and 'class="key-ico"' in rows[2], "a service with no key stays in the list, greyed, with a key icon (no repeated text link)"
-        assert "op-dot on" in rows[3] and "Ready" in rows[3] and "<select" in rows[3] and "key-ico" not in rows[3] and "key-ico" not in rows[0], "a ready row has no key icon"
+        assert "op-dot on" in rows[2] and "Ready" in rows[2] and "Chosen in SkyrimNet" in rows[2]
+        assert "op-dot on" in rows[3] and "Ready" in rows[3] and "<select" in rows[3]
+        assert "key-ico" not in h, "every listed service is set up: no row asks for a key"
         assert "<th>Order</th><th>Model</th><th>Status</th>" in h
 
     def test_the_four_figure_columns_sit_right_of_status_and_the_model_drop_downs_stay(self):
@@ -233,7 +233,7 @@ setTimeout(() => { out.posts = ghost.__posts; console.log(JSON.stringify(out)); 
         assert '<td class="dc-fig">0</td><td class="dc-fig dc-soft">0%</td><td class="dc-fig dc-soft">-</td><td class="dc-fig">3</td>' in rows[1], "no certainty reported: a dash; passes still show"
         assert rows[2].count('<td class="dc-fig dc-soft">-</td>') == 4, "nothing in the window: a dash in all four"
         assert "<select" in rows[0] and "<select" in rows[3], "the model drop-downs are untouched"
-        assert "colspan=\"8\"" in h and all(f"<col class=\"{c}\">" in h for c in ("c-an", "c-sh", "c-ac", "c-po"))
+        assert "colspan=\"7\"" in h and all(f"<col class=\"{c}\">" in h for c in ("c-an", "c-sh", "c-ac", "c-po"))
 
     def test_no_figures_yet_draws_dashes_and_the_window_switch_has_the_three_windows_with_today_chosen(self):
         r = self.run()
@@ -242,11 +242,10 @@ setTimeout(() => { out.posts = ghost.__posts; console.log(JSON.stringify(out)); 
         assert "range-opt active\" onclick=\"dcPickWindow('today')\"" in r["switchHtml"]
         assert "dcWindowSwitch() + '</div>' +\n    dcOrdTable" in decision_ui.DECISION_JS, "the switch sits in the card header, above the list"
 
-    def test_the_local_model_row_is_ready_stopped_or_not_installed(self):
+    def test_the_local_model_row_is_ready_or_stopped_and_gone_when_not_installed(self):
         r = self.run()
         assert "op-dot on" in self.rows(r["cardReady"])[1] and "Ready" in self.rows(r["cardReady"])[1]
-        none = self.rows(r["cardNone"])[1]
-        assert "op-dot idle" in none and "Not installed" in none
+        assert len(self.rows(r["cardNone"])) == 3 and "Decision model" not in r["cardNone"], "no decision model installed: not listed"
 
     def test_a_service_that_failed_on_the_last_decision_has_one_amber_line_under_its_row(self):
         h = self.run()["card"]

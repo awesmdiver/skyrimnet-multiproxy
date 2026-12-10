@@ -12,7 +12,9 @@ Kept per playthrough, one small JSON file each in `<settings folder>/playthrough
   - `companions`: the latest engagement list from the mod (kept, but nothing reads it for Pinned any more: talking is not travelling together), `followers`: the player's real followers when the mod can tell (`/local/skyrim/followers`, today from SeverActions:
     its companions, `kind` "companion", and anyone it has following you, "following"; absent = never told), `pins`: the player's own pins, and `unpinned`: ones the player unpinned, never pinned automatically again (Ready voices);
   - `characters`: who talked, how many lines, and where (the Characters page);
-  - `voices`: which voice MultiProxy made for whom.
+  - `voices`: which voice MultiProxy made for whom;
+  - `around`: who was around the player at the last look that saw anyone (names and voice keys only; Ready voices readies them as the game next loads);
+  - `player`: the player character's name, from SkyrimNet's own player lines (which voice is the player's).
 The place is kept in memory only (it is stamped on each voice line by the voice service, `place` beside `who`).
 
 Names and places are saved here because they are what these features show; the words of a line never are. Nothing here logs a name, a place or a word.
@@ -32,6 +34,7 @@ MAX_FOLLOWERS = 50                  # real followers kept (the mod asks about at
 MAX_CHARACTERS = 2000               # who talked: more names than this in one playthrough and the ones heard least recently are dropped
 MAX_PLACES_PER_CHARACTER = 50       # ... and the places each one talked in
 MAX_PINS = 50
+MAX_AROUND = 60                     # people remembered from the last look around, nearest first
 MAX_NAME = 200
 MAX_PLACE = 200
 MAX_SAVE_ID = 200
@@ -61,6 +64,7 @@ class Playthroughs:
         self._lock = threading.RLock()
         self.place = ""                       # where the player is now ("" until the mod says; in memory only)
         self.on_place: Optional[Callable[[], None]] = None       # told when the place changes (ready_voices.ReadyVoices.place_changed)
+        self.on_session: Optional[Callable[[], None]] = None     # told after a save loads, with that playthrough current (ReadyVoices.save_loaded)
         self._loaded_from: Optional[str] = None
         self.save_id: str = ""
         self.vr: bool = False
@@ -145,7 +149,12 @@ class Playthroughs:
             d = self._current()
             d["saveId"], d["vr"] = self.save_id, self.vr
             self._save()
-            return changed
+        if self.on_session is not None:
+            try:
+                self.on_session()
+            except Exception:
+                pass
+        return changed
 
     # ---- where the player is ----
     def set_place(self, location: str) -> None:
@@ -286,6 +295,34 @@ class Playthroughs:
                     seen.add(n)
                     out.append({"name": n, "why": "you"})
             return out
+
+    # ---- who was around last, and who the player is (Ready voices at game start) ----
+    def set_last_around(self, rows: list) -> None:
+        """[{"name", "voice"}], nearest first. Written only when it changed."""
+        kept = []
+        for r in rows or []:
+            name, voice = _clean(r.get("name"), MAX_NAME), _clean(r.get("voice"), MAX_NAME)
+            if name and voice and len(kept) < MAX_AROUND:
+                kept.append({"name": name, "voice": voice})
+        with self._lock:
+            if self._current().get("around") != kept:
+                self._current()["around"] = kept
+                self._save()
+
+    def last_around(self) -> list:
+        with self._lock:
+            return [dict(r) for r in self._current().get("around") or [] if isinstance(r, dict)]
+
+    def set_player(self, name: str) -> None:
+        name = _clean(name, MAX_NAME)
+        with self._lock:
+            if name and self._current().get("player") != name:
+                self._current()["player"] = name
+                self._save()
+
+    def player(self) -> str:
+        with self._lock:
+            return str(self._current().get("player") or "")
 
     # ---- who talked, and where (Characters) ----
     def note_line(self, who: Optional[str], place: Optional[str] = None) -> None:

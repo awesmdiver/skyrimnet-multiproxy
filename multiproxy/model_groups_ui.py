@@ -13,6 +13,9 @@ How the family is worked out (see TECHNICAL.md, "Model families"):
   * Id-based providers (Ollama, Local models, Other devices): the base model name before the size/tag.
         "gemma4:26b" -> gemma4     "gemma-4-12b" -> gemma-4     "qwen3-coder:30b" -> qwen3-coder
   * Anything that leaves nothing -> "Other". Models you pinned (Codex) are a "Pinned" group, first.
+
+A list whose model ids carry a maker (`inworld/openai/gpt-5.4`, `kilo/anthropic/...`) and has more than one gets two levels: the maker, then the same families inside it.
+The family is always worked out from the name without the maker path, so no heading shows a "/".
 """
 
 MODEL_GROUPS_CSS = r"""
@@ -22,12 +25,12 @@ MODEL_GROUPS_CSS = r"""
   .mg-row { display:grid; grid-template-columns:20px minmax(0,auto) minmax(0,1fr) auto; gap:12px; align-items:center; padding:10px 0; cursor:pointer }
   .mg-row:hover .mg-fam { color:var(--accent-text) }
   .mg-chev { color:var(--accent-text); font-size:0.75rem; display:inline-block }
-  .mgroup.open .mg-chev { transform:rotate(90deg) }
+  .mgroup.open > .mg-row .mg-chev { transform:rotate(90deg) }
   .mg-fam { font-weight:600; font-size:0.9rem }
   .mg-count { color:var(--muted); font-size:0.78rem; margin-left:8px; font-weight:400 }
   .mg-desc { color:var(--muted); font-size:0.78rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .mg-items { display:none; padding:0 0 8px 32px }
-  .mgroup.open .mg-items { display:block }
+  .mgroup.open > .mg-items { display:block }
   .mg-items .model:first-of-type { border-top:none }
   @media (max-width:600px) { .mg-row { grid-template-columns:20px 1fr auto } .mg-desc { display:none } }
 """
@@ -54,14 +57,38 @@ function mgMark(row) { return row[2] === MG_INCLUDED ? 'ok' : ''; }
 // `room`: the list has marks, so a name without one keeps the dot's room (an unseen dot) and the names stay in line.
 function mgDot(mark, room) { return mark || room ? '<span class="mark-dot ' + (mark || 'none') + '"></span>' : ''; }
 
+const MG_SPELLED = { gpt: 'GPT', glm: 'GLM', deepseek: 'DeepSeek', minimax: 'MiniMax' };          // family words an id writes in small letters
 function mgTitle(s) {
-  return s.split(' ').map(w => w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w).join(' ');
+  return s.split(' ').map(w => MG_SPELLED[w] || (w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
+}
+
+// ---- makers: how each spells itself (one table; a maker not in it is capitalised) ----
+const MG_MAKERS = {
+  openai: 'OpenAI', anthropic: 'Anthropic', xai: 'xAI', 'x-ai': 'xAI', mistral: 'Mistral', mistralai: 'Mistral', deepinfra: 'DeepInfra', deepseek: 'DeepSeek', 'deepseek-ai': 'DeepSeek',
+  inworld: 'Inworld', google: 'Google', 'google-ai-studio': 'Google AI Studio', 'google-vertex': 'Google Vertex', meta: 'Meta', 'meta-llama': 'Meta', qwen: 'Qwen', zai: 'Z.ai', 'z-ai': 'Z.ai',
+  'zai-org': 'Z.ai', groq: 'Groq', cerebras: 'Cerebras', fireworks: 'Fireworks', together: 'Together AI', togetherai: 'Together AI', cohere: 'Cohere', nvidia: 'NVIDIA', microsoft: 'Microsoft',
+  perplexity: 'Perplexity', moonshotai: 'Moonshot AI', minimax: 'MiniMax', openrouter: 'OpenRouter', typesafe: 'TypeSafe', nousresearch: 'Nous Research', amazon: 'Amazon', bedrock: 'Amazon Bedrock',
+  azure: 'Azure', 'kilo-auto': 'Kilo', bytedance: 'ByteDance',
+};
+// "inworld/openai/gpt-5.4" -> OpenAI, "inworld/inworld/models/glm" -> Inworld, "cloudflare/@cf/meta/llama" -> Meta, "openai/gpt-5.4" on OpenAI's own card -> '' (no maker in the id).
+function mgMaker(providerId, row) {
+  if (MG_ID_PROVIDERS.has(providerId)) return '';          // a model on your own device: its path is where it was downloaded from
+  let id = String(row[0] || '');
+  if (id.indexOf(providerId + '/') === 0) id = id.slice(providerId.length + 1);
+  const parts = id.split('/').filter(p => p.charAt(0) !== '@');
+  if (parts.length < 2) return '';
+  const raw = parts[0] === 'models' ? providerId : parts[0], low = raw.toLowerCase();
+  return MG_MAKERS[low] || raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+// The name a family is worked out from: without the maker path, a "Maker: " in front or a ":free" behind.
+function mgBareName(name) {
+  return String(name || '').replace(/^(?:[^\s\/]+\/)+/, '').replace(/^[A-Za-z0-9 ._-]{1,30}:\s+/, '').replace(/:[a-z]+$/, '');
 }
 
 // "Sonnet 5.5" -> Sonnet, "Gemini 3.1 Flash Lite Preview" -> Flash Lite, "GPT-5.6-Terra" -> Terra,
 // "Claude Sonnet 4.6 (Thinking)" -> Sonnet, "GPT-OSS 120B (Medium)" -> GPT-OSS, "Qwen3.8 27B (uncensored)" -> Qwen.
 function mgFamilyFromName(name) {
-  const bare = String(name || '').replace(/\([^)]*\)/g, ' ');
+  const bare = mgBareName(name).replace(/\([^)]*\)/g, ' ');
   let tokens = bare.split(/[\s\-_]+/).filter(Boolean);
   if (tokens.length >= 2 && tokens[0].toLowerCase() === 'gpt' && tokens[1].toLowerCase() === 'oss') {
     tokens = ['GPT-OSS'].concat(tokens.slice(2));
@@ -130,8 +157,18 @@ function mgSortNewestFirst(rows, providerId) {
   return decorated.map(d => d.row);
 }
 
-// -> [{ family, pinned, newest, rows }], Pinned first, then families ordered by their newest model.
+// -> [{ family, pinned, newest, rows }], Pinned first, then families ordered by their newest model. A list of more than one maker: one group per maker (its models in `rows`, its
+// families in `groups`), in the list's own order, "Other" (no maker in the name) last; Pinned and a group the provider names itself stay on their own, first.
 function mgGroupRows(providerId, rows, keepOrder) {
+  const own = r => r[3] || (typeof r[4] === 'string' && r[4] !== ''), plain = rows.filter(r => !own(r));
+  const makers = new Map();
+  plain.forEach(row => { const m = mgMaker(providerId, row) || 'Other'; if (!makers.has(m)) makers.set(m, []); makers.get(m).push(row); });
+  if ([...makers.keys()].filter(m => m !== 'Other').length < 2) return mgFamilyGroups(providerId, rows, keepOrder);
+  const groups = [...makers].map(([maker, list]) => ({ family: maker, pinned: false, newest: null, rows: list, groups: mgFamilyGroups(providerId, list) }));
+  groups.sort((a, b) => (a.family === 'Other') - (b.family === 'Other'));
+  return mgFamilyGroups(providerId, rows.filter(own), keepOrder).concat(groups);
+}
+function mgFamilyGroups(providerId, rows, keepOrder) {
   const pinned = rows.filter(r => r[3]);
   const plain = rows.filter(r => !r[3]);
   const byFamily = new Map();
@@ -165,7 +202,7 @@ function mgSortedGroups(providerId, rows, mode) {
     most: (a, b) => b.rows.length - a.rows.length,
     fewest: (a, b) => a.rows.length - b.rows.length,
   }[mode];
-  if (by) movable.sort(by);
+  if (by) { movable.sort(by); movable.forEach(g => { if (g.groups) g.groups.sort(by); }); }
   return top.concat(movable, other);
 }
 """
@@ -206,7 +243,7 @@ function renderModelGroupsHTML(listKey, groups, rowHtml) {
       : '';
     return `<div class="mgroup${open}"><div class="mg-row" role="button" tabindex="0" aria-expanded="${open ? 'true' : 'false'}" onclick="toggleModelGroup(this, '${key}')" onkeydown="modelGroupKey(event, this, '${key}')">` +
       `<span class="mg-chev">▶</span><span class="mg-fam">${dot}${_escapeHtml(g.family)}<span class="mg-count">${count}</span></span>${desc}${copy}</div>` +
-      `<div class="mg-items" onclick="event.stopPropagation()">${g.rows.map(r => rowHtml(r, true, r === g.newest)).join('')}</div></div>`;
+      `<div class="mg-items" onclick="event.stopPropagation()">${g.groups ? renderModelGroupsHTML(listKey + '|' + g.family, g.groups, rowHtml) : g.rows.map(r => rowHtml(r, true, r === g.newest)).join('')}</div></div>`;
   }).join('');
 }
 """

@@ -7,7 +7,12 @@ imported here (tests use it on its own).
 The colour rule (director, 2026-11-21) lives in `failing_state` and nowhere else: a service that is down with a working backup covering it is AMBER ("Failing"); one that is down
 with nothing working covering its tasks (no backup set, or the first choice and every backup are down) is RED ("Failed").
 A row marked `unused` (nothing can send it work: overview.build) is outside that rule: it stays grey, with its status word, and raises no line and no problem.
+
+The page lists only what is in use (2026-12-07, design/mockup-overview-active-only.html): `listed` marks a row some task can send work to as its first choice or in turns, plus
+the voice and the decision model while a task uses them; `tasks` is what its Purpose says; `backups` is the Backups table. All three come from the `plan` (who answers each task).
+A failure is over once something newer worked (`recovered`): a reply, a Test, or a changed key.
 """
+import re
 from typing import Callable, Optional
 
 import speed_record
@@ -16,7 +21,9 @@ LEFT_WORD = "No reply in time"          # a row whose unanswered requests are al
 FAIL_MIN = 2                    # a service is called out after this many failed attempts in the window (and its latest request failed)
 DIALOGUE_AMBER = 0.80           # the share of dialogue lines within the limit under which the figure turns amber
 
-LEGEND = [["ok", "Running or ready"], ["warn", "Down, backup covering"], ["bad", "Down, nothing covering"], ["off", "Off or not in use"]]          # (dot level, words)
+LEGEND = [["ok", "Running or ready"], ["warn", "Down, backup covering"], ["bad", "Down, nothing covering"]]          # (dot level, words)
+CREDITS_WORD = "Out of credits"          # instead of "Failing" / "Failed" when the service's own answer said the account has no credits left (failure_reasons.out_of_credits)
+HOW_WORDS = {"turns": "Takes turns", "fastest": "Chooses fastest"}          # (the Quick Switch card's own words, task_choices.HOW_WORDS)
 WINDOW_WORDS = {"hour": "in the last hour", "today": "today"}
 # The status words the old table used, said the new way (the director's words file).
 _WORD = {"Not ready": "Offline", "Not set up": "Needs setup", "Failing often": "Failing", "Errors": "Failing", "Not working": "Failing", "In use": "Running", "Slow": "Running slow"}
@@ -45,6 +52,29 @@ def failing_state(covered: bool) -> tuple:
     return ("warn", "Failing") if covered else ("bad", "Failed")
 
 
+def short_name(name: str) -> str:
+    """A name without its bracket words: "Gemini (API key)" -> "Gemini"."""
+    return re.sub(r"\s*\([^)]*\)\s*$", "", str(name or "")) or str(name or "")
+
+
+def last_times(entries: list, match) -> tuple:
+    """(last successful reply, last request) of the record entries `match` picks."""
+    es = [e for e in entries or [] if e.get("kind") != "voice" and match is not None and _safe(match, e.get("provider"), e.get("model"))]
+    got = lambda which: max([v for v in ((e["measures"].get(which) or {}).get("value") for e in es) if v is not None], default=None)
+    return got("last_reply"), got("last_request")
+
+
+def fixed_at(fixed: Optional[list], match) -> Optional[float]:
+    """When something last put this row right without a saved reply: `fixed` is [(provider, model or "", time)], a Test that worked or a changed key."""
+    return max([t for p, m, t in fixed or [] if match is not None and _safe(match, p, m)], default=None)
+
+
+def recovered(last_reply: Optional[float], last_request: Optional[float], fixed: Optional[float]) -> bool:
+    """Is the newest thing known about a service good? Then its earlier failures are over: no "Failed", whatever the hour's share of errors still says."""
+    good = max([t for t in (last_reply, fixed) if t is not None], default=None)
+    return good is not None and (last_request is None or good >= last_request)
+
+
 def _num(n) -> str:
     return f"{n:,}"
 
@@ -54,9 +84,10 @@ def _secs(s: float) -> str:
 
 
 def kind_of_row(key: str) -> str:
-    if key == "voice":
+    service = key.partition(":")[0]          # ("voice:laptop" is the voice running on a device that is not its first place)
+    if service == "voice":
         return "Voice"
-    if key == "decisions":
+    if service == "decisions":
         return "Decisions"
     if key.startswith("engine:"):
         return "Other"
@@ -95,7 +126,66 @@ def _ago_text(now: float, at: Optional[float]) -> Optional[str]:
     return f"{int(d // 86400)} d ago"
 
 
-def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None, record: Optional[dict], window: str, rows: list, matchers: dict, routes: list, job_card: Optional[dict], machines: list, now: float) -> dict:
+def row_tasks(plan: list, names: dict) -> dict:
+    """{row key: [{"task", "role": "first" | "turns" | "fastest" | "backup", "note"}]} from the plan [{"task", "how", "ais": [{"key", "name"}]}]. A task is said once per row,
+    at the row's earliest place in it. The note is who it takes turns with, or its place in line ("1st, after Claude"; the place only when there are several backups)."""
+    out: dict = {}
+    for t in plan:
+        ais = t.get("ais") or []
+        how = t.get("how") if t.get("how") in HOW_WORDS and len(ais) > 1 else "order"
+        said: set = set()
+        for i, a in enumerate(ais):
+            key = a["key"]
+            if key in said:
+                continue
+            said.add(key)
+            if how != "order":
+                others = list(dict.fromkeys(names.get(b["key"]) or b["name"] for b in ais if b["key"] != key))
+                role, note = how, ("with " + ", ".join(others)) if others else ""
+            elif not i:
+                role, note = "first", ""
+            else:
+                before = names.get(ais[i - 1]["key"]) or ais[i - 1]["name"]
+                place = f"{_ordinal(i)}, " if len(ais) > 2 else ""
+                role, note = "backup", f"{place}after {before}"
+            out.setdefault(key, []).append({"task": t["task"], "role": role, "note": note})
+    return out
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _called(row: dict) -> str:
+    """What a row is called in the tables: the model it runs when the row says one (the voice and the decision model), else its name without bracket words."""
+    return row.get("model") or short_name(row["name"])
+
+
+def backup_rows(plan: list, by_key: dict) -> list:
+    """The Backups table: one row per task that has a backup, problems first (otherwise in the plan's order)."""
+    out = []
+    for t in plan:
+        steps = []
+        for a in t.get("ais") or []:
+            r = by_key.get(a["key"])
+            name = _called(r) if r else short_name(a["name"])
+            if r and not a["key"].startswith("provider:"):
+                name = f"{name} · {r['location']}"
+            step = {"key": a["key"], "name": name, "level": r["level"] if r else "off", "word": r["word"] if r else "", "model": a.get("model") or ""}
+            if not any(s["key"] == step["key"] and s["model"] == step["model"] for s in steps):
+                steps.append(step)
+        if len(steps) < 2:
+            continue
+        for s in steps:                                  # two models of one service in one row: say which is which
+            if s["model"] and sum(1 for x in steps if x["name"] == s["name"]) > 1:
+                s["which"] = s["model"].rsplit("/", 1)[-1]
+        out.append({"task": t["task"], "how": HOW_WORDS.get(t.get("how") or "", ""), "steps": steps, "problem": any(s["level"] in ("warn", "bad") for s in steps)})
+    out.sort(key=lambda x: 0 if x["problem"] else 1)
+    return out
+
+
+def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None, record: Optional[dict], window: str, rows: list, matchers: dict, routes: list, job_card: Optional[dict], machines: list, now: float,
+             plan: Optional[list] = None, fixed: Optional[list] = None) -> dict:
     """The Overview's new blocks. `record` is speed_record.shared_record(..., include_chains=True) (None when speed tracking is off: then no figure is drawn)."""
     level_of = {r["key"]: r["level"] for r in rows}
     row_by_key = {r["key"]: r for r in rows}
@@ -123,7 +213,8 @@ def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None
         last_any = max([(e["measures"].get("last_request") or {}).get("value") for e in es if (e["measures"].get("last_request") or {}).get("value") is not None], default=None)
         m = match_for(key)
         backup_used = sum(1 for c in chains if c["backup"] and m is not None and _first_is(c, m))
-        stats[key] = {"ids": [e["id"] for e in es], "attempts": attempts, "ok": ok, "failed": attempts - ok, "leftSn": sum(e.get("leftBySkyrimNet") or 0 for e in es),
+        worst = max((e for e in es if e.get("lastFailAt") is not None), key=lambda e: e["lastFailAt"], default=None)
+        stats[key] = {"credits": bool(worst and worst.get("lastFailCredits")), "ids": [e["id"] for e in es], "attempts": attempts, "ok": ok, "failed": attempts - ok, "leftSn": sum(e.get("leftBySkyrimNet") or 0 for e in es),
                       "leftTest": sum(e.get("leftByTest") or 0 for e in es), "lastReply": last_ok, "lastRequest": last_any, "backupUsed": backup_used}
 
     # ---- the status of each row, and the amber and red lines ----
@@ -133,7 +224,8 @@ def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None
         key = r["key"]
         st = stats[key]
         level, word = r["level"], _WORD.get(r["word"], r["word"])
-        failing = not r.get("unused") and ((r["word"] in _FAILING_WORDS and r["level"] in ("warn", "bad")) or (st["failed"] >= FAIL_MIN and st["lastRequest"] is not None and (st["lastReply"] is None or st["lastRequest"] > st["lastReply"])))
+        over = recovered(st["lastReply"], st["lastRequest"], fixed_at(fixed, match_for(key)))
+        failing = not r.get("unused") and not over and ((r["word"] in _FAILING_WORDS and r["level"] in ("warn", "bad")) or (st["failed"] >= FAIL_MIN and st["lastRequest"] is not None and (st["lastReply"] is None or st["lastRequest"] > st["lastReply"])))
         if failing and r.get("state") in ("running", "other", None) and r["word"] not in ("Offline", "Not ready", "Stopped"):
             covered = _covered(key, routes, level_of)
             level, word = failing_state(covered)
@@ -148,6 +240,8 @@ def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None
                                   "link": {"label": "See requests", "tab": {**(r.get("tab") or {"to": "speeds"}), "failures": {"ids": st["ids"], "window": window if window in ("hour", "today") else "hour", "name": r["name"]}}}})
             elif st["failed"] >= FAIL_MIN or r["word"] in _FAILING_WORDS:
                 n = st["failed"]
+                if st["credits"]:
+                    word = CREDITS_WORD
                 if n >= 1:
                     name = r["name"]
                     if covered:
@@ -156,7 +250,7 @@ def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None
                         lines.append({"level": "warn", "text": text, "key": key, "name": name, "count": n, "link": {"label": "See requests", "tab": {**(r.get("tab") or {"to": "speeds"}), "failures": {"ids": st["ids"], "window": window if window in ("hour", "today") else "hour", "name": name}}}})
                     else:
                         text = f"Failed with no backup · `{name}` failed {n} time{'s' if n != 1 else ''} {when} with no backup to catch it." if window != "today" else f"Failed with no backup · `{name}` failed {n} time{'s' if n != 1 else ''} today with no backup to catch it."
-                        lines.append({"level": "bad", "text": text.replace(" in the last hour with no", " with no"), "key": key, "name": name, "count": n,
+                        lines.append({"level": "bad", "text": text.replace(" in the last hour with no", " with no"), "key": key, "name": name, "count": n, "noBackup": True,
                                       "link": {"label": "Add a backup", "tab": {"to": "routing"}}})
         problem = level in ("warn", "bad")
         tier = "active" if (st["attempts"] > 0 or problem) else ("setup" if r.get("tier") != "idle" else "all")
@@ -164,7 +258,7 @@ def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None
             "key": key, "name": r["name"], "purpose": r.get("does") or "", "location": location_of(r), "kind": kind_of_row(key), "level": level, "word": word,
             "requests": st["attempts"] if record is not None else None, "backupUsed": st["backupUsed"] if record is not None else None,
             "lastReplyAt": st["lastReply"], "lastReply": _ago_text(now, st["lastReply"]), "tier": tier, "problem": problem,
-            "entryIds": st["ids"], "uses": r.get("uses") or [], "parent": r.get("parent"), "program": r.get("program"), "state": r.get("state"), "action": r.get("action"), "test": r.get("test"), "line": r.get("line"), "tab": r.get("tab"), "failed": st["failed"], "own": r.get("own"),
+            "entryIds": st["ids"], "uses": r.get("uses") or [], "parent": r.get("parent"), "program": r.get("program"), "state": r.get("state"), "action": r.get("action"), "test": r.get("test"), "line": r.get("line"), "tab": r.get("tab"), "failed": st["failed"], "own": r.get("own"), "model": r.get("model"),
         })
     lines.sort(key=lambda x: 0 if x["level"] == "bad" else 1)
 
@@ -230,8 +324,22 @@ def build_v2(*, tokens: Optional[dict] = None, characters: Optional[dict] = None
     for r in out_rows:                       # THE rule (model_in_use), the same one the machine page uses: routed to, loaded now, or answered in this window; the voice and decision rows are in use when they exist
         r["routed"] = r["key"] in routed_keys or r["key"] in ("voice", "decisions")
         r["inUse"] = model_in_use(r, r["routed"])
-    return {"window": window, "now": now, "legend": LEGEND, "figures": figures, "lines": lines, "models": out_rows, "tasks": tasks, "tracking": record is not None,
-            "kinds": sorted({r["kind"] for r in out_rows}), "locations": sorted({r["location"] for r in out_rows}),
+    # ---- only what is in use: what each row is used for, and the Backups table ----
+    plan = plan or []
+    by_key = {r["key"]: r for r in out_rows}
+    uses_of = row_tasks(plan, {k: _called(r) for k, r in by_key.items()})
+    for r in out_rows:
+        key = r["key"]
+        r["tasks"] = uses_of.get(key) or []
+        if key.partition(":")[0] in ("voice", "decisions"):          # MultiProxy's own services: listed while a task uses them, and always while they run (they hold memory)
+            r["listed"] = (not row_by_key[key].get("unused") and row_by_key[key]["word"] != "Not used") or r["state"] in ("running", "starting")
+            if key in ("voice", "decisions"):
+                r["purpose"] = "Voices" if key == "voice" else "Decisions"
+        else:
+            r["listed"] = any(u["role"] != "backup" for u in r["tasks"]) or ((key.startswith("local:") or bool(row_by_key[key].get("holds"))) and r["state"] in ("running", "starting"))          # a model that is loaded holds memory, whatever its place in a task (`holds`: overview.holds_models)
+    asked = sorted({k for c in chains for k in (c["job"] or "").split("/") if k})          # every task asked for in this window: Quick Switch's "In use only"
+    return {"window": window, "now": now, "legend": LEGEND, "figures": figures, "lines": lines, "models": out_rows, "tasks": tasks, "asked": asked, "tracking": record is not None,
+            "backups": backup_rows(plan, by_key),
             "machines": [machine_page(m, out_rows, tasks) for m in machines]}
 
 

@@ -36,7 +36,9 @@ async def test_opens_the_dashboard_when_flag_is_on(proxy_module, monkeypatch):
                 t.join(5)
 
     direct.assert_not_called()                                           # never straight away: the server is not listening yet at this point
-    mock_open.assert_called_once_with("http://127.0.0.1:8000/")          # a thread waits for the address to answer, then opens it
+    mock_open.assert_called_once()                                       # a thread waits for the address to answer, then opens it
+    assert mock_open.call_args.args == ("http://127.0.0.1:8000/",)
+    assert mock_open.call_args.kwargs["check_in"] > 0 and "recent_file" in mock_open.call_args.kwargs          # (2026-12-06) waits for an open tab, and knows the page-seen file
 
 
 @pytest.mark.asyncio

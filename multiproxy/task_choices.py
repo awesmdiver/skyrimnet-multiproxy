@@ -306,6 +306,7 @@ class TaskChoices:
              "payment": first["payment"] if first else None, "paymentWords": first["paymentWords"] if first else "",
              "state": (first["state"] if first else "no-route"), "stateWords": STATE_WORDS.get(first["state"] if first else "no-route", ""),
              "addon": bool(info["puzzle"]),          # a task without a name of its own (a mod adds it): "Add-on tasks" in Set several at once
+             "family": job_names.NAMES.family(key),          # tasks of one family fold into one row while they match (quick_switch_ui.py)
              "card": card, "cardWords": words, "sentModel": sent or None, "skyrimnetUsing": using, "setInRouting": self.locked(key, block),
              "quickName": routing.quick_switch_name(key),          # what is typed in SkyrimNet to hand this task over
              "plainName": None if key == EVERYTHING_ELSE else self.p.plain_note(key),
@@ -542,7 +543,7 @@ class TaskChoices:
 
     def _what(self, tasks: list, service, model: str) -> str:
         names = ", ".join(self._label(t) for t in dict.fromkeys(tasks))
-        short = self.p.name_of(model)[0]
+        short = "Inworld" if model == "inworld" else self.p.name_of(model)[0]          # (the cloud voice: the one choice that is not a model's id)
         return f"{names}: now {short}"
 
     async def apply_picture(self, picture: dict, *, stamp: Optional[str], what: str, replace=()) -> dict:

@@ -41,6 +41,8 @@ PAGES = {
     "Mistral": ("mistral", "mistral", None, ("Open Mistral's key page", "https://console.mistral.ai")),
     "Groq": ("groq", "groq", None, ("Open Groq's key page", "https://console.groq.com/keys")),
     "Inworld": ("inworld", "inworld", None, ("Open Inworld's site", "https://platform.inworld.ai")),
+    "Breeze (In cloud)": ("breeze-cloud", "breeze", None, ("Open Breeze's key page", "https://breezeblue.ai/app/developer/api-keys")),
+    "Qwen Cloud": ("qwen", "qwen", None, ("Open Qwen Cloud's key page", "https://home.qwencloud.com/api-keys")),
     "Local device": ("local", "local", "local", None),
     "Set me up": ("set-me-up", None, None, None),
     "The memory guard": ("memory-guard", None, None, None),
@@ -100,7 +102,7 @@ def _link(address: str) -> str:
 
 
 def _inline(text: str, section: str = "") -> str:
-    """One line of markdown to HTML: code (with a Copy button where it's a command or a model name), bold, links."""
+    """One line of markdown to HTML: code (with a Copy button where it's a command or a model name), bold, links (bare addresses, [text](#help/topic) and [text](https://...))."""
     spans: list[str] = []
 
     def stash(m):
@@ -116,7 +118,12 @@ def _inline(text: str, section: str = "") -> str:
             spans.append(f"<code>{html.escape(code)}</code>")
         return f"\x00{len(spans) - 1}\x00"
 
+    def outside(m):          # a named link to an outside page: [text](https://...), opens in a new tab like the bare addresses (2026-12-05)
+        spans.append(f'<a href="{html.escape(m.group(2), quote=True)}" target="_blank" rel="noopener">{html.escape(m.group(1))}</a>')
+        return f"\x00{len(spans) - 1}\x00"
+
     t = re.sub(r"`([^`]+)`", stash, text)
+    t = re.sub(r"\[([^\]]+)\]\((https://[^)\s]+)\)", outside, t)
     t = html.escape(t, quote=False)
     # a link to another Help page: [text](#help/topic)
     t = re.sub(r"\[([^\]]+)\]\(#help/([\w-]+)\)", lambda m: f'<a class="hp-link" onclick="helpSelect(\'{m.group(2)}\')">{m.group(1)}</a>', t)

@@ -55,6 +55,8 @@ global.fetch = async (url, o) => {
   if (body) sent.push([url, body]);
   if (url.endsWith('/options')) return { ok: true, headers: { get: () => 'application/json' }, json: async () => ({ setUp: true, ready: true, program: 'Breeze', device: 'MSI', voices: [{ id: 'a', label: 'A' }] }) };
   if (url.endsWith('/hears')) return { ok: true, headers: { get: () => 'application/json' }, json: async () => ({ ok: true, words: body.text, how: '', takesHow: false, moods: [] }) };
+  if (url.indexOf('/config/') === 0) return { ok: false, status: 404, headers: { get: () => 'application/json' }, json: async () => ({}) };          // (the saved strengths: not a spoken piece)
+  if (url.endsWith('/sentences')) return { ok: false, status: 404, headers: { get: () => 'application/json' }, json: async () => ({}) };          // (the sentence experiment's own route: not a spoken piece)
   if (url.endsWith('/pieces')) return { ok: true, headers: { get: () => 'application/json' }, json: async () => ({ pieces: body.texts.map(t => t.split(/(?<=[.!?])\s+/)) }) };
   inFlight++; most = Math.max(most, inFlight);
   await new Promise(r => setTimeout(r, 5));

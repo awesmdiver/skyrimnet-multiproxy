@@ -188,40 +188,55 @@ async def test_the_decision_model_is_left_alone_when_not_installed_not_in_use_or
     assert unknown.status_code == 404
 
 
-# ---- "Start local models myself" (2026-11-22): nothing starts by itself on another device either ----
-async def test_start_local_models_myself_stops_the_voice_starting_on_another_device(voice_rig, caplog):
+# ---- "Start other devices' models myself": nothing starts by itself there; this PC's switch has no say ----
+async def test_this_pcs_switch_does_not_stop_the_voice_starting_on_another_device(voice_rig):
+    import manual_start
+    await voice_install(voice_rig)
+    await voice_rig.client.post("/config/voice/location", json={"pc": VPC})
+    await voice_rig.c_engine.stop()
+    voice_rig.store[manual_start.KEY] = True
+    voice_rig.store[manual_start.OTHER_KEY] = False
+    await comes_online(voice_rig)
+    assert await until(lambda: voice_rig.c_engine.state == "ready", 30)
+
+
+async def test_the_other_switch_stops_the_voice_starting_on_another_device(voice_rig, caplog):
     import manual_start
     await voice_install(voice_rig)
     await voice_rig.client.post("/config/voice/location", json={"pc": VPC})
     await voice_rig.c_engine.stop()
     calls = count_starts(voice_rig.c_engine)
-    voice_rig.store[manual_start.KEY] = True
+    voice_rig.store[manual_start.OTHER_KEY] = True
     with caplog.at_level("INFO"):
         await comes_online(voice_rig)
         await comes_online(voice_rig)
     await asyncio.sleep(0.3)
     assert calls == [] and voice_rig.c_engine.state != "ready"
-    logged = [m for m in caplog.messages + [] if "Start local models myself is on" in m]
+    voice_rig.remotes._apply_report(voice_rig.remote, await fresh_report(voice_rig))
+    assert voice_rig.handles.held_by_switch() == manual_start.WORDS["heldOther"]          # Quick Test's hover
+    await voice_rig.handles.tell_stt_start()                                              # the real route: the Courier keeps it for its next start
+    assert voice_rig.courier.stt.stt.load_cfg().get(manual_start.OTHER_KEY) is True
+    logged = [m for m in caplog.messages + [] if "Start other devices' models myself is on" in m]
     assert len(logged) <= 1, "one log line per device"
     assert (await voice_rig.client.post("/config/voice/pc/start", json={"id": VPC})).status_code == 200      # a start by hand always works
     assert await until(lambda: voice_rig.c_engine.state == "ready", 30)
     await voice_rig.c_engine.stop()
-    voice_rig.store.pop(manual_start.KEY)                    # switch off: as before
+    voice_rig.store.pop(manual_start.OTHER_KEY)              # switch off: as before
     await comes_online(voice_rig)
     assert await until(lambda: voice_rig.c_engine.state == "ready", 30)
 
 
-async def test_start_local_models_myself_stops_the_decision_model_starting_on_another_device(dec_rig):
+async def test_the_other_switch_stops_the_decision_model_starting_on_another_device(dec_rig):
     import manual_start
     await dec_installed(dec_rig)
     await move_to(dec_rig, DPC)
     await dec_rig.c_engine.stop()
     calls = count_starts(dec_rig.c_engine)
-    dec_rig.cfg[manual_start.KEY] = True
+    dec_rig.cfg[manual_start.OTHER_KEY] = True
     await comes_online(dec_rig)
     await asyncio.sleep(0.3)
     assert calls == [] and dec_rig.c_engine.state != "ready"
-    dec_rig.cfg.pop(manual_start.KEY)
+    dec_rig.cfg.pop(manual_start.OTHER_KEY)
     await comes_online(dec_rig)
     assert await until(lambda: dec_rig.c_engine.state == "ready", 30) and len(calls) == 1
 
@@ -316,3 +331,42 @@ async def test_a_start_that_fails_on_the_other_device_keeps_the_move(voice_rig):
     d = (await voice_rig.client.post("/config/voice/location", json={"pc": VPC})).json()
     await asyncio.sleep(0.3)
     assert d["location"] == VPC and (await voice_rig.client.get("/config/voice/location")).json()["location"] == VPC
+
+
+# ---- moving the voice off another device stops it there, once the new one speaks (2026-12-08) ----
+async def on_the_other_device(rig):
+    """The voice is on the other device and running there; this device's voice is stopped."""
+    await voice_install(rig)
+    await rig.client.post("/config/voice/location", json={"pc": VPC})
+    rig.remotes._apply_report(rig.remote, await fresh_report(rig))
+    assert rig.c_engine.state == "ready"
+
+
+async def look(rig):
+    rig.remotes._apply_report(rig.remote, await fresh_report(rig))
+    await rig.handles.backups.stop_left()
+    await asyncio.sleep(0.5)
+
+
+async def test_moving_off_another_device_stops_it_only_once_the_new_one_speaks(voice_rig):
+    await on_the_other_device(voice_rig)
+    await voice_rig.client.post("/config/voice/location", json={"pc": "this"})
+    voice_rig.g_engine.state = "error"                    # the move failed here
+    await look(voice_rig)
+    assert voice_rig.c_engine.state == "ready", "the old one is left running"
+    voice_rig.g_engine.state = "ready"
+    await look(voice_rig)
+    assert await until(lambda: voice_rig.c_engine.state == "stopped", 30)
+
+
+@pytest.mark.parametrize("why", ["backup", "npc"])
+async def test_the_device_left_keeps_running_as_a_backup_or_the_npc_voice_maker(voice_rig, why):
+    await on_the_other_device(voice_rig)
+    if why == "npc":
+        voice_rig.handles.backups.npc_maker = lambda: VPC
+    await voice_rig.client.post("/config/voice/location", json={"pc": "this"})
+    if why == "backup":
+        voice_rig.store["voice_backups"] = [VPC]
+    voice_rig.g_engine.state = "ready"
+    await look(voice_rig)
+    assert voice_rig.c_engine.state == "ready" and not voice_rig.handles.backups.left

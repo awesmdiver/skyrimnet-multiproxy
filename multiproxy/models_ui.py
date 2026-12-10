@@ -42,13 +42,16 @@ MODELS_CSS = r"""
   .md-seg .md-n { color:var(--muted); font-size:0.78rem; font-variant-numeric:tabular-nums }
   .md-card .sk-table td.num, .md-card .sk-table th.num { font-variant-numeric:tabular-nums }
   .md-card .sk-table td { vertical-align:middle }
-  .md-kind { margin-left:8px }
-  .md-used { margin:0 6px 0 0; cursor:pointer; font:inherit; font-size:0.75rem; color:var(--text) }
-  .md-used:hover, .md-used:focus-visible { border-color:var(--accent) }
-  span.md-used { cursor:default; color:var(--muted) }
+  .md-card tr.ov-group td { background:color-mix(in srgb, var(--text) 4%, var(--panel)); color:var(--soft); font-size:0.76rem; letter-spacing:0.04em; text-transform:uppercase; padding:7px 14px }          /* the Overview tables' group row */
+  .md-table td.md-need { white-space:normal }          /* "Needed by 5 chat models and Quick decisions" wraps instead of being cut */
+  .sk-tag.md-used { margin:0 6px 0 0; cursor:pointer; font:inherit; color:var(--text); background:transparent; border:1px solid var(--line2, var(--muted)) }          /* the table's own font, an outline only */
+  .sk-tag.md-used:hover, .sk-tag.md-used:focus-visible { background:transparent; border-color:var(--accent) }          /* the page's own button:hover would fill it with the accent */
+  span.sk-tag.md-used { cursor:default; color:var(--muted) }
   tr.md-dim { opacity:0.72; transition:opacity .15s }
   tr.md-dim:hover, tr.md-dim:focus-within { opacity:1 }
   .md-slot { width:6.5rem } .md-slot button { min-width:6rem }
+  /* a switched-off button looks off: the page's own disabled look, which a ghost button's transparent style was hiding */
+  .md-table button.ghost:disabled, .md-table button.ghost:disabled:hover { background:var(--line); color:var(--muted); border-color:var(--line); cursor:not-allowed }
   .md-card .md-foot { margin:0; padding:11px 16px; background:var(--panel2, var(--bg)); border-top:1px solid var(--line) }
   .md-card .md-foot code { font-size:0.74rem; padding:1px 7px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--accent-text) }
   .md-card .md-note { padding:0 16px 12px }
@@ -57,7 +60,8 @@ MODELS_CSS = r"""
 MODELS_JS = r"""// ---------------- Models tab (every downloaded model on each PC) ----------------
 const MD_WORDS = {
   heads: { model: 'Model', size: 'Size', used: 'Used by', status: 'Status' },
-  notUsed: 'Not used', ownTag: '(your file)',
+  notUsed: 'Not in use', ownTag: '(your file)',
+  neededBy: (chat, decisions) => 'Needed by ' + [chat ? chat + ' chat model' + (chat === 1 ? '' : 's') : '', decisions ? 'Quick decisions' : ''].filter(Boolean).join(' and '),
   start: 'Start', stop: 'Shut down', remove: 'Remove', add: 'Add', del: 'Delete',
   removeTip: 'Takes it out of MultiProxy. You choose whether the files stay on this PC.', delTip: 'Deletes the files from this PC.',
   kinds: { chat: 'Chat', decision: 'Decisions', voice: 'Voice', engine: 'Engine' },
@@ -65,6 +69,7 @@ const MD_WORDS = {
   folder: 'Models folder', openFolder: 'Open folder',
   usedFree: (used, free, drive) => (used ? used + ' used, ' : '') + (free ? free + ' free' + (drive ? ' on ' + drive : '') : ''),
   runnerInUse: 'Engine still in use · MultiProxy is using this engine right now.',          // Gemini's words (2026-12-04), "Lead-in · details" (a hover: shown as plain words)
+  runnerCurrent: 'Current engine · MultiProxy runs local models with this version, so it can\u2019t be deleted.',          // the same hover while nothing runs from it
   filesTitle: total => 'Engine and download files' + (total ? ', ' + total : ''), show: 'Show', hide: 'Hide', filesHead: 'File', noteHead: 'Note',
   filesFolder: 'Downloads folder:', deleteUnused: 'Delete all unused',
   deleteUnusedAsk: size => 'Delete unused files? · Frees ' + size + ' and can\u2019t be undone. Files used by an installed model or engine aren\u2019t touched.',
@@ -98,6 +103,7 @@ function mdUsedTab(n) { return n === 'Quick decisions' ? 'decisions' : (n === 'V
 function mdUsedCell(r) {
   const u = r.usedBy || [];
   if (!u.length) return '<td><span class="soft">' + esc(MD_WORDS.notUsed) + '</span></td>';
+  if (r.kind === 'llama-runner') return '<td class="md-need" title="' + esc(u.join(', ')) + '"><span class="soft">' + esc(MD_WORDS.neededBy(r.chatModels, r.quickDecisions)) + '</span></td>';
   const tag = n => '<button type="button" class="sk-tag md-used" title="Open the ' + esc(n) + ' settings" onclick="showMainTab(\'' + mdUsedTab(n) + '\')">' + esc(n) + '</button>';
   return '<td title="' + esc(u.join(', ')) + '">' + u.slice(0, 2).map(tag).join('') + (u.length > 2 ? '<span class="sk-tag md-used">+' + (u.length - 2) + '</span>' : '') + '</td>';
 }
@@ -119,17 +125,21 @@ function mdBtn(label, onclick, primary, off) {
 function mdActions(pc, r) {
   const q = s => "'" + jsq(s) + "'";
   let a = '', b = '';
-  if (r.kind === 'kept') {
+  if (!pc.this) {        // another PC: Start / Shut down only, as its own tabs do it; nothing is added or removed from here
+    if (r.canRun && r.status !== 'loading') {
+      const on = r.status === 'running';
+      a = mdBtn(on ? MD_WORDS.stop : MD_WORDS.start, r.kind === 'voice' || r.kind === 'decision' ? 'mdRemoteEngine(' + q(r.kind) + ', ' + q(pc.id) + ', ' + q(on ? 'stop' : 'start') + ')'
+        : 'mdRemote(' + q(pc.id) + ', ' + q(r.program) + ', ' + q(r.id) + ', ' + q(on ? 'unload' : 'load') + ')');
+    }
+  } else if (r.kind === 'kept') {
     a = mdBtn(MD_WORDS.add, 'mdAddKept(' + q(r.id) + ')', true);
     b = mdBtn(MD_WORDS.del, 'mdDeleteKept(' + q(r.id) + ', ' + q(r.name) + ', ' + q(r.sizeText || '') + ')');
-  } else if (r.kind === 'llama-runner') {        // a llama.cpp runner build: the one in use is greyed (it can't be deleted from here)
+  } else if (r.kind === 'llama-runner') {        // a llama.cpp runner build: the current one, and one something runs from, are greyed
     b = r.canDelete ? mdBtn(MD_WORDS.del, 'mdDeleteRunner(' + q(r.dirName) + ', ' + q(r.name) + ', ' + q(r.sizeText || '') + ')')
-      : '<button class="ghost lc-del" disabled title="' + esc(MD_WORDS.runnerInUse) + '">' + esc(MD_WORDS.del) + '</button>';
+      : '<button class="ghost lc-del" disabled title="' + esc(r.status === 'inuse' ? MD_WORDS.runnerInUse : MD_WORDS.runnerCurrent) + '">' + esc(MD_WORDS.del) + '</button>';
   } else if (r.kind === 'kept-dl' || r.kind === 'runner' || r.kind === 'orphan') {        // a download in the kept store: a decision or voice model (Add + Delete), a runner or a leftover file (Delete)
     if (r.kind === 'kept-dl') a = mdBtn(MD_WORDS.add, 'mdAddDownload(' + q(r.what) + ', ' + q(r.modelKey) + ')', true);
     b = mdBtn(MD_WORDS.del, 'mdDeleteDownload(' + q(r.names.join('|')) + ', ' + q(r.name) + ', ' + q(r.sizeText || '') + ', ' + q((r.usedBy || []).join('|')) + ')');
-  } else if (r.kind === 'remote') {
-    if (r.canRun && r.status !== 'loading') a = mdBtn(r.status === 'running' ? MD_WORDS.stop : MD_WORDS.start, 'mdRemote(' + q(pc.id) + ', ' + q(r.program) + ', ' + q(r.id) + ', ' + q(r.status === 'running' ? 'unload' : 'load') + ')');
   } else {
     const run = r.kind !== 'decision' && r.kind !== 'voice' ? true : r.canRun !== false;
     if (run && r.status !== 'loading') a = mdBtn(r.status === 'running' ? MD_WORDS.stop : MD_WORDS.start, 'mdRun(' + q(r.kind) + ', ' + q(r.id) + ', ' + q(r.status === 'running' ? 'stop' : 'start') + ')', false, r.status !== 'running' && (r.kind === 'model' || r.kind === 'own') && !!(mdSt && mdSt.modelsOff));      // the Settings switch: no model starts here
@@ -137,9 +147,18 @@ function mdActions(pc, r) {
   }
   return '<td class="md-act"><div class="md-slots"><div class="md-slot">' + a + '</div><div class="md-slot">' + b + '</div></div></td>';
 }
+const MD_GROUPS = ['chat', 'voice', 'decision', 'engine'];
+// One heading row per kind that has rows to show; inside it the added models first, then the ones only on disk.
+function mdGroups(pc, shown) {
+  return MD_GROUPS.map(k => {
+    const mine = shown.filter(r => mdKind(r) === k);
+    if (!mine.length) return '';
+    return '<tr class="ov-group"><td colspan="5">' + esc(MD_WORDS.kinds[k]) + '</td></tr>' +
+      mine.filter(mdIsAdded).concat(mine.filter(r => !mdIsAdded(r))).map(r => mdRow(pc, r)).join('');
+  }).join('');
+}
 function mdRow(pc, r) {
-  const k = mdKind(r);
-  return '<tr' + (mdIsAdded(r) ? '' : ' class="md-dim"') + '><td title="' + esc(r.name) + '"><b>' + esc(r.name) + '</b><span class="sk-tag md-kind" data-kind="' + k + '">' + esc(MD_WORDS.kinds[k]) + '</span>' +
+  return '<tr' + (mdIsAdded(r) ? '' : ' class="md-dim"') + '><td title="' + esc(r.name) + '"><b>' + esc(r.name) + '</b>' +
     (r.kind === 'own' ? ' <span class="md-own">' + esc(MD_WORDS.ownTag) + '</span>' : '') + '</td>' +
     '<td class="num">' + (r.sizeText ? esc(r.sizeText) : '<span class="soft">-</span>') + '</td>' + mdUsedCell(r) +
     '<td class="md-st" title="' + esc(r.word) + '">' + ovDot(mdLevel(r.status)) + esc(r.word) + '</td>' + mdActions(pc, r) + '</tr>';
@@ -157,9 +176,9 @@ function mdTable(pc) {
   let h = '<div class="sk-card md-card"><div class="sk-ch"><h3 class="sk-ct">' + esc(MD_WORDS.cardTitle) + ' · ' + esc(pc.name) + '</h3><span class="sk-count">' + rows.length + '</span><span class="lc-grow"></span>' + (rows.length ? mdFilterBar(rows) : '') + '</div>';
   h += '<table class="sk-table md-table"><colgroup><col><col class="c-size"><col class="c-used"><col class="c-st"><col class="c-act"></colgroup><tr><th>' + esc(MD_WORDS.heads.model) + '</th><th class="num">' + esc(MD_WORDS.heads.size) +
     '</th><th>' + esc(MD_WORDS.heads.used) + '</th><th>' + esc(MD_WORDS.heads.status) + '</th><th class="md-act"></th></tr>';
-  for (const r of shown) h += mdRow(pc, r);
+  h += mdGroups(pc, shown);
   h += '</table>';
-  if (!rows.length) h += '<div class="md-note">' + (pc.online === false ? mpWarnText(MD_WORDS.offline) : esc(MD_WORDS.noModels)) + '</div>';
+  if (!rows.length && (pc.online === false || !pc.unknown)) h += '<div class="md-note">' + (pc.online === false ? mpWarnText(MD_WORDS.offline) : esc(MD_WORDS.noModels)) + '</div>';
   if (pc.note) { const p = mpWarnParts(pc.note); h += '<div class="md-note">' + (p.lead && p.rest ? '<b>' + esc(p.lead) + '</b> ' + esc(p.rest) : esc(pc.note)) + '</div>'; }          // a plain status (no amber): its lead-in in bold
   if (pc.folder || pc.freeBytes || pc.usedBytes) {
     const fmt = n => n ? lmFmt(n) : '';
@@ -171,7 +190,7 @@ function mdTable(pc) {
 }
 // + Add model: this PC's Pick a model card on Local device; another PC's own card on Other devices.
 function mdAddModel(id) {
-  if (id === 'this') { showMainTab('local'); setTimeout(() => { const el = document.getElementById('lmPick') || document.getElementById('localCard'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80); return; }
+  if (id === 'this') { showMainTab('local'); if (typeof ldGoto === 'function') ldGoto('lmPick'); return; }
   showMainTab('other');
   if (typeof opOpenAt === 'function') opOpenAt(id);
 }
@@ -223,11 +242,14 @@ function mdRun(kind, id, what) {
   mdAct(() => lmPost(url, body));
 }
 function mdRemote(pcId, program, model, action) { mdAct(() => lmPost('/config/other-pcs/courier/action', { id: pcId, program, action, model })); }
+function mdRemoteEngine(kind, pcId, what) {
+  mdAct(() => kind === 'voice' ? lmPost('/config/voice/pc/' + what, { id: pcId }) : lmPost('/config/decisions/' + what, { pc: pcId }));
+}
 function mdRemove(kind, id, name, sizeText, usedBy) {
   const used = usedBy ? usedBy.split('|') : [];
   if (kind === 'decision' || kind === 'voice') {        // the same one pop-up as a downloaded chat model: keep the files, or delete them too
     lmRemoveFlow(id, name, false, sizeText, used).then(r => {
-      if (r) mdAct(() => kind === 'decision' ? lmPost('/config/decisions/uninstall', { pc: 'this', deleteFiles: r.deleteFiles }) : lmPost('/config/voice/uninstall', { model: id, deleteFiles: r.deleteFiles }));
+      if (r) mdAct(() => kind === 'decision' ? lmPost('/config/decisions/uninstall', { pc: 'this', model: id, deleteFiles: r.deleteFiles }) : lmPost('/config/voice/uninstall', { model: id, deleteFiles: r.deleteFiles }));
     });
     return;
   }

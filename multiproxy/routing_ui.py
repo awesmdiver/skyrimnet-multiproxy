@@ -13,7 +13,10 @@ ROUTING_CSS = r"""
   .rt-row { display:flex; align-items:center; gap:14px; flex-wrap:wrap }
   .rt-grow { flex:1; min-width:200px }
   .rt-note { color:var(--muted); font-size:0.82rem; margin:8px 0 0; line-height:1.5 }
-  .rt-live-box { margin-top:12px; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; max-height:340px; overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:0.76rem; line-height:1.7; user-select:text }
+  .rt-state { color:var(--muted); font-size:0.85rem; min-width:5.5em }
+  .rt-pause { min-width:6.5em }
+  .rt-pause.on, .rt-pause.on:hover { border-color:var(--accent); color:var(--text); background:color-mix(in srgb, var(--accent) 14%, transparent) }
+  .rt-live-box { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; max-height:340px; overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:0.76rem; line-height:1.7; user-select:text }
   .rt-live-box .rt-think { color:var(--muted); white-space:pre-wrap; margin:2px 0 6px 14px; border-left:2px solid var(--line); padding-left:8px }
   .rt-live-box .rt-bad { color:var(--err) }
 """
@@ -24,15 +27,15 @@ ROUTING_PANE_HTML = """
 """
 
 ROUTING_JS = r"""// ---------------- Routing tab ----------------
-// ---- Live (step 6): requests and thinking as they happen. Closed until opened: nothing is streamed to the page until then; nothing is saved anywhere ----
-const RT_LIVE_TITLE = 'Live activity';
-const RT_LIVE_CLOSED = 'Watch requests as they happen, along with the reasoning from the models handling them. Nothing is shown or saved until you open this.';
+// ---- Live (step 6): requests and thinking as they happen. Streamed only while its page is on screen; nothing is saved anywhere ----
+const RT_LIVE_TITLE = 'Live activity', RT_LIVE_ON = 'Live', RT_LIVE_PAUSED = 'Paused', RT_LIVE_CLEAR = 'Clear';
 const RT_LIVE_OPEN_NOTE = '"Thinking" shows a model\'s reasoning as it is written, for the models that share it. Nothing is saved.';
 const RT_LIVE_EMPTY = 'Waiting for the next request…';
 const RT_LIVE_COLORS = ['#e8a838', '#7cefab', '#22b8cf', '#c792ea', '#ff8a80', '#82aaff', '#f2d16b', '#5eead4'];
-let rtLiveOpen = false, rtLiveMode = 'both', rtLivePaused = false, rtLiveSrc = null, rtLiveItems = [], rtLivePending = [], rtLiveDirty = false;
+const rtLiveCleared = new Set();          // request lines the player cleared: a page that reconnects is sent them again
+let rtLiveMode = 'both', rtLivePaused = false, rtLiveSrc = null, rtLiveItems = [], rtLivePending = [], rtLiveDirty = false;
 function rtLiveColor(key) { let h = 0; for (const c of String(key || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return RT_LIVE_COLORS[h % RT_LIVE_COLORS.length]; }
-function rtLiveShouldStream() { const pane = document.getElementById('paneRouting'); return rtLiveOpen && !!pane && pane.style.display !== 'none' && (typeof fm === 'undefined' || (fm.view === 'advanced' && fm.sub === 'live')) && !document.hidden; }
+function rtLiveShouldStream() { const pane = document.getElementById('paneRouting'); return !!pane && pane.style.display !== 'none' && (typeof fm === 'undefined' || (fm.view === 'advanced' && fm.sub === 'live')) && !document.hidden; }
 function rtLiveSync() {
   const want = rtLiveShouldStream();
   if (want && !rtLiveSrc && typeof EventSource !== 'undefined') {
@@ -48,7 +51,9 @@ function rtLiveTake(ev) {
   rtLivePut(ev);
   rtLiveDraw();
 }
+function rtLiveId(ev) { return JSON.stringify([ev.id, ev.t, ev.ai, ev.detail]); }
 function rtLivePut(ev) {
+  if (ev.k === 'req' && rtLiveCleared.has(rtLiveId(ev))) return;
   if (ev.k === 'think') {
     const last = rtLiveItems.slice().reverse().find(x => x.k === 'think' && x.id === ev.id);
     if (last) last.text = (last.text + ev.text).slice(-4000); else rtLiveItems.push({ k: 'think', id: ev.id, job: ev.job, text: ev.text.slice(-4000) });
@@ -77,23 +82,18 @@ function rtLiveDraw() {
 function rtLiveRender() {
   const el = document.getElementById('rtLive');
   if (!el) return;
-  let h = '<div class="card"><div class="rt-row"><div class="rt-grow"><h2 style="margin:0">' + esc(RT_LIVE_TITLE) + '</h2></div>';
-  if (rtLiveOpen) {
-    h += [['req', 'Requests'], ['think', 'Thinking'], ['both', 'Both']].map(m => '<button type="button" class="ghost' + (rtLiveMode === m[0] ? ' on' : '') + '" onclick="rtLiveSetMode(\'' + m[0] + '\')">' + m[1] + '</button>').join('') +
-      '<button type="button" class="ghost' + (rtLivePaused ? ' on' : '') + '" onclick="rtLivePause()">' + (rtLivePaused ? 'Resume' : 'Pause') + '</button>';
-  }
-  h += '<button type="button" class="ghost" onclick="rtLiveToggle()">' + (rtLiveOpen ? 'Close' : 'Open') + '</button></div>';
-  h += rtLiveOpen ? '<div class="rt-live-box" id="rtLiveBox" aria-live="off">' + rtLiveHtmlRows() + '</div><div class="rt-note" style="margin-top:10px">' + esc(RT_LIVE_OPEN_NOTE) + '</div>'
-                  : '<div class="rt-note" style="margin-top:8px">' + esc(RT_LIVE_CLOSED) + '</div>';
-  el.innerHTML = h + '</div>';
+  const seg = [['req', 'Requests'], ['think', 'Thinking'], ['both', 'Both']].map(m => '<button type="button" aria-pressed="' + (rtLiveMode === m[0]) + '" onclick="rtLiveSetMode(\'' + m[0] + '\')">' + m[1] + '</button>').join('');
+  el.innerHTML = '<div class="fm-card"><div class="fm-head"><span class="fm-grp"><span class="fm-ct">' + esc(RT_LIVE_TITLE) + '</span><span class="rt-state" role="status"><span class="fm-dot ' + (rtLivePaused ? 'amber' : 'green') + '"></span>' + esc(rtLivePaused ? RT_LIVE_PAUSED : RT_LIVE_ON) + '</span></span>' +
+    '<span class="fm-grp"><span class="fm-seg" role="group" aria-label="Show">' + seg + '</span><button type="button" class="ghost rt-pause' + (rtLivePaused ? ' on' : '') + '" onclick="rtLivePause()">' + (rtLivePaused ? 'Resume' : 'Pause') + '</button>' +
+    '<button type="button" class="ghost" onclick="rtLiveClear()">' + esc(RT_LIVE_CLEAR) + '</button></span></div>' +
+    '<div class="fa-text"><div class="rt-live-box" id="rtLiveBox" aria-live="off">' + rtLiveHtmlRows() + '</div><div class="rt-note" style="margin-top:10px">' + esc(RT_LIVE_OPEN_NOTE) + '</div></div></div>';
   const box = document.getElementById('rtLiveBox');
   if (box) box.scrollTop = box.scrollHeight;
 }
-function rtLiveToggle() {
-  rtLiveOpen = !rtLiveOpen;
-  if (!rtLiveOpen) { rtLiveItems = []; rtLivePending = []; rtLivePaused = false; }
+function rtLiveClear() {
+  for (const x of rtLiveItems.concat(rtLivePending)) if (x.k === 'req') rtLiveCleared.add(rtLiveId(x));
+  rtLiveItems = []; rtLivePending = []; rtLiveDirty = false;
   rtLiveRender();
-  rtLiveSync();
 }
 function rtLiveSetMode(m) {
   const reopen = (m === 'req') !== (rtLiveMode === 'req');

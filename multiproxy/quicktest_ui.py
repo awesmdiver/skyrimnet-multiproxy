@@ -30,6 +30,7 @@ CSS = r"""
   .qt-composer button:hover { background:var(--accent-hover) }
   .qt-composer button:disabled { background:var(--line); color:var(--muted); cursor:wait }
   .qt-typing { color:var(--muted); font-size:0.85rem; font-style:italic }
+  .qt-warm { min-height:1.5em; margin-top:4px; font-style:normal }          /* the "Warming up" line's space is kept while a local model's reply is waited for, so nothing moves (DESIGN.md) */
 """
 
 JS = r"""// ---------------- Quick Test chat, in the Reply pane ----------------
@@ -44,7 +45,8 @@ function qtAddTurn(who, text) {
   div.className = 'qt-turn ' + who;
   const label = document.createElement('div');
   label.className = 'who';
-  label.textContent = who === 'you' ? 'You' : who === 'error' ? 'Error' : 'Assistant';
+  label.textContent = who === 'you' ? 'You' : who === 'error' ? 'Error' : (typeof qtRl !== 'undefined' && qtRl.line ? qtRl.line.who : '');          // (a Recent line: who spoke it)
+  label.hidden = !label.textContent;          // a model's reply has no label: the Reply header already says what it is (director, 2026-12-05)
   const body = document.createElement('div');
   body.className = 'text';
   if (who === 'error') body.append(...mpWarnNodes(text, true)); else body.textContent = text;          // an error is "Lead-in · details" (steps_ui.py), its lead-in in bold red
@@ -68,7 +70,8 @@ function qtAddTurn(who, text) {
 function qtSetTags(time, tokens) {
   const host = $('qtTags');
   host.replaceChildren();
-  for (const t of [time, tokens]) {
+  const pill = typeof qtRl !== 'undefined' && qtRl.line && qtRl.fresh ? qtRlPill() : '';          // (a new test reply on a Recent line: the model that made it)
+  for (const t of [pill, time, tokens]) {
     if (!t) continue;
     const tag = document.createElement('span'); tag.className = 'qc-tag'; tag.textContent = t; host.appendChild(tag);
   }
@@ -76,6 +79,20 @@ function qtSetTags(time, tokens) {
 
 // A failed turn stays visible in the transcript (added by the caller before this runs) so the conversation's own history is never silently lost, but the failed
 // user message itself is popped back out of the history: it was never answered, so the next attempt is a clean new turn.
+// A local model on this PC that started (or restarted) and has not finished a reply since: its first reply can be slow, so the wait says so, and the player waits rather than
+// restarting MultiProxy (a tester's log, 2026-12-05). The line's space is kept for every local model's wait, so nothing moves when it shows; it goes with the wait.
+const QT_WARMING = '⚠️ Warming up · The first reply after a model starts takes longer.';
+function qtWarmLine(typing, modelId) {
+  if (!String(modelId || '').toLowerCase().startsWith('local/')) return null;
+  const line = document.createElement('div');
+  line.className = 'qt-warm';
+  typing.appendChild(line);
+  fetch(location.origin + '/quicktest/warming?model=' + encodeURIComponent(modelId)).then(r => r.json()).then(d => {
+    if (d && d.warming && line.isConnected !== false) line.replaceChildren(mpWarnEl(QT_WARMING));
+  }).catch(() => {});
+  return line;
+}
+
 async function qtSendReal(userMsg) {
   const run = qtRun;
   const t = $('qtTranscript'), input = $('qtInput'), btn = $('qtSend'), first = $('testBtn');
@@ -84,6 +101,7 @@ async function qtSendReal(userMsg) {
   const typing = document.createElement('div');
   typing.className = 'qt-typing';
   typing.textContent = 'Assistant is replying...';
+  qtWarmLine(typing, qtModelId);
   t.appendChild(typing);
   t.scrollTop = t.scrollHeight;
   // "Show and speak": the voice is read afresh, so the mood instruction fits the voice that will speak. With "Show only" nothing here changes what is sent.
@@ -139,7 +157,8 @@ async function qtSendReal(userMsg) {
     typing.remove();
     if (run !== qtRun) return;
     qtMessages.pop();
-    qtAddTurn('error', 'Request failed · ' + e.message);
+    if (typeof mpIsGone === 'function' && mpIsGone(e && e.message)) { mpGoneSeen(); qtAddTurn('error', MP_GONE); }          // the same words as the box over the page
+    else qtAddTurn('error', 'Request failed · ' + e.message);
   }
   finish();
 }
@@ -166,6 +185,7 @@ function sendQuickTest() {
 
   // A new test is a new chat: the old history, transcript, sound and any reply still on its way are dropped.
   qtClearChat();
+  if (typeof qtRlSent === 'function') qtRlSent();          // (from a Recent line: the pane is now a new test reply)
   qtUnlockAudio();
   qtMessages = [{role: 'system', content: fullSystem}];
   qtModelId = model;
@@ -175,6 +195,7 @@ function sendQuickTest() {
 
 // Drops the chat: its history, transcript, sound, time and token tags, the next-line box, and any reply still on its way (it is never drawn).
 function qtClearChat() {
+  if (typeof qtNote === 'function') qtNote('');          // (a new test, scenario, provider or model: the "model stopped" note has done its job)
   qtNewChat();
   qtRun++;
   qtMessages = [];
@@ -189,6 +210,7 @@ function qtClearChat() {
 
 // A new Scenario, Provider or Model: the Reply goes back to how it starts ("The reply shows here.").
 function qtResetReply() {
+  if (typeof qtRl !== 'undefined' && qtRl.line) { qtRl.fresh = false; qtRlShowGame(qtRl.line); return; }          // (a Recent line: back to the game's own reply)
   qtClearChat();
   $('qtEmpty').hidden = false;
 }

@@ -110,6 +110,22 @@ console.log(JSON.stringify(out));
     assert 'ql-ring' not in out["skyrimnet"] and out["skyrimnet"].endswith("Waiting on SkyrimNet</div>")
 
 
+
+def test_on_the_voice_tab_the_words_sit_at_the_end_of_the_voice_row(tmp_path):
+    # 2026-12-05 (design/mockup-voice-quiet-line-placement.html): no line of its own under the row on the Voice tab; the words go after "Most natural voice"
+    import voice_ui
+    assert "qlInline()" in voice_ui.VOICE_JS and "h += qlLine()" not in voice_ui.VOICE_JS
+    assert ".ql-in:not(:empty)::before" in quiet_line_ui.CSS, "the dot before the words shows only when there are words"
+    script = tmp_path / "qli.js"
+    script.write_text("const document = { hidden: false, querySelectorAll: () => [] };\nfunction setInterval() { return 1; }\nfunction setTimeout() {}\n" + quiet_line_ui.JS + """
+const out = { empty: qlInline() };
+qlState = { state: 'making', who: 'Lydia' }; out.making = qlInline();
+console.log(JSON.stringify(out));
+""", encoding="utf-8")
+    out = json.loads(subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=30, check=True).stdout)
+    assert out["empty"] == '<span class="ql-in" data-ql role="status" aria-live="polite"></span>', "empty: nothing between the tags, so no dot"
+    assert out["making"].startswith('<span class="ql-in" data-ql') and out["making"].endswith("Making voice for Lydia</span>")
+
 # ---- voice goes first -----------------------------------------------------------------------------------------------------------------------------------------
 
 async def _queue(line, jobs, log, timeout=10):

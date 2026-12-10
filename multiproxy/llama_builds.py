@@ -18,11 +18,12 @@ BUILD_TAG = re.compile(r"^b(\d+)$")
 DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 
 # What each kind of engine is called in a release, per system. `{b}` is the build tag. The NVIDIA runtime libraries (`cudart`) are separate downloads: on Windows they
-# carry no build number (the same file in every release), on Linux they do. ROCm's number (`10.0`) changes with the release, so it is matched, not spelled.
+# carry no build number (the same file in every release), on Linux they do. ROCm's number (`10.0`) and CUDA 13's (`13.4`, now `13.5`) change with the release, so they
+# are matched, not spelled ("cuda-13.4" is only the kind's name).
 WINDOWS = {
     "cpu": [r"llama-{b}-bin-win-cpu-x64\.zip"],
     "vulkan": [r"llama-{b}-bin-win-vulkan-x64\.zip"],
-    "cuda-13.4": [r"llama-{b}-bin-win-cuda-13\.4-x64\.zip", r"cudart-llama-bin-win-cuda-13\.4-x64\.zip"],
+    "cuda-13.4": [r"llama-{b}-bin-win-cuda-13\.[0-9]+-x64\.zip", r"cudart-llama-bin-win-cuda-13\.[0-9]+-x64\.zip"],
     "cuda-12.4": [r"llama-{b}-bin-win-cuda-12\.4-x64\.zip", r"cudart-llama-bin-win-cuda-12\.4-x64\.zip"],
     "rocm": [r"llama-{b}-bin-win-rocm-[0-9.]+-x64\.zip"],       # carries AMD's own runtime (amdhip64, comgr): needs only a recent AMD driver
     "sycl": [r"llama-{b}-bin-win-sycl-x64\.zip"],               # carries Intel's runtime (sycl, mkl, level-zero): needs only a recent Intel graphics driver
@@ -30,7 +31,7 @@ WINDOWS = {
 LINUX = {
     "cpu": [r"llama-{b}-bin-ubuntu-x64\.tar\.gz"],
     "vulkan": [r"llama-{b}-bin-ubuntu-vulkan-x64\.tar\.gz"],
-    "cuda-13.4": [r"llama-{b}-bin-ubuntu-cuda-13\.4-x64\.tar\.gz", r"cudart-llama-{b}-bin-ubuntu-cuda-13\.4-x64\.tar\.gz"],
+    "cuda-13.4": [r"llama-{b}-bin-ubuntu-cuda-13\.[0-9]+-x64\.tar\.gz", r"cudart-llama-{b}-bin-ubuntu-cuda-13\.[0-9]+-x64\.tar\.gz"],
     "cuda-12.8": [r"llama-{b}-bin-ubuntu-cuda-12\.8-x64\.tar\.gz", r"cudart-llama-{b}-bin-ubuntu-cuda-12\.8-x64\.tar\.gz"],
     "rocm": [r"llama-{b}-bin-ubuntu-rocm-[0-9.]+-x64\.tar\.gz"],
     # No "sycl" on Linux: its package is about a third of the Windows one because Intel's runtime (oneAPI) is NOT inside it, so it needs a separate install

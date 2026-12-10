@@ -321,6 +321,8 @@ class ClipStore:
         self._told: set = set()            # a clip that can't be used is mentioned in the log once
         self._failed: dict = {}            # (voice, clip checksum) -> when its words last couldn't be worked out
         self._facts: dict = {}             # ("yours"|"kept", path, mtime_ns, size) -> what the list needs of that clip file (listing)
+        self.look: Callable[[], None] = lambda: None          # the main device asks SkyrimNet's blocklist before a kept clip is used (voice_blocklist.py)
+        self._revision: Optional[str] = None                  # the list's revision this store was last told (apply_blocklist)
 
     # ---- places ----
     @property
@@ -334,6 +336,63 @@ class ClipStore:
     @property
     def replaced_folder(self) -> Path:
         return self.folder / "replaced"
+
+    # ---- SkyrimNet's voice blocklist ----
+    # SkyrimNet stops cloning a voice whose actor asked, and sends another voice instead. A clip kept here from before would still be copied, so when the list's
+    # revision is new every kept SkyrimNet clip is set aside in `replaced/` (never read from there again) and each voice is learned from what SkyrimNet sends now.
+    @property
+    def blocklist_mark(self) -> Path:
+        return self.folder / "skyrimnet-blocklist.json"
+
+    def blocklist_state(self) -> Optional[dict]:
+        """{"seen": [revisions dealt with], "current": the last one told}, or None when this clips folder was never looked over."""
+        try:
+            d = json.loads(self.blocklist_mark.read_text(encoding="utf-8"))
+            seen = [str(x) for x in d.get("seen") or []]
+            return {"seen": seen, "current": str(d.get("current") or "")}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return None
+
+    def _save_blocklist(self, seen: list, current: str) -> None:
+        _write_atomic(self.blocklist_mark, json.dumps({"seen": seen[-50:], "current": current}).encode("utf-8"))
+
+    def apply_blocklist(self, revision: str) -> Optional[set]:
+        """Set the kept SkyrimNet clips aside when `revision` is new here, or when this folder was never looked over (the first run after upgrading; `revision` ""
+        means the list couldn't be read). Returns the voices set aside, or None when there was nothing to do. A clip that can't be moved is tried again next time."""
+        revision = str(revision or "")[:64]
+        self._revision = revision
+        state = self.blocklist_state()
+        if state is not None and (not revision or revision in state["seen"]):
+            if revision and state["current"] != revision:
+                self._save_blocklist(state["seen"], revision)
+            return None
+        voices, stuck = self._set_aside_skyrimnet()
+        if not stuck:
+            seen = state["seen"] if state else []
+            self._save_blocklist(seen + [revision] if revision else seen, revision)
+        return voices
+
+    def _set_aside_skyrimnet(self) -> tuple:
+        """Move every kept SkyrimNet clip, its words and its cleaned copy into `replaced/`. The player's own clips and their words stay. (voices, any left behind)"""
+        yours = self._yours()
+        kept = sorted(p for p in self.kept_folder.iterdir() if p.is_file()) if self.kept_folder.is_dir() else []
+        voices = {p.stem for p in kept}
+        cleaned = self.folder / "cleaned"
+        others = [p for v in sorted(voices) if v not in yours for p in (self.folder / f"{v}.txt", cleaned / f"{v}.wav") if p.is_file()]
+        if cleaned.is_dir():
+            others += [p for p in cleaned.glob("*.wav") if p.stem not in yours and p.stem not in voices]
+        stuck = False
+        for p in kept + others:
+            try:
+                self._move_aside(p)
+            except OSError:
+                stuck = True
+        self._checked.clear()
+        self._facts.clear()
+        self._failed.clear()
+        self._told.clear()
+        _PREPARED.clear()
+        return voices, stuck
 
     # ---- what is there ----
     def _yours(self) -> dict:
@@ -386,6 +445,7 @@ class ClipStore:
     def resolve(self, voice: Optional[str], upload: Optional[bytes]) -> Optional[bytes]:
         """The reference clip to speak with. The player's clip for that voice when it can be used; otherwise the first clip SkyrimNet sent for the voice
         (kept the first time, so the voice stays the same). Without a voice name, or without anything kept or sent, whatever came."""
+        self.look()
         key = voice_key(voice or "")
         if not key:
             return upload
@@ -495,6 +555,7 @@ class ClipStore:
 
     def current_clip(self, key: str) -> Optional[bytes]:
         """The clip a line for this voice is spoken with right now (the player's, else the kept SkyrimNet one), as the engine gets it; None when there is none."""
+        self.look()
         mine = self._yours().get(key)
         if mine is not None:
             prepared, _ = self._check(mine)
@@ -536,6 +597,7 @@ class ClipStore:
 
     def words_info(self, voice: Optional[str]) -> tuple:
         """(words, "typed" | "auto" | "") for the clip used for that voice. Typed words win; automatic words count only while they were made for this very clip."""
+        self.look()
         key = voice_key(voice or "")
         if not key:
             return "", ""
@@ -668,6 +730,7 @@ class ClipStore:
 
     def listing(self) -> list:
         """Every voice SkyrimNet has asked for, plus every voice the player has a file for, as dicts the screen shows."""
+        self.look()
         yours, kept = self._yours(), self._kept()
         here, kept_here = self._names(self.folder), self._names(self.kept_folder)
         failed_keys = {k for k, _ in self._failed}
@@ -718,6 +781,7 @@ class ClipStore:
 
     def audio(self, voice: str, which: str = "") -> Optional[bytes]:
         """The clip to play: `yours` (the player's, as the engine would get it), `skyrimnet` (the kept one), or the one in use."""
+        self.look()
         key = voice_key(voice)
         mine = self._yours().get(key)
         if which != "skyrimnet" and mine is not None:
@@ -774,6 +838,17 @@ class ClipStore:
         self.log(f"The voice clip for {voice_key(voice)} was removed (kept in the replaced folder).")
         return True
 
+    def delete(self, voice: str) -> None:
+        """Throw a voice's files away for good, the earlier ones in `replaced` too (NPC voices > Delete, for a voice MultiProxy made itself)."""
+        key = voice_key(voice)
+        if not key:
+            return
+        mine = self._yours().get(key)
+        old = list(self.replaced_folder.glob(f"{key}.*")) if self.replaced_folder.is_dir() else []
+        for p in ([mine] if mine is not None else []) + [self.folder / f"{key}.txt"] + old:
+            p.unlink(missing_ok=True)
+        self.forget_enrolled(key)
+
     def enroll(self, voice: str, data: bytes, words: str = "") -> None:
         """A voice SkyrimNet's OpenAI-Compatible engine registered (`POST /v1/audio/voices`): its clip kept as the SkyrimNet clip for the voice (replacing an earlier one),
         with the words it said the clip speaks written beside it as typed words (so no Qwen3-ASR step is needed). Without words, an old words file for the old clip goes.
@@ -783,6 +858,7 @@ class ClipStore:
             raise VoiceEngineError(400, "Voice needed · Choose which voice this clip is for.")
         prepare_reference(data)                                   # raises ClipFormatError (BAD_CLIP) when it can't be used
         words = " ".join((words or "").split())[: self.WORDS_MAX]
+        self.look()
         if key not in self._yours():
             (self.folder / f"{key}.txt").unlink(missing_ok=True)
         _write_atomic(self.kept_folder / f"{key}.wav", data)
@@ -811,6 +887,7 @@ class ClipStore:
 
     def keep_skyrimnet(self, voice: str, data: bytes) -> bool:
         """Put a kept SkyrimNet clip in place (moving Higgs to another device): only when this device has none for the voice yet."""
+        self.look()
         key = voice_key(voice)
         if not key or key in self._kept():
             return False

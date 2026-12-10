@@ -873,7 +873,7 @@ function bmSetupHtml(st) {
   h += '<div class="bm-two"><div class="bm-sub">' + L + '</div><div class="bm-sub">' + R + '</div></div>';
   const lay = [['', W.auto], ['all', W.all], ['none', W.none], ['number', W.number]], fl = [['', W.auto], ['on', W.on], ['off', W.off]], kv = [['', W.usual], ['f16', 'f16'], ['q8_0', 'q8_0'], ['q4_0', 'q4_0']];
   const inp = (key, ph) => '<input type="number" min="1" id="bmA' + key + '" value="' + esc(a[key]) + '" placeholder="' + esc(ph) + '" oninput="bmAdv(\'' + key + '\', this.value)">';
-  h += '<details class="bm-adv"' + (bmIsCustom() && (a.ctx || a.layers || a.flash || a.batch || a.threads || a.cache || a.sustained || Number(a.temp || 0) !== 0) ? ' open' : '') + '><summary>' + esc(W.advanced) + '</summary><div class="bm-wrap"><table class="ov-table bm-table"><tr><th>' + esc(W.setting) + '</th><th>' + esc(W.value) + '</th><th>' + esc(W.why) + '</th></tr>' +
+  h += '<details class="bm-adv"' + mpFoldAttrs('bm-advanced', bmIsCustom() && (a.ctx || a.layers || a.flash || a.batch || a.threads || a.cache || a.sustained || Number(a.temp || 0) !== 0) ? true : null) + '><summary>' + esc(W.advanced) + '</summary><div class="bm-wrap"><table class="ov-table bm-table"><tr><th>' + esc(W.setting) + '</th><th>' + esc(W.value) + '</th><th>' + esc(W.why) + '</th></tr>' +
     '<tr><td>' + esc(W.ctx) + '</td><td>' + inp('ctx', W.usual) + '</td><td>' + esc(W.ctxWhy) + '</td></tr>' +
     '<tr><td>' + esc(W.layers) + '</td><td>' + bmOptSel('bmLayers', a.layers, lay) + ' <input type="number" min="0" max="999" id="bmLayersN" style="width:5rem;' + (a.layers === 'number' ? '' : 'display:none') + '" value="' + esc(a.layersN) + '" oninput="bmAdv(\'layersn\', this.value)"></td><td>' + esc(W.layersWhy) + '</td></tr>' +
     '<tr><td>' + esc(W.flash) + '</td><td>' + bmOptSel('bmFlash', a.flash, fl) + '</td><td>' + esc(W.flashWhy) + '</td></tr>' +
@@ -943,20 +943,21 @@ async function bmLoadTab(rebuild) {
   if (first && bmTab.models && bmTab.models.length) bmRefit();                       // the dots follow the levels and the settings the page shows, from the first look
 }
 // While a test runs (here or on another PC) the two setup panels fold to their heading, like the folded cards elsewhere on the dashboard. The person can open either by clicking its heading;
-// that choice is kept until the test starts or ends, and then both follow the run again (folded while it runs, open when it is over).
+// that choice is kept until the test starts or ends, and then both follow the run again (folded while it runs; when it is over, as the person last had them with no test going, remembered).
 let bmFoldUser = { pick: null, setup: null }, bmFoldPrev = false;
 function bmIsRunning() { return !!(bmStatus && bmStatus.running) || bmRemoteOn(); }
+function bmFolded(k) { return bmFoldUser[k] != null ? bmFoldUser[k] : bmIsRunning() || !mpFoldOpen('bm-' + k, true); }
 function bmFoldApply() {
   const run = bmIsRunning();
   if (run !== bmFoldPrev) { bmFoldPrev = run; bmFoldUser = { pick: null, setup: null }; }
   [['pick', 'bmPickHead', ['bmModels']], ['setup', 'bmSetupHead', ['bmEngine', 'bmSetup']]].forEach(([k, head, bodies]) => {
-    const folded = bmFoldUser[k] != null ? bmFoldUser[k] : run;
+    const folded = bmFolded(k);
     const h = document.getElementById(head), a = h && h.querySelector ? h.querySelector('.bm-arrow') : null;
     if (a) a.textContent = folded ? '▶' : '▼';
     bodies.forEach(id => { const el = document.getElementById(id); if (el && el.style) el.style.display = folded ? 'none' : ''; });
   });
 }
-function bmFoldToggle(k) { const cur = bmFoldUser[k] != null ? bmFoldUser[k] : bmIsRunning(); bmFoldUser[k] = !cur; bmFoldApply(); }
+function bmFoldToggle(k) { const folded = !bmFolded(k); bmFoldUser[k] = folded; if (!bmIsRunning()) mpFoldSet('bm-' + k, !folded); bmFoldApply(); }
 async function bmLoadStatus() {
   let st = null;
   try { st = await bmGet('/config/benchmarks/status'); } catch (e) { return; }
@@ -996,7 +997,7 @@ function bmEngineWhy() {
 function bmEngineHtml() { return ''; }          // (the missing-engine line is gone: the This PC card says Engine missing, with its button)
 async function bmSetUpLocal() {
   try { await lmPost('/config/local-models/skip', { skip: false }); } catch (e) { bmShowErr(e.message); return; }
-  showMainTab('local'); if (typeof lmRefresh === 'function') lmRefresh();
+  showMainTab('local'); if (typeof ldShow === 'function') ldShow('get'); if (typeof lmRefresh === 'function') lmRefresh();
 }
 function bmUpdateBits() {
   bmFoldApply();
@@ -1327,9 +1328,9 @@ function bmRemoteTestOnHtml() {
   const c0 = cards[0];
   const here = [c0 ? c0.name : null, c0 && c0.memoryGb ? bmNum(c0.memoryGb, 1) + ' GB ' + W.vramWord : null].filter(Boolean).join(' \u00b7 ');
   const eng = bmTab && bmTab.engine, W2 = BM_WORDS.setup;
-  const fix = eng === 'not_installed' ? '<div><button type="button" class="ghost" onclick="event.preventDefault(); event.stopPropagation(); showMainTab(\'local\')">' + esc(W2.openLocal) + '</button></div>'
+  const fix = eng === 'not_installed' ? '<div><button type="button" class="ghost" onclick="event.preventDefault(); event.stopPropagation(); showMainTab(\'local\'); ldGoto(\'lmEngine\')">' + esc(W2.openLocal) + '</button></div>'
     : (eng === 'local_models_off' ? '<div><button type="button" class="ghost" onclick="event.preventDefault(); event.stopPropagation(); bmSetUpLocal()">' + esc(W2.setUpLocal) + '</button></div>' : '');
-  let h = '<div class="bm-lab">' + esc(W.testOn) + '</div><div class="bm-devs">' + one('', W.thisPc, here, ...bmThisStatus(W), false, sk.hasGame !== false ? [W.skyrim] : [], fix);
+  let h = '<div class="bm-lab">' + esc(W.testOn) + '</div><div class="bm-devs">' + one('', W.thisPc, here, ...bmThisStatus(W), false, sk.hasGame !== false && sk.running ? [W.skyrim] : [], fix);
   for (const d of devs) {
     if (d.state === 'offline') h += one(d.id, d.name, d.agoS != null ? W.lastSeen(bmAgo(d.agoS)) : '', 'off', W.offline, true);
     else if (d.state === 'needs_update') h += one(d.id, d.name, W.outOfDate, 'warn', W.needsUpdate, true);

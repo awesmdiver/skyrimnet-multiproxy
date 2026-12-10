@@ -320,7 +320,7 @@ class SecondEngine:
 
     def wants(self) -> bool:
         """The player chose it AND the voice is Breeze (the only voice it speaks)."""
-        return bool(self._choice().get("use")) and self.host.model_key == "breeze" and self.installed()
+        return bool(self._choice().get("use")) and self.host.model_key == "breeze" and getattr(self.host, "own", None) is None and self.installed()
 
     def choose(self, use: bool, model: Optional[str] = None) -> None:
         c = dict(self._choice())

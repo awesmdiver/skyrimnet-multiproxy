@@ -26,6 +26,7 @@ from typing import Any, Awaitable, Callable, Optional
 import aiohttp
 
 import download_meter
+import disk_reads
 import gpu_choice
 import hidden_process
 import local_engine_flags
@@ -322,6 +323,7 @@ class DecisionEngine:
         self.run_on: Optional[str] = None
         self.run_on_reason = ""
         self.started_at = 0.0
+        self.crashed = False               # it died while it was ready (_died): brought back whatever "Start this PC's models myself" says
         self.warm_ms: Optional[float] = None
         self.last_ms: Optional[float] = None
         self.answered = 0
@@ -349,8 +351,8 @@ class DecisionEngine:
         return self.models[key or self.model_key()]
 
     def model_label(self) -> str:
-        """The model, as the log line names it."""
-        return self.spec().label
+        """The model, as the log line names it: the one that is running (it may not be the one picked), else the one picked."""
+        return self.spec(self.loaded_model if self.uses_engine() else None).label
 
     def model_dir(self, key: str) -> Path:
         return self.folder / key
@@ -375,6 +377,7 @@ class DecisionEngine:
     def pid_file(self) -> Path:
         return self.folder / "decision-server.pid"
 
+    @disk_reads.remembered
     def installed(self, key: Optional[str] = None) -> bool:
         spec = self.spec(key)
         d = self.model_dir(spec.key)
@@ -383,6 +386,7 @@ class DecisionEngine:
         except OSError:
             return False
 
+    @disk_reads.remembered
     def runner_missing(self) -> bool:
         """The model's files are all here but the program that runs them (llama.cpp's server, found by `exe_fn`) is not, or is too old for the decision model.
         The way out is to fetch the engine alone, never to download the model again."""
@@ -484,7 +488,9 @@ class DecisionEngine:
         job = InstallJob(total=spec.total_bytes())
         self.job = job
         self._set_paused(False)
-        self.state, self.detail = "installing", ""
+        # Another model that is running keeps answering while this one downloads: the state stays "ready" until the new one takes over.
+        if not (self.state == "ready" and self.proc is not None and self.proc.poll() is None and self.loaded_model != spec.key):
+            self.state, self.detail = "installing", ""
         job.task = asyncio.ensure_future(self._install(job, spec))
         return job
 
@@ -537,7 +543,8 @@ class DecisionEngine:
 
         try:
             self.log(f"Install started ({spec.key})")
-            await self._stop_quietly()
+            if self.state != "ready":
+                await self._stop_quietly()
             job.step = "engine"
             await self._ensure_engine(lambda done, total: None)
             d = self.model_dir(spec.key)
@@ -549,6 +556,8 @@ class DecisionEngine:
                 self.log(f"{f.name} in place ({how})")
             self._write_state(installed=True, model=spec.key, installed_at=int(time.time()))
             job.step = "warmup"
+            if self.state == "ready" and self.installed() and self.loaded_model != self.model_key():
+                await self.stop("the new model takes over")
             await self.start()
             if self.state == "ready":
                 job.state = "done"
@@ -556,19 +565,23 @@ class DecisionEngine:
                 job.state, job.error = "error", self.detail or "Model didn't start · The decision model didn't start."
         except asyncio.CancelledError:
             job.state = "paused" if job.pausing else "cancelled"
-            self.state = "stopped" if self.installed() else "not_installed"
+            self._after_unfinished_install()
             self.log("Install paused (you pressed Pause; what was downloaded is kept)" if job.pausing else
                      "Install cancelled (you pressed Cancel; what was downloaded is kept, so it carries on from there)" if getattr(job, "cancel_asked", False) else
                      "Install stopped (MultiProxy was closing or restarting; what was downloaded is kept, so it carries on from there)")
             raise
         except (LocalModelError, DecisionError) as e:
             job.state, job.error = "error", plain_install_error(getattr(e, "message", str(e)))
-            self.state = "stopped" if self.installed() else "not_installed"
+            self._after_unfinished_install()
             self.log(f"Install failed: {job.error}")
         except Exception as e:
             job.state, job.error = "error", "Install failed · Something went wrong installing the decision model. Check its log for details."
-            self.state = "stopped" if self.installed() else "not_installed"
+            self._after_unfinished_install()
             self.log(f"Install failed: {e.__class__.__name__}: {e}")
+
+    def _after_unfinished_install(self) -> None:
+        if not (self.state == "ready" and self.proc is not None and self.proc.poll() is None):          # (the model that kept running stays running)
+            self.state = "stopped" if self.installed() else "not_installed"
 
     def cancel_install(self) -> bool:
         paused = self._paused_now()
@@ -608,9 +621,11 @@ class DecisionEngine:
         return {"done": min(done, total) if total else done, "total": total}
 
     # ---- state file ----
+    @disk_reads.remembered
     def _read_state(self) -> dict:
         try:
-            d = json.loads(self.state_file.read_text(encoding="utf-8"))
+            with disk_reads.path_lock(self.state_file):
+                d = json.loads(self.state_file.read_text(encoding="utf-8"))
             return d if isinstance(d, dict) else {}
         except (OSError, ValueError):
             return {}
@@ -619,9 +634,13 @@ class DecisionEngine:
         d = self._read_state()
         d.update(changes)
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        tmp = self.state_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+        with disk_reads.path_lock(self.state_file):          # (never half-written for a status read on another thread)
+            os.replace(tmp, self.state_file)
 
     # ---- run ----
+    @disk_reads.remembered
     def _read_pid_file(self) -> dict:
         """What the pid file says: {"engine": the engine's process number, "owner": the number of the MultiProxy (or Courier) process that started it, "token": that process's start
         mark}. An older file holds only the engine's number (no owner)."""
@@ -798,12 +817,12 @@ class DecisionEngine:
         except (ValueError, TypeError):
             return None
 
-    async def start(self) -> None:
+    async def start(self, key: Optional[str] = None) -> None:
         async with self._lock:
             if self.state in ("ready", "getting_ready", "starting") and self.proc and self.proc.poll() is None:
                 return
-            spec = self.spec()
-            if not self.installed():
+            spec = self.spec(key)
+            if not self.installed(spec.key):
                 raise DecisionError(409, "Model not installed · The decision model isn't installed yet.")
             exe = self._exe_fn()
             if exe is None:
@@ -862,7 +881,7 @@ class DecisionEngine:
             self.state, self.detail = "getting_ready", "Warming up…"
             if not await self._warm_up():
                 return
-            self.state, self.detail = "ready", ""
+            self.state, self.detail, self.crashed = "ready", "", False
             self.log(f"Ready after {time.time() - self.started_at:.1f} s (first answer {self.warm_ms:.0f} ms)")
 
     async def _wait_healthy(self) -> bool:
@@ -893,7 +912,10 @@ class DecisionEngine:
         except Exception:
             pass
         said = [w for w in engine_words(raw) if w]
+        if self.state == "ready":
+            self.crashed = True          # it was running: MultiProxy may start it again even with "Start this PC's models myself" on
         self.state = "died"
+        self.last_exit = exit_code          # (for the Courier log: courier_events.py)
         if any(h in tail for h in ("out of memory", "cudamalloc failed", "failed to allocate", "unable to allocate", "vk_error_out_of_device_memory")):
             self.detail = "Out of memory · Choose System memory in Run on, or close other programs, then press Start again."
         elif said:
@@ -1035,6 +1057,7 @@ class DecisionEngine:
         """Stop the engine this manager started. A stop MultiProxy caused is logged as what it was ("Stopped (restart)"), never as an unexpected one.
         `by_button` is True only for the Shut down button on this device: it alone may stop an engine found by its command line."""
         async with self._lock:
+            self.crashed = False          # stopped on purpose (Shut down, Restart, a move): nothing to bring back
             had_own = self.proc is not None and self.proc.poll() is None
             top = self._read_pid_file().get("engine")
             stranger = bool(top) and not had_own and not why and bool(_process_token(top)) and not _pid_is_llama_server(top)   # (read first: the next line drops that number from the record)
@@ -1051,33 +1074,67 @@ class DecisionEngine:
     async def restart(self) -> None:
         self.restarting = self._in_restart = True               # the row reads "Restarting..." from the real state, also after a page reload, until it is ready again or has failed
         try:
+            # the picked model is not downloaded: a restart brings back the one that was running, never leaves the device with none
+            keep = self.loaded_model if not self.installed() and self.uses_engine() else None
             await self.stop("restart")
-            await self.start()
+            await (self.start(keep) if keep and self.installed(keep) else self.start())
         except BaseException:
             self.restarting = False
             raise
         finally:
             self._in_restart = False
 
-    async def uninstall(self) -> int:
+    @disk_reads.remembered
+    def uninstall_frees_bytes(self) -> int:
+        """What Uninstall really gives back: the files in the model folders that are not also a kept download (a hard link to one frees nothing)."""
+        freed = 0
+        for key in self.models:
+            for p in self.model_dir(key).rglob("*"):
+                try:
+                    if p.is_file() and not p.is_symlink() and p.stat().st_nlink <= 1:
+                        freed += p.stat().st_size
+                except OSError:
+                    pass
+        return freed
+
+    async def uninstall(self, model_key: Optional[str] = None) -> int:
         """Stop and delete every decision model on this device (not the kept downloads: clear those separately, not the llama.cpp engine: Local models owns it).
-        Returns the bytes freed."""
+        Returns the bytes freed. With `model_key`, a model that is not installed removes nothing, and while another one is installed (or an install is running)
+        only that model goes."""
+        if model_key is not None:
+            if model_key not in self.models or not self.installed(model_key):
+                return 0
+            installing = self.job is not None and self.job.state == "running"
+            if installing or any(self.installed(k) for k in self.models if k != model_key):
+                return await self._uninstall_one(model_key)
         async with self._lock:
             await self._stop_quietly()
-        freed = 0
+        freed = self.uninstall_frees_bytes()
         for key in self.models:
             d = self.model_dir(key)
             if d.is_dir():
-                for p in d.rglob("*"):
-                    try:
-                        if p.is_file() and not p.is_symlink() and p.stat().st_nlink <= 1:
-                            freed += p.stat().st_size
-                    except OSError:
-                        pass
                 await asyncio.to_thread(shutil.rmtree, d, True)
         self.state_file.unlink(missing_ok=True)
         self.state, self.detail, self.job = "not_installed", "", None
         self.log("Uninstalled")
+        return freed
+
+    async def _uninstall_one(self, key: str) -> int:
+        """Remove one decision model's folder and nothing else. The engine is stopped only when it is running this model."""
+        async with self._lock:
+            if self.uses_engine() and (self.loaded_model or self.model_key()) == key:
+                self.crashed = False
+                await self._stop_quietly()
+            d = self.model_dir(key)
+            freed = 0
+            for p in d.rglob("*"):
+                try:
+                    if p.is_file() and not p.is_symlink() and p.stat().st_nlink <= 1:
+                        freed += p.stat().st_size
+                except OSError:
+                    pass
+            await asyncio.to_thread(shutil.rmtree, d, True)
+        self.log(f"Uninstalled the {self.models[key].label} model")
         return freed
 
     async def close(self) -> None:
@@ -1086,6 +1143,7 @@ class DecisionEngine:
             await self._session.close()
 
     # ---- status ----
+    @disk_reads.for_status
     def status(self) -> dict:
         self._refresh_state()
         if self.proc is not None and self.proc.poll() is not None and self.state in ("ready", "getting_ready", "starting"):
@@ -1113,6 +1171,7 @@ class DecisionEngine:
             "paused": self.paused_json(),
             "install": self.job.to_json() if self.job else None, "installStep": STEP_LABELS.get(self.job.step) if self.job and self.job.state == "running" else None,
             "downloads": self.store.listing(), "installedModels": [k for k in self.models if self.installed(k)],
+            "uninstallFreesBytes": self.uninstall_frees_bytes(),
             "leftoverRunning": self.leftover_running(), "restarting": self.restarting,
         }
 

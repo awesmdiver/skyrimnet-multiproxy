@@ -128,18 +128,18 @@ def test_a_plain_npc_is_eligible_and_its_slot_is_its_own(w):
 
 def test_every_kind_of_doubt_means_keep(w):
     f = w.fake
-    f.recordings[(w.key, "npcVoice")] = {"wav": b"x", "transcript": "", "designer": False}
+    f.recordings[w.fake.file_of(w.key)] = {"wav": b"x", "transcript": "", "designer": False}
     assert (verdict(w).code, verdict(w).reason) == ("recording", "has a custom recording")
-    f.recordings[(w.key, "npcVoice")]["designer"] = True
+    f.recordings[w.fake.file_of(w.key)]["designer"] = True
     assert verdict(w).code == "recording", "a voice made by SkyrimNet's own designer is a recording too"
-    del f.recordings[(w.key, "npcVoice")]
-    f.overrides[w.key] = {"Entity": {"voice_id": "femalenord"}}
+    del f.recordings[w.fake.file_of(w.key)]
+    f.overrides[w.key] = {"Entity.yaml": {"voice_id": "femalenord"}}
     assert (verdict(w).code, verdict(w).reason) == ("voice", "has a voice chosen")
-    f.overrides[w.key] = {"Entity": {"voice_id": 7}}
+    f.overrides[w.key] = {"Entity.yaml": {"voice_id": 7}}
     assert verdict(w).code == "odd"
-    f.overrides[w.key] = {"Entity": "text"}
+    f.overrides[w.key] = {"Entity.yaml": "text"}
     assert verdict(w).code == "odd"
-    f.overrides[w.key] = {"Entity": {"voice_id": ""}, "Other": 1}
+    f.overrides[w.key] = {"Entity.yaml": {"voice_id": ""}, "Other": 1}
     assert verdict(w).eligible, "an empty voice id is not a choice"
     del f.overrides[w.key]
     for api in ("find-by-uuid", "get-override", "check-custom-voice"):
@@ -164,7 +164,8 @@ def test_the_description_is_stable_never_invented_and_follows_the_seed():
     assert "Nord" in a and "woman" in a and "About them" not in a and "trade" not in a, "no class or background is made up"
     b = nvd.describe("x", "Mystery race", None, "Smith", "Born in Whiterun.\nLikes iron.", 0)
     assert "everyday way of speaking" in b and "Smith" in b and "About them, as written: Born in Whiterun. Likes iron." in b and b.startswith("A voice:")
-    assert len(nvd.describe("x", "nord", "male", None, "word " * 200, 0)) < 600 and "..." in nvd.describe("x", "nord", "male", None, "word " * 200, 0)
+    long = nvd.describe("x", "nord", "male", None, "word " * 200, 0)
+    assert len(long) < 600 and long.endswith("word.") and "..." not in long, "a long background is cut at a whole word with a full stop, never mid-word and never with dots (#1123)"
     assert nvd.engine_seed("a", 0) == nvd.engine_seed("a", 0) != nvd.engine_seed("b", 0)
 
 
@@ -181,17 +182,17 @@ def test_a_designed_voice_is_kept_on_disk_and_reused_never_silently_regenerated(
 
 # ---- the write path ----
 def full_state(f):
-    return json.dumps({"o": f.overrides, "r": {f"{k[0]}|{k[1]}": v["transcript"] for k, v in f.recordings.items()}}, sort_keys=True)
+    return json.dumps({"o": f.overrides, "r": {k: v["transcript"] for k, v in f.recordings.items()}}, sort_keys=True)
 
 
 def test_one_npc_gets_the_voice_and_only_one_field_changes(w):
-    w.fake.overrides[w.key] = {"Entity": {"name": "Lydia", "mood": "stern"}, "Prompt": {"extra": [1, 2]}}
+    w.fake.overrides[w.key] = {"Entity.yaml": {"name": "Lydia", "mood": "stern"}, "Prompt": {"extra": [1, 2]}}
     before = json.loads(json.dumps(w.fake.overrides[w.key]))
     r = w.run(w.swapper.swap(w.npc))
     assert r.ok and r.state == "done" and r.voice_id == "voice_1"
     now = w.fake.overrides[w.key]
-    assert now["Entity"]["voice_id"] == "voice_1" and {k: v for k, v in now["Entity"].items() if k != "voice_id"} == before["Entity"] and now["Prompt"] == before["Prompt"]
-    rec = w.fake.recordings[(w.key, "npcVoice")]
+    assert now["Entity.yaml"]["voice_id"] == "voice_1" and {k: v for k, v in now["Entity.yaml"].items() if k != "voice_id"} == before["Entity.yaml"] and now["Prompt"] == before["Prompt"]
+    rec = w.fake.recordings[w.fake.file_of(w.key)]
     assert rec["transcript"] == nvd.SENTENCE and rec["wav"].startswith(b"RIFF")
     op = w.swapper.journal.get(r.op_id)
     assert op["state"] == "done" and op["done"] == ["register", "override", "upload"] and op["intent"] is None
@@ -202,7 +203,7 @@ def test_one_npc_gets_the_voice_and_only_one_field_changes(w):
 
 
 def test_restore_puts_an_existing_override_back_exactly_and_removes_the_recording(w):
-    w.fake.overrides[w.key] = {"Entity": {"name": "Lydia"}, "Prompt": {"a": 1}}
+    w.fake.overrides[w.key] = {"Entity.yaml": {"name": "Lydia"}, "Prompt": {"a": 1}}
     before = full_state(w.fake)
     r = w.run(w.swapper.swap(w.npc))
     assert full_state(w.fake) != before
@@ -214,22 +215,22 @@ def test_restore_puts_an_existing_override_back_exactly_and_removes_the_recordin
 def test_restore_with_no_prior_override_leaves_no_override_at_all(w):
     before = full_state(w.fake)
     r = w.run(w.swapper.swap(w.npc))
-    assert w.fake.overrides[w.key] == {"Entity": {"voice_id": "voice_1"}}
+    assert w.fake.overrides[w.key] == {"Entity.yaml": {"voice_id": "voice_1"}}
     assert w.run(w.swapper.restore(r.op_id)).state == "restored" and full_state(w.fake) == before and w.key not in w.fake.overrides
 
 
 def test_a_later_player_edit_is_not_overwritten_without_asking(w):
     r = w.run(w.swapper.swap(w.npc))
-    w.fake.overrides[w.key]["Entity"]["voice_id"] = "the_players_choice"
+    w.fake.overrides[w.key]["Entity.yaml"]["voice_id"] = "the_players_choice"
     res = w.run(w.swapper.restore(r.op_id))
-    assert res.state == "needs-answer" and w.fake.overrides[w.key]["Entity"]["voice_id"] == "the_players_choice" and w.swapper.journal.get(r.op_id)["state"] == "restore-pending"
+    assert res.state == "needs-answer" and w.fake.overrides[w.key]["Entity.yaml"]["voice_id"] == "the_players_choice" and w.swapper.journal.get(r.op_id)["state"] == "restore-pending"
     asked = []
     res = w.run(w.swapper.restore(r.op_id, ask=lambda m: asked.append(m) or True))
     assert res.state == "restored" and len(asked) == 1 and w.key not in w.fake.overrides
 
 
 def test_a_failure_in_the_middle_rolls_everything_back(w):
-    w.fake.overrides[w.key] = {"Entity": {"name": "Lydia"}}
+    w.fake.overrides[w.key] = {"Entity.yaml": {"name": "Lydia"}}
     before = full_state(w.fake)
 
     def boom(method, api):
@@ -265,7 +266,7 @@ def test_a_kill_in_the_middle_is_recovered_from_the_journal(w, tmp_path):
 
 
 def test_a_prior_recording_means_the_npc_is_never_touched(w):
-    w.fake.recordings[(w.key, "npcVoice")] = {"wav": b"theirs", "transcript": "mine", "designer": False}
+    w.fake.recordings[w.fake.file_of(w.key)] = {"wav": b"theirs", "transcript": "mine", "designer": False}
     before = full_state(w.fake)
     r = w.run(w.swapper.swap(w.npc))
     assert r.state == "kept" and r.reason == "has a custom recording" and full_state(w.fake) == before and w.writes() == []
@@ -283,11 +284,11 @@ def test_nothing_is_written_when_the_dashboard_looks_different_or_is_down(w):
 
 def test_an_npc_who_changes_during_the_work_is_checked_again_before_the_first_write(w):
     async def register_then_the_player_chooses(title, clip, words):
-        w.fake.overrides[w.key] = {"Entity": {"voice_id": "chosen_meanwhile"}}
+        w.fake.overrides[w.key] = {"Entity.yaml": {"voice_id": "chosen_meanwhile"}}
         return "voice_x"
     w.swapper.register = register_then_the_player_chooses
     r = w.run(w.swapper.swap(w.npc))
-    assert r.state == "kept" and r.reason == "has a voice chosen" and w.writes() == [] and w.fake.overrides[w.key] == {"Entity": {"voice_id": "chosen_meanwhile"}}
+    assert r.state == "kept" and r.reason == "has a voice chosen" and w.writes() == [] and w.fake.overrides[w.key] == {"Entity.yaml": {"voice_id": "chosen_meanwhile"}}
 
 
 def test_a_swap_waits_for_an_idle_voice_service_and_says_what_that_does_not_prove(tmp_path):
@@ -305,3 +306,31 @@ def test_a_second_swap_of_the_same_npc_is_reported_as_ours_not_the_players(w):
     assert r.state == "kept" and r.reason.startswith("has a voice MultiProxy made")
     v = nvs.check_eligibility(w.dash, w.npc)
     assert v.code == "voice", "without the journal, any chosen voice is the player's: doubt means keep"
+
+
+# ---- security leftovers (2026-12-05) ------------------------------------------------------------------------------------------------------------------------
+def test_a_damaged_journal_is_kept_aside_never_deleted_and_a_fresh_one_started(tmp_path, caplog):
+    import logging
+    j = nvs.Journal(tmp_path)
+    j.update("op1", state="done")
+    (tmp_path / "journal.json").write_text("{ not json", encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="proxy"):
+        assert nvs.Journal(tmp_path).load() == {"ops": {}}
+    aside = list(tmp_path.glob("journal.damaged-*.json"))
+    assert len(aside) == 1 and aside[0].read_text(encoding="utf-8") == "{ not json" and not (tmp_path / "journal.json").exists()
+    assert any("kept aside" in r.getMessage() for r in caplog.records) and all("op1" not in r.getMessage() for r in caplog.records)
+    j.update("op2", state="done")                                   # the fresh one starts after the damaged file is safe
+    assert list(nvs.Journal(tmp_path).load()["ops"]) == ["op2"]
+    assert nvs.Journal(tmp_path).load() == nvs.Journal(tmp_path).load() and len(list(tmp_path.glob("journal.damaged-*.json"))) == 1
+
+
+def test_a_missing_journal_is_simply_empty(tmp_path):
+    assert nvs.Journal(tmp_path).load() == {"ops": {}} and not list(tmp_path.glob("journal.damaged-*.json"))
+
+
+def test_custom_voice_never_replaces_a_recording_others_of_the_name_use(w):
+    w.fake.set_recording(w.key, b"theirs", "mine")
+    assert nvs.check_replaceable(w.dash, w.npc).code != "slot"          # her own: Custom voice may replace it
+    w.fake.listed_only.append("lydia_A11")
+    sd._CACHE.clear()          # (the list of profiles is remembered for a few minutes)
+    assert nvs.check_replaceable(w.dash, w.npc).code == "slot"

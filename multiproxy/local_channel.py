@@ -24,6 +24,12 @@ The mod never kills processes and never starts a server itself. It reads a small
                                     (following you without being a companion), missing = "companion" (an older mod); 400 when actors is not a list)
                                     These go to playthroughs.Playthroughs; one log line the first time each kind arrives after a
                                     start, one when the playthrough changes; never a name or a place in the log.
+  POST /local/skyrim/activity       {"session": "<hex, one per run of the game>", "seq": 12, "typing": false, "mic": true, "combat": false}   -> 200 {"ok": true}
+                                    The whole state from the optional second plugin (skyrim-activity/; game_activity.py), on connect, on every change and repeated while
+                                    anything is on. JSON only (415), 413 over ACTIVITY_MAX_BYTES, 400 for anything else; more than STATE_PER_SECOND a second: 429, and the
+                                    plugin sends the latest again. A `seq` not above the last one is ignored. No words, names or key presses.
+                                    In a TEST BUILD it also takes the timing probe's signal, {"kind": "combat", "on": true, "name", "who", "id", "n", "age"}
+                                    (timing_notes.py keeps only those fields; more than ACTIVITY_PER_SECOND a second are dropped quietly).
   (the tray app also uses  GET /local/tray-status  -> what the dot, the menu and the quit-with-Skyrim rule need, and
    POST /local/shutdown  -> a clean stop: the server stops its local AI engines, then exits)
 
@@ -49,10 +55,16 @@ from typing import Callable, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+import game_activity
+import timing_notes
+
 POINTER_VERSION = 1
 FROM_SKYRIM_ARG = "--from-skyrim"
 SPOKE_PER_SECOND = 20                 # more "spoke" messages than this in one second: the rest are dropped
 SPOKE_DROP_LOG_SECONDS = 60.0         # ... with one log line this often at most
+ACTIVITY_PER_SECOND = 50              # more probe signals than this in one second: the rest are dropped
+ACTIVITY_MAX_BYTES = 2048             # one signal is small; a larger body is refused
+STATE_PER_SECOND = 10                 # the plugin sends at most 4 a second; more than this in one second are refused
 SPOKE_FIRST_LINE = "The Skyrim mod is telling MultiProxy who is talking"
 SESSION_FIRST_LINE = "The Skyrim mod is telling MultiProxy which playthrough is loaded"
 PLACE_FIRST_LINE = "The Skyrim mod is telling MultiProxy where you are"
@@ -126,9 +138,13 @@ def build_router(state: SkyrimState, version_fn: Callable[[], str], port_fn: Cal
                  on_spoke: Callable[[str, str, bool], None] = lambda speaker, words, narration: None,
                  clock: Callable[[], float] = time.monotonic, playthroughs=None,
                  on_spoke_kind: Optional[Callable[[str, str, bool, str], None]] = None,
-                 on_session: Optional[Callable[[], None]] = None) -> APIRouter:
+                 on_session: Optional[Callable[[], None]] = None,
+                 on_closed: Optional[Callable[[], None]] = None,
+                 notes=None, activity=None) -> APIRouter:
     """`playthroughs`: a playthroughs.Playthroughs for /session, /place and /companions (None: those three answer {"ok": true} and keep nothing).
-    `on_spoke_kind`: also told of each accepted "spoke", with SkyrimNet's event type (the Characters page: characters.CharacterCounts.spoke)."""
+    `on_spoke_kind`: also told of each accepted "spoke", with SkyrimNet's event type (the Characters page: characters.CharacterCounts.spoke).
+    `notes`: timing_notes.TimingNotes in a test build, else None. With it, the mod's reports are noted and the timing probe's signals are taken.
+    `activity`: game_activity.GameActivity, told the game's state. POST /local/skyrim/activity exists when either is given."""
     r = APIRouter()
     spoke = {"first": True, "window": deque(), "dropped_log": None}
     first_seen: set = set()                 # which of session / place / companions have arrived since this start (one log line each)
@@ -144,6 +160,10 @@ def build_router(state: SkyrimState, version_fn: Callable[[], str], port_fn: Cal
         given = given[7:] if given.lower().startswith("bearer ") else request.headers.get("x-multiproxy-token", "")
         if not hmac.compare_digest(str(given), str(token)):
             return JSONResponse({"detail": "Wrong token."}, status_code=401)
+        if notes is not None:
+            path = request.url.path
+            if path.startswith("/local/skyrim/") and path not in ("/local/skyrim/activity", "/local/skyrim/spoke"):          # (those two note themselves, with more)
+                notes.mod(path.rsplit("/", 1)[-1])
         return None
 
     @r.get("/local/ping")
@@ -177,6 +197,11 @@ def build_router(state: SkyrimState, version_fn: Callable[[], str], port_fn: Cal
         state.running = False
         state.closed_seq += 1
         log("Skyrim closed")
+        if on_closed is not None:
+            try:
+                on_closed()
+            except Exception:
+                pass
         return {"ok": True}
 
     @r.post("/local/skyrim/spoke")
@@ -209,6 +234,8 @@ def build_router(state: SkyrimState, version_fn: Callable[[], str], port_fn: Cal
             log(SPOKE_FIRST_LINE)
         narration = body.get("narration") is True or body.get("kind") == "direct_narration"
         kind = str(body.get("kind") or "")[:60]
+        if notes is not None:
+            notes.mod("spoke", kind, speaker.strip()[:64])          # (the name and SkyrimNet's event type, never the words)
         for fn, args in ((on_spoke, (speaker.strip()[:200], words[:4000], narration)), (on_spoke_kind, (speaker.strip()[:200], words[:4000], narration, kind))):
             if fn is None:
                 continue
@@ -305,6 +332,49 @@ def build_router(state: SkyrimState, version_fn: Callable[[], str], port_fn: Cal
             except Exception:
                 pass
         return {"ok": True}
+
+    if notes is not None or activity is not None:
+        probe_window: deque = deque()
+        state_window: deque = deque()
+
+        def room(window: deque, most: int) -> bool:
+            now = clock()
+            while window and window[0] <= now - 1.0:
+                window.popleft()
+            if len(window) >= most:
+                return False
+            window.append(now)
+            return True
+
+        @r.post("/local/skyrim/activity")
+        async def activity_route(request: Request):
+            """What the game is doing now (or, in a test build, one of the timing probe's signals)."""
+            bad = refuse(request)
+            if bad:
+                return bad
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                return JSONResponse({"detail": "JSON only."}, status_code=415)
+            raw = b""
+            async for chunk in request.stream():
+                raw += chunk
+                if len(raw) > ACTIVITY_MAX_BYTES:
+                    return JSONResponse({"detail": "Too big."}, status_code=413)
+            try:
+                body = json.loads(raw)
+            except (ValueError, RecursionError):
+                body = None
+            state = game_activity.clean_state(body) if activity is not None else None
+            if state is not None:
+                if not room(state_window, STATE_PER_SECOND):
+                    return JSONResponse({"detail": "Too many."}, status_code=429)
+                activity.apply(state)
+                return {"ok": True}
+            signal = timing_notes.clean_signal(body) if notes is not None else None
+            if signal is None:
+                return JSONResponse({"detail": "Not an activity message."}, status_code=400)
+            if room(probe_window, ACTIVITY_PER_SECOND):
+                notes.probe(signal)
+            return {"ok": True}
 
     @r.post("/local/shutdown")
     async def shutdown(request: Request):

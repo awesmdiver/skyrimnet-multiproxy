@@ -7,71 +7,81 @@ progress without a bar the server could not honestly fill. A key or payment prob
 
 CSS = r"""
   /* Check it like SkyrimNet (2026-10-25) -- ck-* classes; the steps box, labels and muted lines are the page's own */
-  .ck-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
-  .ck-table { margin-top:14px; font-size:0.9rem }
-  .ck-head, .ck-line { display:grid; grid-template-columns:26% 1fr 1.2fr; gap:12px; padding:7px 0; border-bottom:1px solid var(--line) }
+  /* 5.1 (design/mockup-check-it-like-skyrimnet-for-review.html, Option B): Provider and Model over two panes, the check on the left, your own play on the right */
+  .ck-pick { margin-bottom:20px }
+  .ck-buttons { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px }
+  .ck-cost { margin:-4px 0 0; text-align:right }          /* the cost line sits under the buttons: nothing above them */
+  .ck-table { font-size:0.9rem }
+  .ck-head, .ck-line { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) auto; gap:12px; padding:7px 0; border-bottom:1px solid var(--line) }
   .ck-head { font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted) }
   .ck-line .what { color:var(--soft) }
-  .ck-line .num, .ck-head .num { text-align:right; color:var(--soft) }
-  .ck-dec .ck-head, .ck-dec .ck-line { grid-template-columns:42% 1fr 5rem 5rem }
+  .ck-line .num, .ck-head .num { text-align:right; color:var(--soft); white-space:nowrap; font-variant-numeric:tabular-nums }          /* figures never wrap */
+  .ck-dec .ck-head, .ck-dec .ck-line { grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr) auto auto }
   .ck-state { display:flex; align-items:center; gap:8px; overflow-wrap:anywhere }
   .ck-state .dot { flex:none }
   .ck-warn { color:var(--warn) }
-  .ck-sub { margin:18px 0 0; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted) }
-  /* "From your own play": its own panel, a tinted header strip, right-aligned figures; a count above zero is amber, a zero is faded; the first five jobs, the rest behind a button */
-  .ck-panel { margin-top:14px; border-radius:9px; background:var(--bg); border:1px solid var(--line); overflow:hidden }
-  .ck-panel-t { padding:9px 14px; font-size:0.7rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line) }
+  .ck-sub { margin:8px 0 0; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted) }
+  /* "From your own play": the right pane, the other pages' pane header, right-aligned figures; a count above zero is amber, a zero is faded; the top ten jobs, the rest behind a button */
   .ck-own { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
-  .ck-own th { background:var(--panel); color:var(--muted); font-size:0.7rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; padding:8px 14px; text-align:left; border-bottom:1px solid var(--line) }
-  .ck-own td { padding:9px 14px; border-bottom:1px solid var(--line); font-size:0.86rem; overflow-wrap:anywhere }
+  .ck-own th { color:var(--muted); font-size:0.7rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; padding:7px 8px; text-align:left; border-bottom:1px solid var(--line) }
+  .ck-own td { padding:8px; border-bottom:1px solid var(--line); font-size:0.86rem; overflow-wrap:anywhere }
+  .ck-own th:first-child, .ck-own td:first-child { padding-left:0 }
+  .ck-own th:last-child, .ck-own td:last-child { padding-right:0 }
   .ck-own th.num, .ck-own td.num { text-align:right }
+  .ck-own td.num { white-space:nowrap; overflow-wrap:normal }
   .ck-own tbody tr:hover td { background:color-mix(in srgb, var(--text) 4%, transparent) }
   .ck-own td.ck-zero { color:var(--muted); opacity:0.55 }
   .ck-own td.ck-amber { color:var(--warn-text); font-weight:600 }
-  .ck-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 14px; background:var(--panel); color:var(--muted); font-size:0.8rem }
+  .ck-own[hidden] { display:none }
+  .ck-foot { margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:10px; color:var(--muted); font-size:0.8rem }          /* pinned to the bottom of the pane */
   .ck-foot[hidden] { display:none }
   .ck-foot button { padding:5px 12px }
   @media (max-width:700px) { .ck-head { display:none } .ck-line, .ck-dec .ck-line { grid-template-columns:1fr } .ck-line .num { text-align:left } .ck-own { display:block; overflow-x:auto } }
 """
 
 PANE_HTML = """
-    <div class="qc-row r2" style="grid-template-columns:1fr 1fr">
+    <div class="qc-row r2 ck-pick" style="grid-template-columns:1fr 1fr">
       <div><label class="qc-lab" for="ckProvider">Provider</label><select id="ckProvider" onchange="ckFillModels()"></select></div>
       <div><label class="qc-lab" for="ckModel">Model</label><select id="ckModel"></select></div>
     </div>
-    <div class="purpose-hint" id="ckCost"></div>
-    <div class="ck-buttons">
-      <button onclick="ckRun()" id="ckBtn">Check it</button>
-      <button class="ghost" onclick="ckRunDecision()" id="ckDecBtn" hidden>Check my decision model</button>
-    </div>
-    <div class="ck-table" id="ckTable" hidden>
-      <div class="ck-head"><span>What was checked</span><span>Result</span><span class="num">Numbers</span></div>
-      <div id="ckLines"></div>
-      <div class="ck-warn" id="ckStopped" style="margin-top:10px" hidden></div>
-      <div class="purpose-hint" style="margin-top:10px">The sample prompts are built in. They are shaped like the game's, but they are not your game.</div>
-    </div>
-    <div id="ckDecision" hidden>
-      <h4 class="ck-sub">Check my decision model</h4>
-      <div class="ck-table ck-dec">
-        <div class="ck-head"><span>Sample question</span><span>Answer</span><span class="num">Confidence</span><span class="num">Time</span></div>
-        <div id="ckDecLines"></div>
+    <div class="qc-split">
+      <div class="qc-pane">
+        <div class="ck-buttons">
+          <button class="ghost" onclick="ckRunDecision()" id="ckDecBtn" hidden>Check my decision model</button>
+          <button onclick="ckRun()" id="ckBtn">Check it</button>
+        </div>
+        <div class="purpose-hint ck-cost" id="ckCost"></div>
+        <div class="ck-table" id="ckTable" hidden>
+          <div class="ck-head"><span>What was checked</span><span>Result</span><span class="num">Numbers</span></div>
+          <div id="ckLines"></div>
+          <div class="ck-warn" id="ckStopped" style="margin-top:10px" hidden></div>
+          <div class="purpose-hint" style="margin-top:10px">The sample prompts are built in. They are shaped like the game's, but they are not your game.</div>
+        </div>
+        <div id="ckDecision" hidden>
+          <h4 class="ck-sub">Check my decision model</h4>
+          <div class="ck-table ck-dec">
+            <div class="ck-head"><span>Sample question</span><span>Answer</span><span class="num">Confidence</span><span class="num">Time</span></div>
+            <div id="ckDecLines"></div>
+          </div>
+          <div class="ck-warn" id="ckDecError" style="margin-top:10px" hidden></div>
+          <div class="purpose-hint" style="margin-top:10px">The expected answers are built in. A warning appears if the model gives a different answer.</div>
+        </div>
       </div>
-      <div class="ck-warn" id="ckDecError" style="margin-top:10px" hidden></div>
-      <div class="purpose-hint" style="margin-top:10px">The expected answers are built in. A warning appears if the model gives a different answer.</div>
-    </div>
-    <div class="ck-panel" id="ckOwn" hidden>
-      <div class="ck-panel-t">From your own play (last 7 days)</div>
-      <table class="ck-own">
-        <thead><tr><th>Job</th><th class="num">Replies</th><th class="num">Fine</th><th class="num">Repaired</th><th class="num">Asked again</th><th class="num">Longest wait in line</th></tr></thead>
-        <tbody id="ckOwnLines"></tbody>
-      </table>
-      <div class="ck-foot" id="ckOwnFoot" hidden><span id="ckOwnCount"></span><button class="ghost" id="ckOwnMore" onclick="ckToggleOwn()"></button></div>
+      <div class="qc-pane" id="ckOwn">
+        <div class="qc-rh"><span>From your own play (last 7 days)</span></div>
+        <div class="qc-empty" id="ckOwnEmpty">Your own play shows here once SkyrimNet sends lines.</div>
+        <table class="ck-own" id="ckOwnTable" hidden>
+          <thead><tr><th>Job</th><th class="num">Replies</th><th class="num">Fine</th><th class="num">Repaired</th><th class="num">Asked again</th><th class="num">Longest wait in line</th></tr></thead>
+          <tbody id="ckOwnLines"></tbody>
+        </table>
+        <div class="ck-foot" id="ckOwnFoot" hidden><span id="ckOwnCount"></span><button class="ghost" id="ckOwnMore" onclick="ckToggleOwn()"></button></div>
+      </div>
     </div>
 """
 
 JS = r"""// ---------------- Check it like SkyrimNet ----------------
 let ckData = null, ckBusy = false, ckRunId = 0, ckOwnAll = false;
-const CK_OWN_TOP = 5;          // the jobs shown before "Show all"
+const CK_OWN_TOP = 10;          // the jobs shown before "Show all" (5.1: ten, with the pane to itself)
 const CK_PARTS = [['one', 'One at a time'], ['busy', 'A busy room (6 at once)'], ['actions', 'Actions (10 sample commands)']];
 
 function ckEl(tag, cls, text) {
@@ -118,7 +128,7 @@ async function ckOpened() {
   ckDrawOwn();
 }
 
-// "From your own play": a table of jobs, the first five and a footer with a button for the rest. A count above zero in Repaired or Asked again is amber, a zero is faded.
+// "From your own play": a table of jobs, the top ten and a footer with a button for the rest. A count above zero in Repaired or Asked again is amber, a zero is faded.
 function ckCell(cls, text) { const td = ckEl('td', cls, text); return td; }
 function ckCount(n) { return ckCell('num ' + (n > 0 ? 'ck-amber' : 'ck-zero'), String(n)); }
 function ckDrawOwn() {
@@ -131,7 +141,7 @@ function ckDrawOwn() {
               ckCell('num', a.longest_wait === null ? '-' : ckSecs(a.longest_wait)));
     body.appendChild(tr);
   }
-  $('ckOwn').hidden = !rows.length;
+  $('ckOwnTable').hidden = !rows.length; $('ckOwnEmpty').hidden = !!rows.length;          // (no play yet: one muted line, and the pane stays so nothing jumps)
   foot.hidden = rows.length <= CK_OWN_TOP;
   if (!foot.hidden) {
     $('ckOwnCount').textContent = ckOwnAll ? 'Showing all ' + rows.length + ' jobs' : 'Showing the top ' + CK_OWN_TOP + ' of ' + rows.length + ' jobs';
@@ -140,7 +150,7 @@ function ckDrawOwn() {
 }
 function ckToggleOwn() { ckOwnAll = !ckOwnAll; ckDrawOwn(); }
 
-// One result line: a dot, then the words. A green line says "Fine"; anything else is the warning line (amber text with the warning sign).
+// One result line: a dot, then the words. A green line says "Fine"; anything else is amber words beside the amber dot, no warning sign (DESIGN.md: a dot or a ⚠️, never both).
 // Words in a row: "Lead-in · details" draws its lead-in in bold (steps_ui.py mpWarnText), anything else as plain text.
 function ckWords(el, text) { const s = String(text); const sign = s.indexOf('⚠️ ') === 0 ? '⚠️ ' : ''; const t = s.slice(sign.length); if (t.indexOf(' · ') > 0) el.innerHTML = mpEsc(sign) + mpWarnText(t); else el.textContent = s; return el; }
 function ckLine(name, state, text, numbers) {
@@ -149,7 +159,7 @@ function ckLine(name, state, text, numbers) {
   if (state === null) {
     s.append(ckEl('span', 'dot off'), ckEl('span', '', text));
   } else {
-    s.append(ckEl('span', 'dot ' + ({green: 'ok', amber: 'warn', red: 'bad'}[state])), state === 'green' ? ckEl('span', '', text) : ckWords(ckEl('span', 'ck-warn'), '⚠️ ' + text));
+    s.append(ckEl('span', 'dot ' + ({green: 'ok', amber: 'warn', red: 'bad'}[state])), state === 'green' ? ckEl('span', '', text) : ckWords(ckEl('span', 'ck-warn'), text));
   }
   row.append(ckEl('span', 'what', name), s, ckEl('span', 'num', numbers || ''));
   return row;
@@ -224,11 +234,11 @@ async function ckRunDecision() {
       const row = ckEl('div', 'ck-line');
       const s = ckEl('span', 'ck-state');
       if (d.answer === null) {
-        s.append(ckEl('span', 'dot warn'), ckEl('span', 'ck-warn', '⚠️ No answer'));
+        s.append(ckEl('span', 'dot warn'), ckEl('span', 'ck-warn', 'No answer'));
       } else if (d.as_expected) {
         s.append(ckEl('span', '', d.answer));
       } else {
-        s.append(ckEl('span', 'dot warn'), ckEl('span', 'ck-warn', '⚠️ '), ckWords(ckEl('span', 'ck-warn'), 'Unexpected answer · ' + d.answer));
+        s.append(ckEl('span', 'dot warn'), ckWords(ckEl('span', 'ck-warn'), 'Unexpected answer · ' + d.answer));
       }
       row.append(ckEl('span', 'what', d.name), s, ckEl('span', 'num', d.confidence === null ? '-' : Math.round(d.confidence * 100) + '%'), ckEl('span', 'num', ckMs(d.seconds)));
       lines.appendChild(row);

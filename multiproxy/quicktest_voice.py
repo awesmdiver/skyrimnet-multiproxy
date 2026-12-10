@@ -8,11 +8,14 @@ Three routes, all for the dashboard's own page. The page's half is in `quicktest
                                   the extra instruction that asks the AI to mark moods ("" for a voice that ignores them), and `streamWhy`: why the lines are made whole
                                   although the Voice tab says Streaming voice ("" when they stream, or Standard voice is chosen)
   GET  /quicktest/voice/voices    {voices, voicesProblem, voicesLoading: false}: the voice list, however long it takes (the same question /options started)
-  POST /quicktest/voice/hears     {"text"}: exactly what the voice engine would be given for that reply (the same two steps a game line goes through: `convert_tags` here,
-                                  then `spoken_parts` on the device whose engine speaks)
-  POST /quicktest/voice/speak     {"text", "voice"} or {"voice", "exact": {"words", "how"}}: the sound, the way the Voice tab's "How SkyrimNet talks to MultiProxy" says the
+  POST /quicktest/voice/hears     {"text", "moods"?}: exactly what the voice engine would be given for that reply (the same two steps a game line goes through: `convert_tags` here,
+                                  then `spoken_parts` on the device whose engine speaks). `moods` ({mood key: words}, 2026-12-05): this test's own mood words over the saved
+                                  ones, never saved (Quick Test's "How these moods sound"; Use in the game saves them through /config/voice/mood-words)
+  POST /quicktest/voice/speak     {"text", "voice"} or {"voice", "exact": {"words", "how"}}, with "who" and "strength" (2026-12-05): the speaker's emotion strength as the game
+                                  would use it (`strength_for(who)`), or this test's own number (1 to 10, never saved). The sound, the way the Voice tab's Standard | Streaming switch says the
                                   game gets it. Standard voice: whole, JSON with a WAV (SkyrimNet's OpenAI-Compatible engine). Streaming voice, where the streaming voice
-                                  door could do it now: one JSON object per line (`audio`, then `done` or `error`), as SkyrimNet's Inworld engine gets it
+                                  door could do it now: one JSON object per line (`audio`, then `done` or `error`), as SkyrimNet's Inworld engine gets it,
+                                  the first sound held back by the same start cushion (`voice_inworld.StartCushion`, 2026-12-07)
   POST /quicktest/voice/pieces    {"texts"}: each text as the short lines it is spoken in (`reply_pieces`). The page asks /speak once per piece, the next while the one before
                                   plays, the way the game sends one line at a time (2026-12-02): the first words come fast and a long reply never meets the time limit.
 
@@ -23,9 +26,11 @@ here starts, changes or chooses a voice: the page's Start voice button calls the
 import asyncio
 import clips_cache
 import base64
+import contextlib
 import json
 import re
 import time
+from contextlib import asynccontextmanager
 from typing import Callable
 
 from fastapi import FastAPI, Request
@@ -33,9 +38,9 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 import voice_inworld_cloud
 from voice_clips import voice_key
-from voice_engine import DIRECTIONS, STREAMING_VOICES, VOICE_MODELS, EngineBusy, VoiceEngineError
-from voice_inworld import engine_pieces
-from voice_service import ALLOWED_TAGS, STALE, convert_tags, has_words, quiet_wav, voice_uses_tags
+from voice_engine import BRACKET_WORDS, DIRECTIONS, LINE_MOODS, STREAMING_VOICES, VOICE_MODELS, EngineBusy, VoiceEngineError, clean_mood_words, clean_strength
+from voice_inworld import StartCushion, engine_pieces
+from voice_service import ALLOWED_TAGS, STALE, TAG_SHAPED, convert_for, nothing_to_say, quiet_wav
 from voice_wiring import TEST_FAILED, plain_test_failure
 
 TEXT_MAX = 8000
@@ -71,13 +76,13 @@ _GROUPS = (("emotion", "Emotions"), ("style", "Styles"), ("prosody", "Prosody"),
 def mood_prompt(model_key: str, tags) -> str:
     """The instruction for the voice program `model_key`, using only the tags in `tags` ("category-name") that program can act on. "" when it ignores moods."""
     vm = VOICE_MODELS.get(model_key or "")
-    if vm is None or not (vm.uses_tags or vm.directions):
+    if vm is None or not (vm.uses_tags or vm.directions or vm.brackets):
         return ""
     usable = []
     for tag in tags:
         cat, _, name = str(tag).strip().lower().partition("-")
         key = f"{cat}:{name}"
-        if key in ALLOWED_TAGS and (vm.uses_tags or key in DIRECTIONS):          # (the conversion passes it, and this program does something with it)
+        if key in ALLOWED_TAGS and (vm.uses_tags or key in DIRECTIONS or (vm.brackets and key in BRACKET_WORDS)):          # (the conversion passes it, and this program does something with it)
             usable.append((cat, name))
     if not usable:
         return ""
@@ -107,7 +112,7 @@ PIECE_MAX = 280         # a longer one is cut at a comma or a dash, else at a sp
 _SENTENCE_END = re.compile(r"(?<=[.!?…])[\"'”’)\]*_]*[ \t]+|[ \t]*\n+[ \t]*")
 _CLAUSE_END = re.compile(r"(?<=[,;:—–])[ \t]+")
 _WORD = re.compile(r"\w")
-_TAGS_ONLY = re.compile(r"<\|[^|>]*\|>|\[\s*(?:emotion|prosody|style|sfx)\s*-\s*[a-z_]+\s*\]", re.I)
+_TAGS_ONLY = re.compile(r"<\|[^|>]*\|>|\[\s*(?:emotion|prosody|style|sfx)\s*-\s*[a-z_]+\s*\]|(?-i:" + TAG_SHAPED.pattern + ")", re.I)          # (a garbled tag is no words either)
 
 
 def _cut_long(piece: str) -> list:
@@ -147,6 +152,67 @@ def reply_pieces(text: str) -> list:
             out[-1] = f"{out[-1]} {pending}"          # (tags at the very end: kept, never a piece of their own)
         else:
             out.extend(_cut_long(pending))
+    return out
+
+
+# ---- "Edit by sentence (experiment)": one sentence each, with its own mood (2026-12-06) ----
+# Quick Test only; the game's own speech path never uses this. Where the tags sit: the instruction above (_PROMPT_PLACE) asks the AI for a tag "at the very start of the sentence it
+# colors", so a tag belongs to the sentence it stands in (or, glued to the end of a sentence, to the next one). A sentence with no mood tag of its own carries the one before it.
+_SENT_STOP = re.compile(r"([.!?…]+)([\"'”’)\]*_]*)([ \t]+)")
+_MOOD_TAG = re.compile(r"<\|\s*(?:emotion|style|prosody)\s*:\s*[a-z_]+\s*\|>|\[\s*(?:emotion|style|prosody)\s*-\s*[a-z_]+\s*\]", re.I)
+_ABBREVIATIONS = frozenset("mr mrs ms dr st jr sr vs mt lt capt gen col sgt prof fig e.g i.e approx dept inc ltd".split())
+_SENT_MAX = 40          # sentences kept per turn (a longer reply is cut off here; the page only offers the switch up to a dozen)
+
+
+def _sentence_ends_here(text: str, m: "re.Match") -> bool:
+    """Does the stop `m` (found in `text`) end a sentence? Not after "Mr." or an initial ("J. Smith"), and not when what follows starts in lowercase ("wait... what")."""
+    marks = m.group(1)
+    word = re.search(r"([A-Za-z][A-Za-z.]*)$", text[:m.start()])
+    if marks == "." and word:
+        w = word.group(1)
+        if w.lower().rstrip(".") in _ABBREVIATIONS or (len(w) == 1 and w.isupper() and w not in ("I", "A")):
+            return False
+    after = _TAGS_ONLY.sub("", text[m.end():]).lstrip(" \t\"'“‘([*_")
+    return not (after and after[0].islower() and marks != "?" and marks != "!")
+
+
+def sentences_of(text: str) -> list:
+    """`text` as its sentences in order, each exactly as written (tags included). A tag with no words of its own goes with the sentence after it (or, at the very end, the one before)."""
+    out: list = []
+    for line in re.split(r"[ \t]*\n+[ \t]*", str(text or "")):
+        line = line.strip()
+        start = 0
+        for m in _SENT_STOP.finditer(line):
+            if _sentence_ends_here(line, m):
+                out.append(line[start:m.end(2)].strip())
+                start = m.end()
+        if line[start:].strip():
+            out.append(line[start:].strip())
+    merged: list = []
+    pending = ""
+    for piece in out:
+        pending = f"{pending} {piece}" if pending else piece
+        if _WORD.search(_TAGS_ONLY.sub("", pending)):
+            merged.append(pending)
+            pending = ""
+    if pending:
+        if merged:
+            merged[-1] = f"{merged[-1]} {pending}"
+        else:
+            merged.append(pending)
+    return merged
+
+
+def reply_sentences(text: str) -> list:
+    """[{"text": the sentence as written, "own": it has a mood tag of its own, "send": what the voice is given for it}] for one speaker's turn. `send` is `text`, or, when the sentence has
+    no mood tag, the previous sentence's mood tags in front of it, so a sentence with no tag of its own carries the previous mood. A sound tag ([sfx-...]) never carries."""
+    out: list = []
+    carried = ""
+    for s in sentences_of(text)[:_SENT_MAX]:
+        mine = "".join(_MOOD_TAG.findall(s))
+        if mine:
+            carried = mine
+        out.append({"text": s, "own": bool(mine), "send": s if mine else carried + s})
     return out
 
 
@@ -206,11 +272,14 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
                 v = routed.remote._voice()
                 can_start = routed.remote._reachable() and bool(v.get("installed")) and bool(v.get("licenseAccepted"))
                 start = {"path": "/config/voice/pc/start", "body": {"id": routed.location}}
-        return {"st": st, "cloud": cloud_on, "ready": ready, "starting": starting, "stopped": stopped, "problem": problem, "canStart": can_start, "start": start if can_start else None}
+        held = handles.held_by_switch() if stopped and problem == NOT_RUNNING else ""          # (the hover on that line: a Settings switch holds the voice back)
+        return {"st": st, "cloud": cloud_on, "ready": ready, "starting": starting, "stopped": stopped, "problem": problem, "canStart": can_start, "start": start if can_start else None, "held": held}
 
     def can_stream(st: dict) -> bool:
         """Can sound really arrive in pieces right now? The same conditions as the streaming voice door, read without its side effects (it restarts a voice by itself)."""
-        if routed.cloud_on() or not st.get("ready") or st.get("model") not in STREAMING_VOICES or not engine.inworld_door:
+        if routed.cloud_on():
+            return bool(st.get("ready")) and bool(engine.inworld_door)
+        if not st.get("ready") or st.get("model") not in STREAMING_VOICES or not engine.inworld_door:
             return False
         if here():
             return bool(engine.streaming_entry) or bool(engine.second.active())
@@ -242,6 +311,8 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
         except Exception as e:
             return [], str(getattr(e, "message", "") or f"Can't reach {device_label()} · `{device_label()}` didn't answer.")
         out = []
+        if cloud_on:
+            await cloud.look()          # (the account's own voices count as copies)
         for row in sorted((r for r in rows if r.get("supported")), key=lambda r: (r.get("source") != "yours", r.get("voice") or "")):
             key = str(row.get("voice") or "")
             if vm is not None and vm.needs_words and not row.get("hasWords"):
@@ -293,7 +364,7 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
             rows, why = last.get(key, (None, ""))
             got = list_fields(rows, why, loading=True)          # (the switch and the Voice row show now; the page asks /voices for the list)
         device = None if s["cloud"] else ("this device" if here() else device_label())
-        return {"setUp": True, "ready": s["ready"], "starting": s["starting"], "stopped": s["stopped"], "canStart": s["canStart"], "start": s["start"], "problem": s["problem"],
+        return {"setUp": True, "ready": s["ready"], "starting": s["starting"], "stopped": s["stopped"], "canStart": s["canStart"], "start": s["start"], "problem": s["problem"], "held": s["held"],
                 "detail": str(s["st"].get("detail") or ""), "state": str(s["st"].get("state") or ""), "program": program, "device": device, **got,
                 "moodPrompt": "" if s["cloud"] else mood_prompt(model, tags_fn()), "streamWhy": stream_why(s)}
 
@@ -314,30 +385,61 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
             return {}
         return data if isinstance(data, dict) else {}
 
-    def converted_for(st: dict, text: str) -> str:
-        return convert_tags(text, sounds=voice_uses_tags(st.get("model")))[0]
+    def test_moods(raw) -> dict:
+        """The saved mood words with this test's own over them ({key: words}; an empty or built-in entry is the built-in words). Unknown moods are left out."""
+        merged = dict(getattr(engine, "mood_words", {}) or {})
+        for k, w in (raw.items() if isinstance(raw, dict) else []):
+            if k not in DIRECTIONS:
+                continue
+            w = clean_mood_words(w)
+            if not w or w == DIRECTIONS[k]:
+                merged.pop(k, None)
+            else:
+                merged[k] = w
+        return merged
+
+    def test_strength(data: dict):
+        """The emotion strength for a test line: this test's own number when one was sent, else the speaker's as the game would use it, else None (Everyone's)."""
+        if data.get("strength") is not None:
+            return clean_strength(data.get("strength"))
+        who = str(data.get("who") or "").strip()
+        try:
+            return engine.strength_for(who) if who else None
+        except Exception:
+            return None
+
+    def converted_for(st: dict, text: str) -> tuple:
+        """(the line as a game line is converted for this voice, the tags removed)."""
+        return convert_for(st.get("model"), text)
 
     @app.post("/quicktest/voice/hears")
     async def quicktest_voice_hears(request: Request):
         """{ok, words, how, takesHow, moods} or {ok: false, why}."""
-        text = str((await body_of(request)).get("text") or "")
+        data = await body_of(request)
+        text = str(data.get("text") or "")
+        edits = data.get("moods") if isinstance(data.get("moods"), dict) else None
         if len(text) > TEXT_MAX:
             return {"ok": False, "why": TOO_LONG}
         st = routed.status()
         model = model_of(st)
         vm = VOICE_MODELS.get(model)
-        converted = converted_for(st, text)
-        moods = moods_in(converted) if not routed.cloud_on() and vm is not None and (vm.uses_tags or vm.directions) else []
+        converted, dropped = converted_for(st, text)
+        moods = moods_in(converted) if not routed.cloud_on() and vm is not None and (vm.uses_tags or vm.directions or vm.brackets) else []
         if routed.cloud_on():
-            return {"ok": True, "words": converted, "how": "", "takesHow": False, "moods": moods}
-        if not voice_uses_tags(model) and not has_words(converted):          # (the same rule as a game line: nothing but sounds is answered with silence)
+            return {"ok": True, "words": cloud.hears(converted), "how": "", "takesHow": False, "moods": moods}
+        if nothing_to_say(model, converted, dropped):          # (the same rule as a game line: nothing but sounds is answered with silence)
             return {"ok": True, "words": "", "how": "", "takesHow": bool(vm and vm.directions), "moods": moods}
         try:
             if here():
-                words, how = engine.spoken_parts(converted)
+                token = LINE_MOODS.set(test_moods(edits)) if edits is not None else None          # (this test's own mood words, for this answer only)
+                try:
+                    words, how = engine.spoken_parts(converted)
+                finally:
+                    if token is not None:
+                        LINE_MOODS.reset(token)
                 takes = bool(engine.vmodel.directions)
             else:
-                got = await routed.remote.hears(converted)          # (that device's engine says it: its voice may differ from this device's)
+                got = await routed.remote.hears(converted, test_moods(edits) if edits is not None else None)          # (that device's engine says it: its voice may differ from this device's)
                 words, how, takes = str(got.get("words") or ""), str(got.get("how") or ""), bool(got.get("takesHow"))
         except VoiceEngineError as e:
             return {"ok": False, "why": e.message}
@@ -345,10 +447,22 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
 
     @app.post("/quicktest/voice/pieces")
     async def quicktest_voice_pieces(request: Request):
-        """{"texts": [...]} (a speaker's turn each, or the whole reply) -> {"pieces": [[...], ...]}: the short lines each is spoken in (`reply_pieces`)."""
+        """{"texts": [...]} (a speaker's turn each, or the whole reply) -> {"pieces": [[...], ...]}: the short lines each is spoken in (`reply_pieces`).
+        `exact`: the texts are the words of "Speak changes"."""
+        data = await body_of(request)
+        texts = data.get("texts")
+        texts = [str(t or "")[:TEXT_MAX] for t in texts] if isinstance(texts, list) else []
+        if data.get("exact") and routed.cloud_on():          # (Inworld: each piece is its own request, so each needs the instruction)
+            return {"pieces": [voice_inworld_cloud.exact_pieces(t, reply_pieces) for t in texts[:50]]}
+        return {"pieces": [reply_pieces(t) for t in texts[:50]]}
+
+    @app.post("/quicktest/voice/sentences")
+    async def quicktest_voice_sentences(request: Request):
+        """{"texts": [...]} (a speaker's turn each, or the whole reply) -> {"turns": [[{text, own, send}, ...], ...]}: each turn as its sentences (`reply_sentences`). Only for the
+        "Edit by sentence (experiment)" switch; nothing is spoken or saved here."""
         texts = (await body_of(request)).get("texts")
         texts = [str(t or "")[:TEXT_MAX] for t in texts] if isinstance(texts, list) else []
-        return {"pieces": [reply_pieces(t) for t in texts[:50]]}
+        return {"turns": [reply_sentences(t) for t in texts[:50]]}
 
     def refuse(message: str, status: int = 409, stopped: bool = False) -> JSONResponse:
         return JSONResponse({"detail": message, "stopped": stopped}, status_code=status)
@@ -376,10 +490,10 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
             if await gone(request):
                 return False
 
-    async def whole(request: Request, text: str, voice, exact):
+    async def whole(request: Request, text: str, voice, exact, strength=None):
         async def make():
             async with service.quick_turn():
-                return await service.quick_line(text, voice, exact)
+                return await service.quick_line(text, voice, exact, guidance_scale=strength)
         task = asyncio.ensure_future(make())
         try:
             if not await unless_hung_up(request, task):
@@ -397,11 +511,23 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
         stripped = spoken != text
         return {"wav": base64.b64encode(wav).decode("ascii"), "stripped": stripped, "words": spoken if stripped else "", "cut": cut}
 
-    async def streamed(request: Request, text: str, voice, exact):
+    async def streamed(request: Request, text: str, voice, exact, strength=None):
         """Pieces as they are made. None: the engine would not stream this line (nothing was heard yet), so it is asked for whole."""
         q: asyncio.Queue = asyncio.Queue()
+        in_cloud = routed.cloud_on()
         runner = engine if here() else routed.remote
-        extra = {**({"exact": exact} if exact is not None else {}), **({} if here() else {"test": True})}
+        extra = {**({"exact": exact} if exact is not None else {}), **({} if here() else {"test": True}), **({"guidance_scale": strength} if strength is not None else {})}
+
+        @asynccontextmanager
+        async def sound():
+            """The line's (PCM, rate) pieces, or None when this engine would not stream it."""
+            if in_cloud:
+                async with contextlib.aclosing(routed.cloud.stream(text, voice=voice, exact=exact, test=True, timeout=STREAM_TIMEOUT_SECONDS)) as pieces:
+                    yield pieces
+                return
+            async with runner.open_speech(text, None, voice=voice, busy_timeout_ms=int(service.stale_after * 1000), timeout=STREAM_TIMEOUT_SECONDS, stream=True, **extra) as r:
+                kind = r.headers.get("Content-Type") or ""
+                yield engine_pieces(r) if r.headers.get("X-Sample-Rate") or "event-stream" in kind else None
 
         took = {"start": 0.0, "first": None, "speech": 0.0}
 
@@ -414,39 +540,51 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
             else:
                 service.log_line("Quick Test", voice, None, total, "", took["speech"], mode="Streaming", first_sound=took["first"], outcome=outcome)
 
+        held: list = []                      # sound made but held back by the start cushion, so a late next piece leaves no gap (the game's own rule)
+
+        def let_go() -> None:
+            """Hand the page everything held so far. The first time is when the line can first be heard."""
+            if held and took["first"] is None:
+                took["first"] = time.time() - took["start"]
+            for item in held:
+                q.put_nowait(("audio", item))
+            held.clear()
+
         async def make():
             sent = False
+            cushion = StartCushion(len(text))
             try:
                 async with service.quick_turn():
                     took["start"] = time.time()                 # (from its turn, as the whole Quick Test line is timed)
                     try:
-                        async with runner.open_speech(text, None, voice=voice, busy_timeout_ms=int(service.stale_after * 1000), timeout=STREAM_TIMEOUT_SECONDS,
-                                                      stream=True, **extra) as r:
-                            kind = r.headers.get("Content-Type") or ""
-                            if not r.headers.get("X-Sample-Rate") and "event-stream" not in kind:
+                        async with sound() as pieces:
+                            if pieces is None:
                                 q.put_nowait(("fallback", None))
                                 return
                             odd = b""
-                            async for pcm, rate in engine_pieces(r):
+                            async for pcm, rate in pieces:
                                 pcm = odd + pcm
                                 odd, pcm = pcm[len(pcm) // 2 * 2:], pcm[: len(pcm) // 2 * 2]
                                 if pcm:
-                                    if not sent:
-                                        took["first"] = time.time() - took["start"]
                                     sent = True
-                                    took["speech"] += len(pcm) / 2 / max(1, int(rate or 1))
-                                    q.put_nowait(("audio", (pcm, rate)))
+                                    dur = len(pcm) / 2 / max(1, int(rate or 1))
+                                    took["speech"] += dur
+                                    held.append((pcm, rate))
+                                    if cushion.arrived(time.time(), dur):
+                                        let_go()
+                        let_go()                                    # (a line that ended inside the cushion: all of it now)
                         if sent:
                             log()
                         q.put_nowait(("done", None) if sent else ("fallback", None))
                     except VoiceEngineError as e:
+                        let_go()                                    # (failed inside the cushion: what was made is still heard)
                         if isinstance(e, EngineBusy):
                             log(e.message or "the voice was busy")
                             q.put_nowait(("error", e))
                         else:
                             if sent:
                                 log(f"stopped after {took['speech']:.1f} s of speech: {e.message or 'the line could not be finished'}")
-                            q.put_nowait(("error", e) if sent else ("fallback", None))
+                            q.put_nowait(("error", e) if sent or in_cloud else ("fallback", None))          # (a paid line is never asked of Inworld twice)
             except VoiceEngineError as e:                       # (no turn: the game kept the voice busy)
                 q.put_nowait(("error", e))
             except asyncio.CancelledError:
@@ -455,6 +593,7 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
                 raise
             except Exception as e:
                 service.log(f"Quick Test voice line failed: {e.__class__.__name__}")
+                let_go()
                 q.put_nowait(("error", VoiceEngineError(502, "")))
 
         task = asyncio.ensure_future(make())
@@ -519,12 +658,13 @@ def setup(app: FastAPI, handles, tags_fn: Callable[[], list]) -> None:
         if problem:
             return refuse(problem)
         if exact is None:
-            converted = converted_for(st, text)
-            if not s["cloud"] and not voice_uses_tags(st.get("model")) and not has_words(converted):
+            converted, dropped = converted_for(st, text)
+            if nothing_to_say(st.get("model"), converted, dropped):
                 return {"wav": base64.b64encode(quiet_wav()).decode("ascii"), "stripped": False, "words": "", "cut": False}
             text = converted
+        strength = None if s["cloud"] else test_strength(data)          # (Breeze's emotion strength: the speaker's, or this test's own number)
         if can_stream(st):
-            answer = await streamed(request, text, voice, exact)
+            answer = await streamed(request, text, voice, exact, strength)
             if answer is not None:
                 return answer
-        return await whole(request, text, voice, exact)
+        return await whole(request, text, voice, exact, strength)

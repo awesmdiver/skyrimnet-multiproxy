@@ -125,6 +125,15 @@ class Check:
     run: Callable[[Context], Any]       # returns a list of findings; may be async
 
 
+# The hover on the Check everything button (overview_ui.py): a heading, then one bullet each. It names what REGISTRY looks for: a new check is added to these words too.
+HOVER = (
+    "Checks for:",
+    "Skyrim mod, preset, and voice setup",        # status
+    "Another program using MultiProxy's ports",   # ports
+    "Unreachable remote PCs",                     # pcs
+    "Out-of-date model engines or Claude Code",   # engine, claude
+)
+
 REGISTRY = [
     Check("status", check_status_box),
     Check("ports", check_ports),

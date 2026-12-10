@@ -160,7 +160,7 @@ CACHE_FACTS = {
 
 
 def facts_of(model_id: str, file_size: int) -> Optional[gguf_header.ModelFacts]:
-    kv = CACHE_FACTS.get(model_id)
+    kv = CACHE_FACTS.get(model_id) or CACHE_FACTS.get((lm.CATALOG_BY_ID.get(model_id) or {}).get("base") or "")      # a roleplay finetune: its base model's numbers (the same architecture, checked against the real files' headers 2026-12-05)
     if not kv:
         return None
     return gguf_header.ModelFacts("gemma4", kv["gemma4.block_count"], kv["gemma4.context_length"], file_size, dict(kv))
@@ -602,6 +602,7 @@ class SetMeUp:
         elif step.key == "chat":
             mid = plan["chat"]
             await self._watch(step, self.local.download_model(mid), "local", f"model:{mid}")
+            self.local.mark_started(mid)          # "Set me up" is a person asking for it to run: it comes up with MultiProxy, unlike a plain download
         elif step.key == "decision":
             cfg = self._load_cfg()
             cur = dict(cfg.get("decisions") or {})
