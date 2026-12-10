@@ -212,7 +212,7 @@
       "firstIn": "5.1.0-test21",
       "id": "t-2df620f27198",
       "look": "In Voice, turn on Even out voices in the Voice volume card, move the slider and press Play a test line: the voice should get louder or quieter.",
-      "status": "working",
+      "status": "resolved",
       "title": "Voice volume: even out voices, with a slider"
     },
     {
@@ -222,7 +222,7 @@
       "fixedIn": "5.1.0-test22",
       "id": "t-3c63f15c873b",
       "look": "In Voice, Fish Audio is listed beside Breeze and Higgs. Pick it, follow the steps and press Test Voice: you should hear it speak.",
-      "status": "retest",
+      "status": "confirmed",
       "title": "Fish Audio is offered as a voice"
     },
     {
@@ -232,7 +232,7 @@
       "fixedIn": "5.1.0-test22",
       "id": "t-d2ff102eb598",
       "look": "Stop a backup voice on a device: its row stays on Overview with Start. Start a chat model on another device: it shows in Models and services, even if no task uses it.",
-      "status": "retest",
+      "status": "confirmed",
       "title": "Overview keeps a stopped voice and shows running chat models"
     },
     {
@@ -286,5 +286,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-10T07:08:45Z"
+  "updatedAt": "2026-12-10T07:23:17Z"
 }
