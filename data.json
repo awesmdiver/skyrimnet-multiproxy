@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.1.0-test22",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/v5.1.0",
   "items": [
     {
       "area": "Quick Test",
@@ -237,43 +237,59 @@
     },
     {
       "area": "Voice",
-      "change": "changed",
-      "firstIn": "5.1.0-test22",
-      "id": "t-159e6cbeaec7",
-      "look": "Open the Voice tab and open Which voice?. You should see Fish Audio in the list, each voice's exact version, and a Streaming column showing Yes or a dash. Press Man and Woman on Fish Audio; you should hear it speak.",
-      "title": "Which voice? shows Fish Audio, versions, and Streaming"
-    },
-    {
-      "area": "Overview",
-      "change": "ui",
-      "firstIn": "5.1.0-test22",
-      "id": "t-6b2dbafcc8f7",
-      "look": "Start a voice model and a decision model, then open Overview. Under Models and services, their rows should show each model's name (such as Breeze or Fish Audio).",
-      "title": "Overview names running voice and decision models"
-    },
-    {
-      "area": "Overview",
-      "change": "ui",
-      "firstIn": "5.1.0-test22",
-      "id": "t-446f947af9ef",
-      "look": "Stop a voice or decision model, then open Overview. Its row should still show which model is set up.",
-      "title": "Overview keeps model names when stopped"
-    },
-    {
-      "area": "Voice",
       "change": "bug",
       "firstIn": "5.1.0-test22",
       "id": "t-1237b809472a",
       "look": "Update Courier on the other device. With speech to text running on that same device, install a different voice. It should install without stopping at \"Old voice still running\".",
       "title": "Switching voices with speech to text on"
+    },
+    {
+      "area": "Local device",
+      "change": "changed",
+      "firstIn": "5.1.0-test23",
+      "id": "t-b22759b846d8",
+      "look": "Start one local model, leave the others stopped, and restart MultiProxy. Only that model should load. If you updated from an older version, the first start should load only the models a task uses.",
+      "title": "Only started models load at startup"
+    },
+    {
+      "area": "Local device",
+      "change": "new",
+      "firstIn": "5.1.0-test23",
+      "id": "t-37b3122d61a3",
+      "look": "On Local device, press Start on a model that cannot fit beside what is already running. You should see a \"Not enough room\" pop-up, and nothing should load. If loading models would lock up the PC, all local chat models should stop and a \"Too many models loaded\" pop-up should list them.",
+      "title": "Pop-ups when models cannot fit"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.1.0-test24",
+      "id": "t-58e8439b6484",
+      "look": "Pick Fish Audio, VoxCPM2, or Qwen3-TTS (Qwen3-TTS asks to download one extra file first), then let an NPC get a new voice. It should sound right for them and only say their line.",
+      "title": "New NPC voices from Fish Audio, VoxCPM2, and Qwen3-TTS"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test24",
+      "id": "t-248b96307203",
+      "look": "Pin a few characters on the Voice tab, then play. They should show as ready before anyone else.",
+      "title": "Pinned voices get ready first"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.1.0-test24",
+      "id": "t-6fbb1e7a2333",
+      "look": "Start the game after updating. NPC voices will be learned again—NPCs should still speak, and your own voice clips should still be there.",
+      "title": "SkyrimNet voice blocklist"
     }
   ],
-  "latestBuild": "5.1.0-test22",
+  "latestBuild": "5.1.0",
   "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- **Update Courier** on other devices first (**Overview**).\n- **Fixed:** Switching voices with speech to text on.\n- **Updated screens:** **Voice**, **Overview**.\n\nReport anything broken, out of place, or showing an odd warning.",
+  "testerNote": "5.1.0 is out. Since test24 it has new wording on many screens and a few small tidy-ups. Report anything that reads wrong or looks off.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -286,5 +302,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-09T23:50:40Z"
+  "updatedAt": "2026-12-10T06:07:25Z"
 }
