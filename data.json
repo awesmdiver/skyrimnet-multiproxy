@@ -244,22 +244,6 @@
       "title": "Switching voices with speech to text on"
     },
     {
-      "area": "Local device",
-      "change": "changed",
-      "firstIn": "5.1.0-test23",
-      "id": "t-b22759b846d8",
-      "look": "Start one local model, leave the others stopped, and restart MultiProxy. Only that model should load. If you updated from an older version, the first start should load only the models a task uses.",
-      "title": "Only started models load at startup"
-    },
-    {
-      "area": "Local device",
-      "change": "new",
-      "firstIn": "5.1.0-test23",
-      "id": "t-37b3122d61a3",
-      "look": "On Local device, press Start on a model that cannot fit beside what is already running. You should see a \"Not enough room\" pop-up, and nothing should load. If loading models would lock up the PC, all local chat models should stop and a \"Too many models loaded\" pop-up should list them.",
-      "title": "Pop-ups when models cannot fit"
-    },
-    {
       "area": "Voice",
       "change": "new",
       "firstIn": "5.1.0-test24",
@@ -289,7 +273,7 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "5.1.0 is out. Report anything that reads wrong or looks off.",
+  "testerNote": "5.1.0 is out. \n\nEven though the final release is out, please continue to view any open items from the test builds are they are all in release 5.1.0.\n\nReport anything that reads wrong or looks off.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -302,5 +286,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-10T06:07:51Z"
+  "updatedAt": "2026-12-10T07:08:45Z"
 }
