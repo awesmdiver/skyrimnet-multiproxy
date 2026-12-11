@@ -74,13 +74,32 @@
     return /^[A-Za-z0-9.-]+$/.test(s) && s.length <= MAX_BUILD ? s : "";
   }
 
-  /** Is there an update? The latest build is known and the installed one is empty or different from it (the page has no build compare:
-   *  the published list only names builds, so "different from latest" counts as an update). */
+  /** "5.2.0-test7" -> { nums: [5, 2, 0], pre: "test7" }; a name that is not a version number gives null. */
+  function parseVersion(s) {
+    var m = /^v?(\d+(?:\.\d+)*)(?:-([A-Za-z0-9.-]+))?$/i.exec(s);
+    return m ? { nums: m[1].split(".").map(Number), pre: (m[2] || "").toLowerCase() } : null;
+  }
+
+  /** Above 0 when version `a` is newer than `b`. A release is newer than its own test builds; test10 is newer than test9. */
+  function compareVersions(a, b) {
+    for (var i = 0; i < Math.max(a.nums.length, b.nums.length); i++) {
+      var d = (a.nums[i] || 0) - (b.nums[i] || 0);
+      if (d) return d;
+    }
+    if (!a.pre || !b.pre) return (a.pre ? -1 : 0) + (b.pre ? 1 : 0);
+    return a.pre.localeCompare(b.pre, "en", { numeric: true });
+  }
+
+  /** Is there an update? The latest build is known and the installed one is empty or older than it. When either name is not a version
+   *  number the two cannot be ordered, so any other name counts as an update. */
   function updateAvailable(installed, latest) {
     var l = cleanBuild(latest);
     if (!l) return false;
     var i = cleanBuild(installed);
-    return !i || i !== l;
+    if (!i) return true;
+    var have = parseVersion(i);
+    var newest = parseVersion(l);
+    return have && newest ? compareVersions(newest, have) > 0 : i !== l;
   }
 
   /** Reads ?build=<version> from a query string such as "?build=5.1.0-test7". Bad value -> "". */
@@ -586,9 +605,10 @@
     }, "idea", note);
   }
 
-  function buildFeatureLink(data) {
+  /** Link that opens the feature request form with the build filled in. */
+  function buildFeatureLink(data, build) {
     if (!isValidRepo(data.repo)) return "";
-    return issueBase(data.repo) + "?" + q({ template: "feature.yml" });
+    return issueBase(data.repo) + "?" + q({ template: "feature.yml", build: cleanBuild(build) });
   }
 
   /** Short plain summary to paste in Discord. */
@@ -1399,12 +1419,15 @@
     var bug = $("bug-link");
     var feat = $("feature-link");
     var bl = buildBugLink(data, null, build, "");
-    var fl = buildFeatureLink(data);
+    var fl = buildFeatureLink(data, build);
     bug.hidden = !bl;
     feat.hidden = !fl;
     if (bl) bug.href = bl;
     if (fl) feat.href = fl;
-    inp.addEventListener("change", function () { var b2 = buildBugLink(data, null, build, ""); if (b2) bug.href = b2; });
+    inp.addEventListener("change", function () {
+      if (bl) bug.href = buildBugLink(data, null, build, "");
+      if (fl) feat.href = buildFeatureLink(data, build);
+    });
   }
 
   // The first visit: say whether you have a GitHub account, and send a join request if you do. Everything here is optional.
