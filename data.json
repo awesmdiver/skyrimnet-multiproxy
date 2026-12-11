@@ -1,279 +1,141 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/v5.1.0",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.2.0-test3",
   "items": [
     {
-      "area": "Quick Test",
-      "change": "bug",
-      "firstIn": "5.1.0-test1",
-      "fixedIn": "5.1.0-test12",
-      "id": "t-0f0445736c01",
-      "look": "Shut a local model down: it leaves Quick Test's list.",
-      "status": "confirmed",
-      "title": "Quick Test drops a local model that was shut down"
-    },
-    {
-      "area": "Providers",
-      "change": "ui",
-      "firstIn": "5.1.0-test12",
-      "fixedIn": "5.1.0-test15",
-      "id": "t-b4cbe273d02e",
-      "look": "Open Providers: they sit under Dialogue, Voice and Decisions. Press Not set up to see only the ones you haven’t set up.",
-      "status": "confirmed",
-      "title": "Providers are sorted by what they do"
-    },
-    {
-      "area": "Overview and devices",
-      "change": "changed",
-      "firstIn": "5.1.0-test16",
-      "fixedIn": "5.1.0-test16",
-      "id": "t-48adbc612323",
-      "look": "On Overview, stop the decision model on a device. Its Running here icon should turn amber and its count should go down. Hover the icon to see why, then press Start.",
-      "status": "confirmed",
-      "title": "Device warnings in the Running here pop-over"
-    },
-    {
-      "area": "Voice",
+      "area": "Configuration",
       "change": "new",
-      "firstIn": "5.1.0-test17",
-      "id": "t-e9fac1539f19",
-      "look": "Install the updated MultiProxy mod. With Automatic voices busy, type a line, talk with open mic, or start a fight. New voices should wait, then carry on once things are quiet.",
-      "title": "Background voice work waits while you play (Skyrim 1.6 only, not 1.7)"
+      "firstIn": "5.2.0-test1",
+      "id": "t-94c386a1efdf",
+      "look": "Open **Configuration**, pick a device, change an engine setting, save, and reload. Your change should stick. On this PC with a voice set up, change **Threads**; the voice should restart and keep speaking.",
+      "title": "Engine settings on Configuration"
     },
     {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.1.0-test18",
-      "id": "t-abe53986e5bf",
-      "look": "For other devices, press Update Courier in Overview first. Then on Voice, open a device with a voice already installed, press + Add your own model, and pick a matching .gguf file (for example, a Breeze file for Breeze). It should appear under How it should sound and speak once you choose it.",
-      "status": "resolved",
-      "title": "Add your own voice model"
-    },
-    {
-      "area": "All pages",
-      "change": "bug",
-      "firstIn": "5.1.0-test18",
-      "id": "t-e3354311908a",
-      "look": "Close a few \"How do I set this up?\" or \"Advanced\" sections, then restart MultiProxy. They should still be closed.",
-      "title": "Sections stay closed after restart"
-    },
-    {
-      "area": "Voice",
-      "change": "bug",
-      "firstIn": "5.1.0-test18",
-      "id": "t-3b4326742d6d",
-      "look": "With Inworld as your voice backup, shut down your main voice and talk to several NPCs. Every line should speak, in a stock voice if Inworld cannot copy theirs.",
-      "title": "Inworld always speaks"
-    },
-    {
-      "area": "Providers",
+      "area": "Configuration",
       "change": "changed",
-      "firstIn": "5.1.0-test18",
-      "id": "t-97ab50de3b03",
-      "look": "On Providers, press the same provider under Dialogue, then Voice, then Decisions. Only that button should light up, showing only the models for that job, grouped by maker.",
-      "title": "Providers shows only what you pick"
-    },
-    {
-      "area": "Overview",
-      "change": "bug",
-      "firstIn": "5.1.0-test18",
-      "fixedIn": "5.1.0-test21",
-      "id": "t-34af9c813ed7",
-      "look": "With a voice running on two devices, open Overview. Each device should count it and have its own Voice row with Shut down.",
-      "status": "retest",
-      "title": "Overview shows every running voice"
-    },
-    {
-      "area": "Voice",
-      "change": "bug",
-      "firstIn": "5.1.0-test18",
-      "id": "t-4118b0eb2ac6",
-      "look": "With a voice on two devices (press Start on the second device if you just set it up), press Make primary on the second one. Once it is ready, the first should stop, unless it is a backup or makes your NPC voices.",
-      "title": "Moving the voice stops it on the old device"
+      "firstIn": "5.2.0-test1",
+      "id": "t-f923529937a4",
+      "look": "Open **Configuration** and press **Manage engine** under **Model engine**. You should see the engine's status and buttons, and **Local device** should no longer have an engine box.",
+      "title": "Model engine moved to Configuration"
     },
     {
       "area": "Models",
-      "change": "bug",
-      "firstIn": "5.1.0-test18",
-      "fixedIn": "5.1.0-test19",
-      "id": "t-4ae1d36229b4",
-      "look": "With a voice on a second device, open Models and pick that device. The voice should be listed with Used by Voice and Shut down.",
-      "status": "retest",
-      "title": "Models shows a device's voice"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.1.0-test19",
-      "id": "t-b2868a9913d2",
-      "look": "On Voice, press + Add your own model, pick a speech model not on the list, then press Add and test. You hear a test line, and your voice only changes if you press Use this voice.",
-      "title": "Run a voice model not on the list"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.1.0-test19",
-      "id": "t-0b895e1b8fed",
-      "look": "Use Breeze, turn on custom voice tags in SkyrimNet 1.4.2, and play. Tags aren't read aloud, and a line tagged whispering sounds that way.",
-      "title": "Custom voice tags on Breeze"
-    },
-    {
-      "area": "Voice",
-      "change": "bug",
-      "firstIn": "5.1.0-test19",
-      "id": "t-7461dc21b1ad",
-      "look": "Use Inworld and play a scene with strong moods. Lines sound the part, with no tags or codes read aloud.",
-      "title": "Moods on Inworld"
-    },
-    {
-      "area": "Voice",
       "change": "changed",
-      "firstIn": "5.1.0-test19",
-      "id": "t-0862477d25c2",
-      "look": "Use Inworld and play lines where someone sighs, laughs, or pauses. You hear them, with no tags or sound words read aloud.",
-      "title": "Sighs, laughs, and pauses on Inworld"
+      "firstIn": "5.2.0-test1",
+      "id": "t-14e745036f34",
+      "look": "Open **Models** and hover **Fit** and **Installed on** to see each device. Download a model, pick a device, and press **+ Install a model**. It should appear under **Installed models**.",
+      "title": "Picking and installing a model on Models"
     },
     {
-      "area": "NPC voices",
-      "change": "bug",
-      "firstIn": "5.1.0-test19",
-      "id": "t-50ee79ab3d3f",
-      "look": "With the game closed, search for an NPC, then start the game and leave the page alone. The warning clears and your search fills in.",
-      "title": "SkyrimNet warning clears on its own"
-    },
-    {
-      "area": "NPC voices",
-      "change": "bug",
-      "firstIn": "5.1.0-test19",
-      "id": "t-122cac96d6f1",
-      "look": "Open Make a voice, generate takes, then click outside the pop-up. It stays open.",
-      "title": "Make a voice stays open on outside clicks"
-    },
-    {
-      "area": "NPC voices",
-      "change": "bug",
-      "firstIn": "5.1.0-test19",
-      "id": "t-1acc866374b4",
-      "look": "Press Write from bio on an NPC with no profile, create their profile in SkyrimNet, then press it again. It fills in.",
-      "title": "Write from bio finds a new profile"
-    },
-    {
-      "area": "NPC voices",
-      "change": "bug",
-      "firstIn": "5.1.0-test19",
-      "id": "t-5d86348ac216",
-      "look": "Press Write from bio on an NPC with a long profile. The description ends on a complete sentence.",
-      "title": "Voice descriptions end on a full sentence"
-    },
-    {
-      "area": "NPC voices",
-      "change": "new",
-      "firstIn": "5.1.0-test19",
-      "id": "t-dee8e7ae817c",
-      "look": "Open Make a voice for an NPC and press Draft with AI, then Rewrite line. You get a voice description and sample line that fit the character; Undo restores any text you typed. Without a Dialogue model set up, both buttons are greyed out while Write from bio still works.",
-      "title": "Draft with AI and Rewrite line"
-    },
-    {
-      "area": "Voices",
-      "change": "new",
-      "firstIn": "5.1.0-test20",
-      "id": "t-67b92a7cea9f",
-      "look": "In Voice, set Automatic voices to Later and meet some NPCs. They should list as Not made yet. Close Skyrim and press Make voices or Retry failed (each shows a count). Voices made should show Added when you play.",
-      "title": "Make NPC voices later, or retry all failed"
-    },
-    {
-      "area": "NPC voices",
+      "area": "Local device",
       "change": "changed",
-      "firstIn": "5.1.0-test20",
-      "id": "t-db9de710fa20",
-      "look": "Close Skyrim, press ↻ on a Failed voice, then start Skyrim. The new voice should be added by itself.",
-      "title": "Retry a failed voice with Skyrim closed"
+      "firstIn": "5.2.0-test1",
+      "id": "t-a11244ea6e25",
+      "look": "Open **Local device**. Your models should appear under **Installed models** with **Start** or **Shut down** and **Remove**. Fold the list and reload; it should stay folded.",
+      "title": "Installed models list on Local device"
     },
     {
-      "area": "NPC voices",
-      "change": "bug",
-      "firstIn": "5.1.0-test20",
-      "id": "t-9c1a29efeb3c",
-      "look": "With Automatic voices set to On, talk to someone new and wait quietly. Their voice should be made without a long delay.",
-      "title": "New NPC gets a voice sooner"
+      "area": "Other devices",
+      "change": "changed",
+      "firstIn": "5.2.0-test1",
+      "id": "t-dbc7315944a6",
+      "look": "With another device paired, open **Other devices** and select it at the top. You should see that device's models, with **+ Add device** last.",
+      "title": "One device at a time on Other devices"
     },
     {
-      "area": "Providers",
-      "change": "bug",
-      "firstIn": "5.1.0-test20",
-      "fixedIn": "5.1.0-test20",
-      "id": "t-f4e5ef1046e6",
-      "look": "Use Antigravity as your Dialogue model and play. No black window should flash when it answers.",
-      "status": "retest",
-      "title": "No flashing window with Antigravity"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.1.0-test21",
-      "id": "t-2df620f27198",
-      "look": "In Voice, turn on Even out voices in the Voice volume card, move the slider and press Play a test line: the voice should get louder or quieter.",
-      "status": "resolved",
-      "title": "Voice volume: even out voices, with a slider"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.1.0-test21",
-      "fixedIn": "5.1.0-test22",
-      "id": "t-3c63f15c873b",
-      "look": "In Voice, Fish Audio is listed beside Breeze and Higgs. Pick it, follow the steps and press Test Voice: you should hear it speak.",
-      "status": "confirmed",
-      "title": "Fish Audio is offered as a voice"
+      "area": "Quick Switch",
+      "change": "changed",
+      "firstIn": "5.2.0-test1",
+      "id": "t-169ac32907d1",
+      "look": "With another device paired, open **Quick Switch** and pick a model for **When a device doesn't answer** under **Fallback**. Turn the other device off and talk to an NPC; the backup should answer. A task with its own backups in **Routing** uses those instead.",
+      "title": "Backup when a device doesn't answer on Quick Switch"
     },
     {
       "area": "Overview",
-      "change": "bug",
-      "firstIn": "5.1.0-test21",
-      "fixedIn": "5.1.0-test22",
-      "id": "t-d2ff102eb598",
-      "look": "Stop a backup voice on a device: its row stays on Overview with Start. Start a chat model on another device: it shows in Models and services, even if no task uses it.",
-      "status": "confirmed",
-      "title": "Overview keeps a stopped voice and shows running chat models"
-    },
-    {
-      "area": "Voice",
-      "change": "bug",
-      "firstIn": "5.1.0-test22",
-      "id": "t-1237b809472a",
-      "look": "Update Courier on the other device. With speech to text running on that same device, install a different voice. It should install without stopping at \"Old voice still running\".",
-      "title": "Switching voices with speech to text on"
-    },
-    {
-      "area": "Voice",
       "change": "new",
-      "firstIn": "5.1.0-test24",
-      "id": "t-58e8439b6484",
-      "look": "Pick Fish Audio, VoxCPM2, or Qwen3-TTS (Qwen3-TTS asks to download one extra file first), then let an NPC get a new voice. It should sound right for them and only say their line.",
-      "title": "New NPC voices from Fish Audio, VoxCPM2, and Qwen3-TTS"
+      "firstIn": "5.2.0-test1",
+      "id": "t-be3b00f75f75",
+      "look": "Turn on speech to text and talk to an NPC. **Overview** should show a **Speech to text** row, and **Speeds** should count your requests and words.",
+      "title": "Speech to text on Overview and Speeds"
     },
     {
-      "area": "Voice",
+      "area": "Quick Test",
       "change": "changed",
-      "firstIn": "5.1.0-test24",
-      "id": "t-248b96307203",
-      "look": "Pin a few characters on the Voice tab, then play. They should show as ready before anyone else.",
-      "title": "Pinned voices get ready first"
+      "firstIn": "5.2.0-test1",
+      "id": "t-fa175b268f5a",
+      "look": "On **Quick Test**, drag the **Background** box taller. The reply side should grow with it.",
+      "title": "Quick Test: reply grows with Background"
     },
     {
-      "area": "Voice",
+      "area": "Quick Test",
       "change": "changed",
-      "firstIn": "5.1.0-test24",
-      "id": "t-6fbb1e7a2333",
-      "look": "Start the game after updating. NPC voices will be learned again—NPCs should still speak, and your own voice clips should still be there.",
-      "title": "SkyrimNet voice blocklist"
+      "firstIn": "5.2.0-test1",
+      "id": "t-c71120d50414",
+      "look": "On **Quick Test**, turn on **Edit by sentence** and scroll the sentences. **Speak changes** and its buttons should stay in view.",
+      "title": "Quick Test: edit buttons stay in view"
+    },
+    {
+      "area": "Local device",
+      "change": "ui",
+      "firstIn": "5.2.0-test2",
+      "id": "t-9b7ed075f94f",
+      "look": "On a PC with no model engine, open **Local device** and press **Open Configuration**. Engine set-up opens.",
+      "title": "Missing model engine link"
+    },
+    {
+      "area": "Quick Switch",
+      "change": "changed",
+      "firstIn": "5.2.0-test2",
+      "id": "t-ccbfd7741787",
+      "look": "Add a mod with new tasks and open **Quick Switch**. Only the new tasks appear on the card and every screen after it.",
+      "title": "New SkyrimNet tasks shown on their own"
+    },
+    {
+      "area": "Quick Switch",
+      "change": "changed",
+      "firstIn": "5.2.0-test2",
+      "id": "t-c9622bea73c6",
+      "look": "For a task with two MultiProxy entries, use **Combine →**, then save and import the preset. One entry remains for that task.",
+      "title": "Combining a task's duplicate entries"
+    },
+    {
+      "area": "Other devices",
+      "change": "changed",
+      "firstIn": "5.2.0-test2",
+      "id": "t-7dbc623d16ef",
+      "look": "Open **Other devices** and select a paired device. Three cards appear in order: the device, **Graphics memory**, and **Programs and services** (with each program's status and buttons).",
+      "title": "Paired device layout in three cards"
+    },
+    {
+      "area": "Configuration",
+      "change": "changed",
+      "firstIn": "5.2.0-test3",
+      "id": "t-60e6766058af",
+      "look": "Open **Configuration** and pick a paired device—**Model engine** shows its status like this PC, with **Manage engine** folded.",
+      "title": "Every device looks the same"
+    },
+    {
+      "area": "Configuration",
+      "change": "changed",
+      "firstIn": "5.2.0-test3",
+      "id": "t-5ecca64a6dc3",
+      "look": "In **Configuration**, pick a device with no saved settings—**Suggested for this device** is outlined, and its models start with those amounts.",
+      "title": "New devices start on suggested settings"
+    },
+    {
+      "area": "Configuration",
+      "change": "changed",
+      "firstIn": "5.2.0-test3",
+      "id": "t-35a79d3bf0b1",
+      "look": "Pick **Suggested for this device** on two devices with different graphics cards—the bigger card gets more conversation memory, and a paired device you've chatted with sizes to its biggest request.",
+      "title": "Memory scales with graphics card size"
     }
   ],
-  "latestBuild": "5.1.0",
+  "latestBuild": "5.2.0-test3",
   "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "5.1.0 is out. \n\nEven though the final release is out, please continue to view any open items from the test builds are they are all in release 5.1.0.\n\nReport anything that reads wrong or looks off.",
+  "testerNote": "- Keep your 5.1.0 Skyrim mod as is.\n- **Threads** can't be changed for other devices.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -286,5 +148,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-10T07:23:17Z"
+  "updatedAt": "2026-12-11T19:33:20Z"
 }
