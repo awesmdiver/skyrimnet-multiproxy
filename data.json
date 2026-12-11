@@ -135,7 +135,7 @@
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- Keep your 5.1.0 Skyrim mod as is.\n- **Threads** can't be changed for other devices.",
+  "testerNote": "v5.2.0 is basically a UI re-organization to clean up some of the very long pages and to consolidate global functionality together in one spot.\n\nPlease provide input on the redesign as needed.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -148,5 +148,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-11T19:33:20Z"
+  "updatedAt": "2026-12-11T19:35:13Z"
 }
