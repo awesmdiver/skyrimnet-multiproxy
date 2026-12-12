@@ -230,7 +230,7 @@
       "change": "new",
       "firstIn": "5.2.0-test6",
       "id": "t-57d55816b857",
-      "look": "Open **Quick Switch** and pick a model in the **Speech to text** row. The **Voice** tab should show the same choice. **Undo** should put the old one back.",
+      "look": "Open **Quick Switch** and pick a model in the **Speech to text** row. The **Voice** tab should show the same choice, and **Undo** should put the old one back.",
       "title": "Speech to text in Quick Switch"
     },
     {
@@ -246,8 +246,8 @@
       "change": "ui",
       "firstIn": "5.2.0-test6",
       "id": "t-91911411723c",
-      "look": "On **Quick Test**, get a spoken reply. **What the voice hears** should show under it. Press the button on an older reply: the card should switch to that reply.",
-      "title": "What the voice hears has its own card"
+      "look": "On **Quick Test**, get a spoken reply and check that **What the voice hears** shows under it. Press the button on an older reply, and the card should switch to that reply.",
+      "title": "What the voice hears card on Quick Test"
     },
     {
       "area": "Quick Test",
@@ -263,7 +263,7 @@
       "firstIn": "5.2.0-test6",
       "id": "t-3bf68522b134",
       "look": "With Fish Audio and streaming on, play a line on **Quick Test**. It should sound at normal speed, not slow.",
-      "title": "Fish Audio plays at the right speed"
+      "title": "Fish Audio plays at normal speed"
     },
     {
       "area": "Other devices",
@@ -292,5 +292,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-12T20:15:45Z"
+  "updatedAt": "2026-12-12T20:19:04Z"
 }
