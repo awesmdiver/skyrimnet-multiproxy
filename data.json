@@ -26,52 +26,12 @@
       "title": "Picking and installing a model on Models"
     },
     {
-      "area": "Local device",
-      "change": "changed",
-      "firstIn": "5.2.0-test1",
-      "id": "t-a11244ea6e25",
-      "look": "Open **Local device**. Your models should appear under **Installed models** with **Start** or **Shut down** and **Remove**. Fold the list and reload; it should stay folded.",
-      "title": "Installed models list on Local device"
-    },
-    {
-      "area": "Other devices",
-      "change": "changed",
-      "firstIn": "5.2.0-test1",
-      "id": "t-dbc7315944a6",
-      "look": "With another device paired, open **Other devices** and select it at the top. You should see that device's models, with **+ Add device** last.",
-      "title": "One device at a time on Other devices"
-    },
-    {
       "area": "Quick Switch",
       "change": "changed",
       "firstIn": "5.2.0-test1",
       "id": "t-169ac32907d1",
       "look": "With another device paired, open **Quick Switch** and pick a model for **When a device doesn't answer** under **Fallback**. Turn the other device off and talk to an NPC; the backup should answer. A task with its own backups in **Routing** uses those instead.",
       "title": "Backup when a device doesn't answer on Quick Switch"
-    },
-    {
-      "area": "Overview",
-      "change": "new",
-      "firstIn": "5.2.0-test1",
-      "id": "t-be3b00f75f75",
-      "look": "Turn on speech to text and talk to an NPC. **Overview** should show a **Speech to text** row, and **Speeds** should count your requests and words.",
-      "title": "Speech to text on Overview and Speeds"
-    },
-    {
-      "area": "Quick Test",
-      "change": "changed",
-      "firstIn": "5.2.0-test1",
-      "id": "t-fa175b268f5a",
-      "look": "On **Quick Test**, drag the **Background** box taller. The reply side should grow with it.",
-      "title": "Quick Test: reply grows with Background"
-    },
-    {
-      "area": "Quick Test",
-      "change": "changed",
-      "firstIn": "5.2.0-test1",
-      "id": "t-c71120d50414",
-      "look": "On **Quick Test**, turn on **Edit by sentence** and scroll the sentences. **Speak changes** and its buttons should stay in view.",
-      "title": "Quick Test: edit buttons stay in view"
     },
     {
       "area": "Local device",
@@ -96,14 +56,6 @@
       "id": "t-c9622bea73c6",
       "look": "For a task with two MultiProxy entries, use **Combine →**, then save and import the preset. One entry remains for that task.",
       "title": "Combining a task's duplicate entries"
-    },
-    {
-      "area": "Other devices",
-      "change": "changed",
-      "firstIn": "5.2.0-test2",
-      "id": "t-7dbc623d16ef",
-      "look": "Open **Other devices** and select a paired device. Three cards appear in order: the device, **Graphics memory**, and **Programs and services** (with each program's status and buttons).",
-      "title": "Paired device layout in three cards"
     },
     {
       "area": "Configuration",
@@ -148,5 +100,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-11T19:35:13Z"
+  "updatedAt": "2026-12-12T19:34:10Z"
 }
