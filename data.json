@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.2.0-test3",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.2.0-test6",
   "items": [
     {
       "area": "Configuration",
@@ -80,14 +80,206 @@
       "id": "t-35a79d3bf0b1",
       "look": "Pick **Suggested for this device** on two devices with different graphics cards—the bigger card gets more conversation memory, and a paired device you've chatted with sizes to its biggest request.",
       "title": "Memory scales with graphics card size"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test4",
+      "id": "t-ea32b8994ccb",
+      "look": "Play near followers, guards, and shopkeepers in Skyrim, then open **Voice clips**. The **Role** column should fill in for them.",
+      "title": "Roles fill in from Skyrim"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.2.0-test4",
+      "id": "t-2cec451a3aa3",
+      "look": "Let MultiProxy make voices for some men and women; no woman should sound low like a man, and no man high. If **Remake these** appears, press it and listen again.",
+      "title": "New voices suit the character"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test4",
+      "id": "t-d4dbd609ca21",
+      "look": "Open **Voice clips**, search a name, filter by **Role** or **Hold**, open a folded group, and press **Exclude** on a row. The list should filter and expand as expected, and the row should read as excluded with **Include again**.",
+      "title": "Organised Voice clips list and exclude"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test4",
+      "id": "t-8564da75d909",
+      "look": "On **Voice clips**, filter by a role and press **Exclude every** for that role. Those rows should read as excluded, and **Voices made** > **Left alone** should list the rule with **Undo**.",
+      "title": "Exclude everyone with one role"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.2.0-test4",
+      "id": "t-48b071d1e2bf",
+      "look": "Save near several characters, restart Skyrim, and load that save. Nearby characters should speak with little wait.",
+      "title": "Voices ready when your save loads"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test4",
+      "id": "t-f78608d25425",
+      "look": "On **NPC voices**, pick **Background characters**, then meet a story character and a generic one. The story character should show as **Not made**, and the generic one should get a voice.",
+      "title": "Choose who gets automatic voices"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test4",
+      "id": "t-99f541af9a13",
+      "look": "On **Voices made**, pick **Left alone**, then try **All**, **Created**, and **Not created**. Each **Left alone** row should say why that character has no new voice, and the filters should update the list.",
+      "title": "Left alone list and Voices made filters"
+    },
+    {
+      "area": "Installer",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-317ab9ca08c7",
+      "look": "Install MultiProxy into a spare folder. Settings, models, and voice files should all land inside it.",
+      "title": "Everything installs to one folder"
+    },
+    {
+      "area": "Installer",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-b2655b52cbc2",
+      "look": "Run the installer on a multi-drive PC. **Where do you want it?** should open blank. Click **Use** or **Browse…** and continue.",
+      "title": "Installer asks which drive"
+    },
+    {
+      "area": "Installer",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-5afd3a881c08",
+      "look": "Add a voice clip, then uninstall. Leave voice clips unticked in the list; they should stay in the folder.",
+      "title": "Uninstall asks what to delete"
+    },
+    {
+      "area": "Settings",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-510deedf35c1",
+      "look": "Open and quit the dashboard, copy the MultiProxy folder elsewhere, and launch the copy. Click **Fix paths** on **Folder moved**, then restart. The line should disappear.",
+      "title": "Fix paths after copying the folder"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-d6192e55ddc3",
+      "look": "On **Voice** > **Configuration**, click **Move…** on **Voice folder** and pick an empty folder. Files should move and voices should still work. Repeat for **Models folder**.",
+      "title": "Move voice files and models"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-d3267f2fd50c",
+      "look": "Open **Voice**. Settings should be under **Configuration**, voice lists under **Voice management**. Leave the tab and return: your last page should stay open.",
+      "title": "Two-page Voice tab"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-b573e76f45f7",
+      "look": "With the game running, give a MultiProxy-voiced character a different voice in SkyrimNet. **Voices made** should say **Chosen in SkyrimNet** and keep that voice.",
+      "title": "SkyrimNet voice changes win"
+    },
+    {
+      "area": "Voice",
+      "change": "new",
+      "firstIn": "5.2.0-test5",
+      "id": "t-53c63eadde17",
+      "look": "Click **Use MultiProxy voice** (↻) on that row: MultiProxy's voice should return. Change it in SkyrimNet again: SkyrimNet should win.",
+      "title": "Last voice choice wins"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.2.0-test5",
+      "id": "t-b2d9eb3ff7ec",
+      "look": "Close SkyrimNet, then click **Exclude** on a MultiProxy-voiced character; they should show as excluded before you open SkyrimNet. Start SkyrimNet: they should use their game voice.",
+      "title": "Exclude while SkyrimNet is closed"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.2.0-test5",
+      "id": "t-1135c9fab6b1",
+      "look": "On **Voice clips**, add a clip. The words box should say optional, only asking for words (with instructions) if your PC can't detect them.",
+      "title": "Clip words are optional"
+    },
+    {
+      "area": "Voice",
+      "change": "changed",
+      "firstIn": "5.2.0-test5",
+      "id": "t-5f8d1fcecf8c",
+      "look": "Check a pinned character with an uploaded recording. Their row should have no warning, and the recording should still be there.",
+      "title": "No \"Recording hidden\" warning"
+    },
+    {
+      "area": "Quick Switch",
+      "change": "new",
+      "firstIn": "5.2.0-test6",
+      "id": "t-57d55816b857",
+      "look": "Open **Quick Switch** and pick a model in the **Speech to text** row. The **Voice** tab should show the same choice. **Undo** should put the old one back.",
+      "title": "Speech to text in Quick Switch"
+    },
+    {
+      "area": "Quick Switch",
+      "change": "bug",
+      "firstIn": "5.2.0-test6",
+      "id": "t-a19283fcdb1b",
+      "look": "With Inworld as the voice, open the **Model** list in **Quick Switch**'s **Voice** row. It should list your voices, not come up empty.",
+      "title": "Voice list with Inworld chosen"
+    },
+    {
+      "area": "Quick Test",
+      "change": "ui",
+      "firstIn": "5.2.0-test6",
+      "id": "t-91911411723c",
+      "look": "On **Quick Test**, get a spoken reply. **What the voice hears** should show under it. Press the button on an older reply: the card should switch to that reply.",
+      "title": "What the voice hears has its own card"
+    },
+    {
+      "area": "Quick Test",
+      "change": "changed",
+      "firstIn": "5.2.0-test6",
+      "id": "t-710d5cfa23c1",
+      "look": "On **Quick Test**, try a character with no voice of their own. You should get a general game voice of the right sex, or **Choose a voice**, never another named character's.",
+      "title": "Quick Test never borrows another character's voice"
+    },
+    {
+      "area": "Voice",
+      "change": "bug",
+      "firstIn": "5.2.0-test6",
+      "id": "t-3bf68522b134",
+      "look": "With Fish Audio and streaming on, play a line on **Quick Test**. It should sound at normal speed, not slow.",
+      "title": "Fish Audio plays at the right speed"
+    },
+    {
+      "area": "Other devices",
+      "change": "new",
+      "firstIn": "5.2.0-test6",
+      "id": "t-29936a666a65",
+      "look": "With an older Courier paired, open **Other devices** and press **Update Courier**. When it finishes, that device should be on 1.64 and still work.",
+      "title": "Courier update 1.64"
     }
   ],
-  "latestBuild": "5.2.0-test3",
+  "latestBuild": "5.2.0-test6",
   "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "v5.2.0 is basically a UI re-organization to clean up some of the very long pages and to consolidate global functionality together in one spot.\n\nPlease provide input on the redesign as needed.",
+  "testerNote": "- Paired Couriers can now be updated: press **Update Courier**.\n- Install the Skyrim mod from this build too.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -100,5 +292,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-12T19:34:10Z"
+  "updatedAt": "2026-12-12T20:15:45Z"
 }
