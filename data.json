@@ -1,5 +1,5 @@
 {
-  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.2.0-test6",
+  "downloadUrl": "https://github.com/awesmdiver/skyrimnet-multiproxy/releases/tag/5.2.0-test7",
   "items": [
     {
       "area": "Configuration",
@@ -272,14 +272,22 @@
       "id": "t-29936a666a65",
       "look": "With an older Courier paired, open **Other devices** and press **Update Courier**. When it finishes, that device should be on 1.64 and still work.",
       "title": "Courier update 1.64"
+    },
+    {
+      "area": "Settings",
+      "change": "changed",
+      "firstIn": "5.2.0-test7",
+      "id": "t-a00aca553ff5",
+      "look": "In **Settings**, copy a task's name, like `multiproxy/Character_Profiles`, into SkyrimNet under **AI > Models**. You should see that task answer, and any names you set earlier should still work.",
+      "title": "Task names work in SkyrimNet"
     }
   ],
-  "latestBuild": "5.2.0-test6",
+  "latestBuild": "5.2.0-test7",
   "longName": "SkyrimNet MultiProxy",
   "project": "MultiProxy Review",
   "repo": "awesmdiver/skyrimnet-multiproxy",
   "schema": 1,
-  "testerNote": "- Paired Couriers can now be updated: press **Update Courier**.\n- Install the Skyrim mod from this build too.",
+  "testerNote": "- Paired Couriers can be updated: press **Update Courier**.\n- Install the Skyrim mod from this build too.",
   "testers": [
     {
       "id": "39nRxfNvq8",
@@ -292,5 +300,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-12T20:19:04Z"
+  "updatedAt": "2026-12-12T21:06:43Z"
 }
