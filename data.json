@@ -173,22 +173,6 @@
       "area": "Voice",
       "change": "new",
       "firstIn": "5.2.0-test5",
-      "id": "t-d6192e55ddc3",
-      "look": "On **Voice** > **Configuration**, click **Move…** on **Voice folder** and pick an empty folder. Files should move and voices should still work. Repeat for **Models folder**.",
-      "title": "Move voice files and models"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.2.0-test5",
-      "id": "t-d3267f2fd50c",
-      "look": "Open **Voice**. Settings should be under **Configuration**, voice lists under **Voice management**. Leave the tab and return: your last page should stay open.",
-      "title": "Two-page Voice tab"
-    },
-    {
-      "area": "Voice",
-      "change": "new",
-      "firstIn": "5.2.0-test5",
       "id": "t-b573e76f45f7",
       "look": "With the game running, give a MultiProxy-voiced character a different voice in SkyrimNet. **Voices made** should say **Chosen in SkyrimNet** and keep that voice.",
       "title": "SkyrimNet voice changes win"
@@ -231,6 +215,7 @@
       "firstIn": "5.2.0-test6",
       "id": "t-57d55816b857",
       "look": "Open **Quick Switch** and pick a model in the **Speech to text** row. The **Voice** tab should show the same choice, and **Undo** should put the old one back.",
+      "status": "working",
       "title": "Speech to text in Quick Switch"
     },
     {
@@ -256,22 +241,6 @@
       "id": "t-710d5cfa23c1",
       "look": "On **Quick Test**, try a character with no voice of their own. You should get a general game voice of the right sex, or **Choose a voice**, never another named character's.",
       "title": "Quick Test never borrows another character's voice"
-    },
-    {
-      "area": "Voice",
-      "change": "bug",
-      "firstIn": "5.2.0-test6",
-      "id": "t-3bf68522b134",
-      "look": "With Fish Audio and streaming on, play a line on **Quick Test**. It should sound at normal speed, not slow.",
-      "title": "Fish Audio plays at normal speed"
-    },
-    {
-      "area": "Other devices",
-      "change": "new",
-      "firstIn": "5.2.0-test6",
-      "id": "t-29936a666a65",
-      "look": "With an older Courier paired, open **Other devices** and press **Update Courier**. When it finishes, that device should be on 1.64 and still work.",
-      "title": "Courier update 1.64"
     },
     {
       "area": "Settings",
@@ -300,5 +269,5 @@
       "status": "approved"
     }
   ],
-  "updatedAt": "2026-12-12T21:06:43Z"
+  "updatedAt": "2026-12-13T22:18:55Z"
 }
